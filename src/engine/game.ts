@@ -1,0 +1,868 @@
+import { createDeck, shuffleDeck } from './deck';
+import { evaluateSevenCardHand, findWinningEvaluatedHands, type EvaluatedHand } from './evaluator';
+import { calculatePots, distributePotPayout } from './pots';
+import type {
+  ActionType,
+  BotStyle,
+  Card,
+  CreateTableOptions,
+  GamePhase,
+  GameState,
+  LegalActions,
+  PlayerActionInput,
+  PlayerState,
+  PotPayout,
+  Rng,
+  SeatSetupInput,
+  ShowdownHandResult,
+  TableConfig,
+} from './types';
+
+export const DEFAULT_TABLE_CONFIG: TableConfig = {
+  maxPlayers: 6,
+  smallBlind: 10,
+  bigBlind: 20,
+  startingStack: 1000,
+  rebuyAmount: 1000,
+};
+
+const DEFAULT_BOT_STYLES: readonly BotStyle[] = [
+  'tight-aggressive',
+  'loose-passive',
+  'balanced',
+];
+
+function clonePlayer(p: PlayerState): PlayerState {
+  return {
+    ...p,
+    holeCards: p.holeCards ? [{ ...p.holeCards[0] }, { ...p.holeCards[1] }] : null,
+  };
+}
+
+function cloneState(state: GameState): GameState {
+  return {
+    ...state,
+    config: { ...state.config },
+    players: state.players.map(clonePlayer),
+    communityCards: state.communityCards.map((c) => ({ ...c })),
+    deck: state.deck.map((c) => ({ ...c })),
+    pots: state.pots.map((pot) => ({
+      ...pot,
+      eligiblePlayerIds: [...pot.eligiblePlayerIds],
+    })),
+    lastAction: state.lastAction ? { ...state.lastAction } : null,
+    showdownResult: state.showdownResult
+      ? {
+          endedByFold: state.showdownResult.endedByFold,
+          handResults: state.showdownResult.handResults.map((hr) => ({
+            ...hr,
+            holeCards: [{ ...hr.holeCards[0] }, { ...hr.holeCards[1] }],
+            bestFiveCards: hr.bestFiveCards.map((c) => ({ ...c })),
+          })),
+          potPayouts: state.showdownResult.potPayouts.map((pp) => ({
+            ...pp,
+            winnerIds: [...pp.winnerIds],
+            payouts: { ...pp.payouts },
+          })),
+          totalPayouts: { ...state.showdownResult.totalPayouts },
+        }
+      : null,
+  };
+}
+
+function validateConfig(config: TableConfig): void {
+  if (!Number.isInteger(config.maxPlayers) || config.maxPlayers < 5 || config.maxPlayers > 9) {
+    throw new Error(`maxPlayers must be an integer between 5 and 9 (got ${config.maxPlayers})`);
+  }
+  if (!Number.isFinite(config.smallBlind) || config.smallBlind <= 0) {
+    throw new Error('smallBlind must be > 0');
+  }
+  if (!Number.isFinite(config.bigBlind) || config.bigBlind < config.smallBlind) {
+    throw new Error('bigBlind must be >= smallBlind');
+  }
+  if (!Number.isFinite(config.startingStack) || config.startingStack <= 0) {
+    throw new Error('startingStack must be > 0');
+  }
+  if (!Number.isFinite(config.rebuyAmount) || config.rebuyAmount <= 0) {
+    throw new Error('rebuyAmount must be > 0');
+  }
+}
+
+function createPlayerState(input: SeatSetupInput, seatIndex: number, defaultStack: number): PlayerState {
+  const stack = input.stack ?? defaultStack;
+  if (!Number.isFinite(stack) || stack < 0) {
+    throw new Error(`Invalid stack for player ${input.id}`);
+  }
+  return {
+    id: input.id,
+    name: input.name,
+    seatIndex,
+    isBot: Boolean(input.isBot),
+    botStyle: input.isBot ? input.botStyle ?? 'balanced' : undefined,
+    stack,
+    currentBet: 0,
+    totalCommitted: 0,
+    status: stack > 0 ? 'active' : 'busted',
+    holeCards: null,
+    holeCardCount: 0,
+    hasActedThisRound: false,
+    canReopenBetting: true,
+    isDealer: false,
+    isSmallBlind: false,
+    isBigBlind: false,
+    rebuyCount: 0,
+  };
+}
+
+/**
+ * Creates a new 5-9 seat Texas Hold'em table in the 'waiting' phase.
+ */
+export function createTable(options: CreateTableOptions = {}): GameState {
+  const config: TableConfig = {
+    ...DEFAULT_TABLE_CONFIG,
+    ...options.config,
+  };
+  validateConfig(config);
+
+  const usedSeats = new Set<number>();
+  const usedIds = new Set<string>();
+  const players: PlayerState[] = [];
+
+  for (const input of options.players ?? []) {
+    if (usedIds.has(input.id)) {
+      throw new Error(`Duplicate player id: ${input.id}`);
+    }
+    let seatIndex = input.seatIndex;
+    if (seatIndex === undefined) {
+      seatIndex = 0;
+      while (usedSeats.has(seatIndex) && seatIndex < config.maxPlayers) {
+        seatIndex++;
+      }
+    }
+    if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= config.maxPlayers) {
+      throw new Error(`Invalid seatIndex ${seatIndex} for maxPlayers=${config.maxPlayers}`);
+    }
+    if (usedSeats.has(seatIndex)) {
+      throw new Error(`Seat ${seatIndex} is already occupied`);
+    }
+    usedIds.add(input.id);
+    usedSeats.add(seatIndex);
+    players.push(createPlayerState(input, seatIndex, config.startingStack));
+  }
+
+  if (options.fillBots) {
+    const botPrefix = options.botPrefix ?? 'Bot';
+    let botNum = 1;
+    for (let seat = 0; seat < config.maxPlayers; seat++) {
+      if (usedSeats.has(seat)) continue;
+      let botId = `bot-${seat}`;
+      while (usedIds.has(botId)) {
+        botId = `bot-${seat}-${botNum++}`;
+      }
+      usedIds.add(botId);
+      usedSeats.add(seat);
+      const style = DEFAULT_BOT_STYLES[seat % DEFAULT_BOT_STYLES.length];
+      players.push(
+        createPlayerState(
+          {
+            id: botId,
+            name: `${botPrefix} ${seat + 1}`,
+            seatIndex: seat,
+            isBot: true,
+            botStyle: style,
+          },
+          seat,
+          config.startingStack
+        )
+      );
+    }
+  }
+
+  players.sort((a, b) => a.seatIndex - b.seatIndex);
+
+  return {
+    handNumber: 0,
+    phase: 'waiting',
+    config,
+    players,
+    dealerSeatIndex: players[0]?.seatIndex ?? 0,
+    smallBlindSeatIndex: null,
+    bigBlindSeatIndex: null,
+    activePlayerId: null,
+    communityCards: [],
+    deck: [],
+    pots: [],
+    currentHighestBet: 0,
+    minRaiseIncrement: config.bigBlind,
+    lastAggressorId: null,
+    lastAction: null,
+    showdownResult: null,
+  };
+}
+
+/**
+ * Adds a player to an empty seat while between hands ('waiting' or 'showdown').
+ */
+export function addPlayer(state: GameState, input: SeatSetupInput): GameState {
+  if (state.phase !== 'waiting' && state.phase !== 'showdown') {
+    throw new Error('Cannot add players during an active hand');
+  }
+  const next = cloneState(state);
+  if (next.players.some((p) => p.id === input.id)) {
+    throw new Error(`Duplicate player id: ${input.id}`);
+  }
+  const occupied = new Set(next.players.map((p) => p.seatIndex));
+  let seatIndex = input.seatIndex;
+  if (seatIndex === undefined) {
+    seatIndex = 0;
+    while (occupied.has(seatIndex) && seatIndex < next.config.maxPlayers) {
+      seatIndex++;
+    }
+  }
+  if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= next.config.maxPlayers) {
+    throw new Error(`Invalid or full seatIndex: ${seatIndex}`);
+  }
+  if (occupied.has(seatIndex)) {
+    throw new Error(`Seat ${seatIndex} is already occupied`);
+  }
+  next.players.push(createPlayerState(input, seatIndex, next.config.startingStack));
+  next.players.sort((a, b) => a.seatIndex - b.seatIndex);
+  return next;
+}
+
+/**
+ * Rebuys chips for a busted player (stack === 0) between hands ('waiting' or 'showdown').
+ * Uses play-money points only.
+ */
+export function rebuyPlayer(state: GameState, playerId: string, amount?: number): GameState {
+  if (state.phase !== 'waiting' && state.phase !== 'showdown') {
+    throw new Error('Rebuy is only allowed between hands');
+  }
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId);
+  if (!player) {
+    throw new Error(`Unknown player: ${playerId}`);
+  }
+  if (player.stack > 0) {
+    throw new Error(`Player ${playerId} still has chips (${player.stack}) and cannot rebuy`);
+  }
+  const rebuyChips = amount ?? next.config.rebuyAmount;
+  if (!Number.isFinite(rebuyChips) || rebuyChips <= 0) {
+    throw new Error('Rebuy amount must be > 0');
+  }
+  player.stack = rebuyChips;
+  player.status = 'active';
+  player.rebuyCount += 1;
+  return next;
+}
+
+function findNextPlayerClockwise(
+  players: readonly PlayerState[],
+  fromSeat: number,
+  maxPlayers: number,
+  predicate: (p: PlayerState) => boolean,
+  inclusive = false
+): PlayerState | null {
+  const bySeat = new Map<number, PlayerState>();
+  for (const p of players) {
+    bySeat.set(p.seatIndex, p);
+  }
+  const startOffset = inclusive ? 0 : 1;
+  for (let offset = startOffset; offset <= maxPlayers; offset++) {
+    const seat = (fromSeat + offset) % maxPlayers;
+    const candidate = bySeat.get(seat);
+    if (candidate && predicate(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function postForcedChip(player: PlayerState, requestedAmount: number): number {
+  const posted = Math.min(player.stack, requestedAmount);
+  player.stack -= posted;
+  player.currentBet += posted;
+  player.totalCommitted += posted;
+  if (player.stack === 0) {
+    player.status = 'all_in';
+  }
+  return posted;
+}
+
+function resolveShowdown(state: GameState): void {
+  const contenders = state.players.filter(
+    (p) => p.status === 'active' || p.status === 'all_in'
+  );
+  state.pots = calculatePots(state.players);
+  state.activePlayerId = null;
+  state.phase = 'showdown';
+
+  if (contenders.length === 1) {
+    const soleWinner = contenders[0];
+    const potPayouts: PotPayout[] = [];
+    const totalPayouts: Record<string, number> = {};
+
+    for (const pot of state.pots) {
+      potPayouts.push({
+        potId: pot.id,
+        potAmount: pot.amount,
+        winnerIds: [soleWinner.id],
+        payouts: { [soleWinner.id]: pot.amount },
+      });
+      totalPayouts[soleWinner.id] = (totalPayouts[soleWinner.id] ?? 0) + pot.amount;
+    }
+
+    soleWinner.stack += totalPayouts[soleWinner.id] ?? 0;
+
+    for (const p of state.players) {
+      if (p.stack === 0) p.status = 'busted';
+    }
+
+    state.showdownResult = {
+      endedByFold: true,
+      handResults: [],
+      potPayouts,
+      totalPayouts,
+    };
+    return;
+  }
+
+  // Evaluate each contender's 7-card hand
+  const evaluatedByPlayer = new Map<string, EvaluatedHand>();
+  const handResults: ShowdownHandResult[] = [];
+
+  for (const player of contenders) {
+    if (!player.holeCards) {
+      throw new Error(`Contender ${player.id} is missing hole cards at showdown`);
+    }
+    const evaluated = evaluateSevenCardHand(player.holeCards, state.communityCards);
+    evaluatedByPlayer.set(player.id, evaluated);
+    handResults.push({
+      playerId: player.id,
+      holeCards: [{ ...player.holeCards[0] }, { ...player.holeCards[1] }],
+      handName: evaluated.handName,
+      handDescription: evaluated.handDescription,
+      bestFiveCards: evaluated.bestFiveCards,
+    });
+  }
+
+  const potPayouts: PotPayout[] = [];
+  const totalPayouts: Record<string, number> = {};
+
+  for (const pot of state.pots) {
+    const eligibleEntries = pot.eligiblePlayerIds
+      .map((id) => {
+        const evaluated = evaluatedByPlayer.get(id);
+        return evaluated ? { playerId: id, evaluated } : null;
+      })
+      .filter((entry): entry is { playerId: string; evaluated: EvaluatedHand } => entry !== null);
+
+    const winnerIds = findWinningEvaluatedHands(eligibleEntries);
+    const payouts = distributePotPayout(
+      pot.amount,
+      winnerIds,
+      state.players,
+      state.dealerSeatIndex,
+      state.config.maxPlayers
+    );
+
+    potPayouts.push({
+      potId: pot.id,
+      potAmount: pot.amount,
+      winnerIds,
+      payouts,
+    });
+
+    for (const [winnerId, amount] of Object.entries(payouts)) {
+      totalPayouts[winnerId] = (totalPayouts[winnerId] ?? 0) + amount;
+    }
+  }
+
+  for (const player of state.players) {
+    const won = totalPayouts[player.id] ?? 0;
+    if (won > 0) {
+      player.stack += won;
+    }
+    if (player.stack === 0) {
+      player.status = 'busted';
+    }
+  }
+
+  state.showdownResult = {
+    endedByFold: false,
+    handResults,
+    potPayouts,
+    totalPayouts,
+  };
+}
+
+function dealCommunityCards(state: GameState, count: number): void {
+  for (let i = 0; i < count; i++) {
+    const card = state.deck.shift();
+    if (!card) {
+      throw new Error('Deck exhausted while dealing community cards');
+    }
+    state.communityCards.push(card);
+  }
+}
+
+function advanceStreetOrShowdown(state: GameState): void {
+  for (const p of state.players) {
+    p.currentBet = 0;
+    p.hasActedThisRound = false;
+    p.canReopenBetting = true;
+  }
+  state.currentHighestBet = 0;
+  state.minRaiseIncrement = state.config.bigBlind;
+  state.lastAggressorId = null;
+
+  const activePlayers = state.players.filter((p) => p.status === 'active');
+
+  if (state.phase === 'river') {
+    resolveShowdown(state);
+    return;
+  }
+
+  // If 0 or 1 active players remain (others are all-in or folded), run out the board
+  if (activePlayers.length <= 1) {
+    const remainingNeeded = 5 - state.communityCards.length;
+    if (remainingNeeded > 0) {
+      dealCommunityCards(state, remainingNeeded);
+    }
+    resolveShowdown(state);
+    return;
+  }
+
+  const nextPhaseMap: Record<'preflop' | 'flop' | 'turn', GamePhase> = {
+    preflop: 'flop',
+    flop: 'turn',
+    turn: 'river',
+  };
+
+  if (state.phase === 'preflop') {
+    dealCommunityCards(state, 3);
+    state.phase = nextPhaseMap.preflop;
+  } else if (state.phase === 'flop') {
+    dealCommunityCards(state, 1);
+    state.phase = nextPhaseMap.flop;
+  } else if (state.phase === 'turn') {
+    dealCommunityCards(state, 1);
+    state.phase = nextPhaseMap.turn;
+  }
+
+  const firstActor = findNextPlayerClockwise(
+    state.players,
+    state.dealerSeatIndex,
+    state.config.maxPlayers,
+    (p) => p.status === 'active'
+  );
+  state.activePlayerId = firstActor ? firstActor.id : null;
+}
+
+/**
+ * Starts a new hand, rotates dealer button, posts blinds, deals hole cards,
+ * and sets the first preflop actor (or runs out to showdown if blinds leave <=1 active stack).
+ */
+export function startHand(state: GameState, rng: Rng = Math.random): GameState {
+  if (state.phase !== 'waiting' && state.phase !== 'showdown') {
+    throw new Error(`Cannot start hand in phase "${state.phase}"`);
+  }
+
+  const next = cloneState(state);
+
+  for (const p of next.players) {
+    p.currentBet = 0;
+    p.totalCommitted = 0;
+    p.holeCards = null;
+    p.holeCardCount = 0;
+    p.hasActedThisRound = false;
+    p.canReopenBetting = true;
+    p.isDealer = false;
+    p.isSmallBlind = false;
+    p.isBigBlind = false;
+    if (p.status !== 'sitting_out') {
+      p.status = p.stack > 0 ? 'active' : 'busted';
+    }
+  }
+
+  const eligible = next.players.filter((p) => p.status === 'active' && p.stack > 0);
+  if (eligible.length < 2) {
+    throw new Error('At least 2 players with chips are required to start a hand');
+  }
+
+  const isFirstHand = next.handNumber === 0;
+  const dealerPlayer = findNextPlayerClockwise(
+    next.players,
+    next.dealerSeatIndex,
+    next.config.maxPlayers,
+    (p) => p.status === 'active',
+    isFirstHand
+  );
+  if (!dealerPlayer) {
+    throw new Error('Failed to select dealer');
+  }
+
+  dealerPlayer.isDealer = true;
+  next.dealerSeatIndex = dealerPlayer.seatIndex;
+
+  let sbPlayer: PlayerState;
+  let bbPlayer: PlayerState;
+  if (eligible.length === 2) {
+    // Heads-up rule: dealer posts small blind, other player posts big blind
+    sbPlayer = dealerPlayer;
+    const other = findNextPlayerClockwise(
+      next.players,
+      dealerPlayer.seatIndex,
+      next.config.maxPlayers,
+      (p) => p.status === 'active'
+    );
+    if (!other) throw new Error('Failed to select heads-up big blind');
+    bbPlayer = other;
+  } else {
+    const sb = findNextPlayerClockwise(
+      next.players,
+      dealerPlayer.seatIndex,
+      next.config.maxPlayers,
+      (p) => p.status === 'active'
+    );
+    if (!sb) throw new Error('Failed to select small blind');
+    sbPlayer = sb;
+    const bb = findNextPlayerClockwise(
+      next.players,
+      sbPlayer.seatIndex,
+      next.config.maxPlayers,
+      (p) => p.status === 'active'
+    );
+    if (!bb) throw new Error('Failed to select big blind');
+    bbPlayer = bb;
+  }
+
+  sbPlayer.isSmallBlind = true;
+  bbPlayer.isBigBlind = true;
+  next.smallBlindSeatIndex = sbPlayer.seatIndex;
+  next.bigBlindSeatIndex = bbPlayer.seatIndex;
+
+  const sbPosted = postForcedChip(sbPlayer, next.config.smallBlind);
+  const bbPosted = postForcedChip(bbPlayer, next.config.bigBlind);
+
+  const deck = shuffleDeck(createDeck(), rng);
+  // Deal 2 hole cards to each player starting clockwise from SB
+  const dealOrder: PlayerState[] = [];
+  let cursor = sbPlayer.seatIndex;
+  for (let i = 0; i < next.config.maxPlayers; i++) {
+    const p = next.players.find((pl) => pl.seatIndex === (cursor + i) % next.config.maxPlayers);
+    if (p && (p.status === 'active' || p.status === 'all_in')) {
+      dealOrder.push(p);
+    }
+  }
+  const firstCards = new Map<string, Card>();
+  for (const p of dealOrder) {
+    firstCards.set(p.id, deck.shift()!);
+  }
+  for (const p of dealOrder) {
+    const c1 = firstCards.get(p.id)!;
+    const c2 = deck.shift()!;
+    p.holeCards = [c1, c2];
+    p.holeCardCount = 2;
+  }
+
+  next.handNumber += 1;
+  next.phase = 'preflop';
+  next.communityCards = [];
+  next.deck = deck;
+  next.currentHighestBet = Math.max(sbPosted, bbPosted);
+  next.minRaiseIncrement = next.config.bigBlind;
+  next.lastAggressorId = null;
+  next.lastAction = null;
+  next.showdownResult = null;
+  next.pots = calculatePots(next.players);
+
+  const activePlayers = next.players.filter((p) => p.status === 'active');
+  if (
+    activePlayers.length === 0 ||
+    (activePlayers.length === 1 && activePlayers[0].currentBet >= next.currentHighestBet)
+  ) {
+    // Blinds put everyone (or all but one covering player) all-in -> run out board
+    dealCommunityCards(next, 5);
+    resolveShowdown(next);
+    return next;
+  }
+
+  const firstActor = findNextPlayerClockwise(
+    next.players,
+    bbPlayer.seatIndex,
+    next.config.maxPlayers,
+    (p) => p.status === 'active'
+  );
+  next.activePlayerId = firstActor ? firstActor.id : null;
+
+  return next;
+}
+
+/**
+ * Computes legal actions and exact bet/raise bounds for the specified player.
+ */
+export function getLegalActions(state: GameState, playerId: string): LegalActions {
+  const empty: LegalActions = {
+    canFold: false,
+    canCheck: false,
+    canCall: false,
+    callAmount: 0,
+    canBet: false,
+    minBet: 0,
+    maxBet: 0,
+    canRaise: false,
+    minRaiseTo: 0,
+    maxRaiseTo: 0,
+    canAllIn: false,
+    allInAmount: 0,
+    allowedActions: [],
+  };
+
+  if (
+    state.phase === 'waiting' ||
+    state.phase === 'showdown' ||
+    state.activePlayerId !== playerId
+  ) {
+    return empty;
+  }
+
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.status !== 'active' || player.stack <= 0) {
+    return empty;
+  }
+
+  const toCall = Math.max(0, state.currentHighestBet - player.currentBet);
+  const canFold = true;
+  const canCheck = toCall === 0;
+  const canCall = toCall > 0 && player.stack > 0;
+  const callAmount = canCall ? Math.min(toCall, player.stack) : 0;
+
+  const totalCommitAvailable = player.currentBet + player.stack;
+  const canBet = state.currentHighestBet === 0 && player.stack > 0;
+  const minBet = canBet ? Math.min(player.stack, state.config.bigBlind) : 0;
+  const maxBet = canBet ? totalCommitAvailable : 0;
+
+  const canRaise =
+    state.currentHighestBet > 0 &&
+    player.stack > toCall &&
+    player.canReopenBetting;
+  const minRaiseTo = canRaise
+    ? Math.min(totalCommitAvailable, state.currentHighestBet + state.minRaiseIncrement)
+    : 0;
+  const maxRaiseTo = canRaise ? totalCommitAvailable : 0;
+
+  const canAllIn = player.stack > 0;
+  const allInAmount = totalCommitAvailable;
+
+  const allowedActions: ActionType[] = [];
+  if (canFold) allowedActions.push('fold');
+  if (canCheck) allowedActions.push('check');
+  if (canCall) allowedActions.push('call');
+  if (canBet) allowedActions.push('bet');
+  if (canRaise) allowedActions.push('raise');
+  if (canAllIn) allowedActions.push('all_in');
+
+  return {
+    canFold,
+    canCheck,
+    canCall,
+    callAmount,
+    canBet,
+    minBet,
+    maxBet,
+    canRaise,
+    minRaiseTo,
+    maxRaiseTo,
+    canAllIn,
+    allInAmount,
+    allowedActions,
+  };
+}
+
+function reopenOtherActivePlayers(
+  players: PlayerState[],
+  actorId: string,
+  fullRaise: boolean,
+  newHighestBet: number
+): void {
+  for (const p of players) {
+    if (p.id === actorId || p.status !== 'active') continue;
+    if (fullRaise) {
+      p.hasActedThisRound = false;
+      p.canReopenBetting = true;
+    } else if (p.currentBet < newHighestBet) {
+      const alreadyActed = p.hasActedThisRound;
+      p.hasActedThisRound = false;
+      if (alreadyActed) {
+        p.canReopenBetting = false;
+      }
+    }
+  }
+}
+
+/**
+ * Validates and applies a player action, advancing turns, streets, side pots, or showdown.
+ */
+export function applyAction(
+  state: GameState,
+  playerId: string,
+  input: PlayerActionInput
+): GameState {
+  if (state.phase === 'waiting' || state.phase === 'showdown') {
+    throw new Error(`Cannot apply action in phase "${state.phase}"`);
+  }
+  if (state.activePlayerId !== playerId) {
+    throw new Error(`Not ${playerId}'s turn (active: ${state.activePlayerId})`);
+  }
+
+  const legal = getLegalActions(state, playerId);
+  if (!legal.allowedActions.includes(input.type)) {
+    throw new Error(`Illegal action "${input.type}" for player ${playerId}`);
+  }
+
+  const next = cloneState(state);
+  const player = next.players.find((p) => p.id === playerId)!;
+  const street = next.phase;
+  let recordedAmount = 0;
+
+  switch (input.type) {
+    case 'fold': {
+      player.status = 'folded';
+      player.hasActedThisRound = true;
+      player.canReopenBetting = false;
+      break;
+    }
+    case 'check': {
+      player.hasActedThisRound = true;
+      break;
+    }
+    case 'call': {
+      const added = Math.min(player.stack, next.currentHighestBet - player.currentBet);
+      player.stack -= added;
+      player.currentBet += added;
+      player.totalCommitted += added;
+      player.hasActedThisRound = true;
+      if (player.stack === 0) {
+        player.status = 'all_in';
+      }
+      recordedAmount = added;
+      break;
+    }
+    case 'bet': {
+      const target = input.amount;
+      if (target === undefined || !Number.isFinite(target)) {
+        throw new Error('Bet action requires a numeric target amount');
+      }
+      if (target < legal.minBet || target > legal.maxBet) {
+        throw new Error(`Bet amount ${target} outside [${legal.minBet}, ${legal.maxBet}]`);
+      }
+      const added = target - player.currentBet;
+      player.stack -= added;
+      player.currentBet = target;
+      player.totalCommitted += added;
+      player.hasActedThisRound = true;
+      if (player.stack === 0) {
+        player.status = 'all_in';
+      }
+      next.currentHighestBet = target;
+      next.minRaiseIncrement = Math.max(next.config.bigBlind, target);
+      next.lastAggressorId = player.id;
+      reopenOtherActivePlayers(next.players, player.id, true, target);
+      recordedAmount = target;
+      break;
+    }
+    case 'raise': {
+      const target = input.amount;
+      if (target === undefined || !Number.isFinite(target)) {
+        throw new Error('Raise action requires a numeric target amount');
+      }
+      if (target < legal.minRaiseTo || target > legal.maxRaiseTo) {
+        throw new Error(`Raise amount ${target} outside [${legal.minRaiseTo}, ${legal.maxRaiseTo}]`);
+      }
+      const prevHighest = next.currentHighestBet;
+      const added = target - player.currentBet;
+      const raiseDelta = target - prevHighest;
+      const isFullRaise = raiseDelta >= next.minRaiseIncrement;
+
+      player.stack -= added;
+      player.currentBet = target;
+      player.totalCommitted += added;
+      player.hasActedThisRound = true;
+      if (player.stack === 0) {
+        player.status = 'all_in';
+      }
+
+      next.currentHighestBet = target;
+      if (isFullRaise) {
+        next.minRaiseIncrement = raiseDelta;
+      }
+      next.lastAggressorId = player.id;
+      reopenOtherActivePlayers(next.players, player.id, isFullRaise, target);
+      recordedAmount = target;
+      break;
+    }
+    case 'all_in': {
+      const prevHighest = next.currentHighestBet;
+      const added = player.stack;
+      const target = player.currentBet + added;
+      player.stack = 0;
+      player.currentBet = target;
+      player.totalCommitted += added;
+      player.status = 'all_in';
+      player.hasActedThisRound = true;
+
+      if (target > prevHighest) {
+        const raiseDelta = target - prevHighest;
+        const isFullRaise =
+          prevHighest === 0 ? target >= next.config.bigBlind : raiseDelta >= next.minRaiseIncrement;
+        next.currentHighestBet = target;
+        if (isFullRaise) {
+          next.minRaiseIncrement = prevHighest === 0 ? target : raiseDelta;
+        }
+        next.lastAggressorId = player.id;
+        reopenOtherActivePlayers(next.players, player.id, isFullRaise, target);
+      }
+      recordedAmount = target;
+      break;
+    }
+  }
+
+  next.lastAction = {
+    playerId,
+    type: input.type,
+    amount: recordedAmount,
+    street,
+  };
+  next.pots = calculatePots(next.players);
+
+  const contenders = next.players.filter(
+    (p) => p.status === 'active' || p.status === 'all_in'
+  );
+  if (contenders.length === 1) {
+    resolveShowdown(next);
+    return next;
+  }
+
+  const activePlayers = next.players.filter((p) => p.status === 'active');
+  const nextActor = findNextPlayerClockwise(
+    next.players,
+    player.seatIndex,
+    next.config.maxPlayers,
+    (p) =>
+      p.status === 'active' &&
+      (!p.hasActedThisRound || p.currentBet < next.currentHighestBet)
+  );
+
+  const anotherActorStillNeedsToAct =
+    nextActor !== null &&
+    (activePlayers.length >= 2 || nextActor.currentBet < next.currentHighestBet);
+
+  if (anotherActorStillNeedsToAct) {
+    next.activePlayerId = nextActor.id;
+    return next;
+  }
+
+  advanceStreetOrShowdown(next);
+  return next;
+}

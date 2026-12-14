@@ -1,0 +1,460 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  addPlayer,
+  applyAction,
+  calculatePots,
+  cardToCode,
+  createTable,
+  distributePotPayout,
+  getLegalActions,
+  rebuyPlayer,
+  startHand,
+} from '../index';
+import type { Card, GameState, PlayerState, Rng } from '../types';
+
+function createSeededRng(seed: number): Rng {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function totalChipsOnTable(state: GameState): number {
+  const stackSum = state.players.reduce((sum, p) => sum + p.stack, 0);
+  const potSum = state.pots.reduce((sum, p) => sum + p.amount, 0);
+  return stackSum + potSum;
+}
+
+describe('Texas Holdem Core Engine', () => {
+  it('enforces strict 5-9 maxPlayers bounds', () => {
+    expect(() => createTable({ config: { maxPlayers: 4 } })).toThrow();
+    expect(() => createTable({ config: { maxPlayers: 10 } })).toThrow();
+    const t5 = createTable({ config: { maxPlayers: 5 }, fillBots: true });
+    const t9 = createTable({ config: { maxPlayers: 9 }, fillBots: true });
+    expect(t5.players).toHaveLength(5);
+    expect(t9.players).toHaveLength(9);
+  });
+
+  it('runs a complete 5-player hand lifecycle from preflop to showdown and rotates dealer/blinds', () => {
+    const rng = createSeededRng(42);
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      fillBots: true,
+    });
+
+    state = startHand(state, rng);
+    expect(state.phase).toBe('preflop');
+    expect(state.dealerSeatIndex).toBe(0);
+    expect(state.smallBlindSeatIndex).toBe(1);
+    expect(state.bigBlindSeatIndex).toBe(2);
+    expect(state.activePlayerId).toBe('bot-3');
+    expect(totalChipsOnTable(state)).toBe(5000);
+
+    // Preflop: everyone calls/checks to flop
+    while (state.phase === 'preflop' && state.activePlayerId) {
+      const legal = getLegalActions(state, state.activePlayerId);
+      state = applyAction(
+        state,
+        state.activePlayerId,
+        legal.canCheck ? { type: 'check' } : { type: 'call' }
+      );
+    }
+    expect(state.phase).toBe('flop');
+    expect(state.communityCards).toHaveLength(3);
+    expect(state.activePlayerId).toBe('bot-1'); // SB first postflop
+
+    // Flop -> Turn -> River -> Showdown via checks and one bet/call on turn
+    while (state.phase !== 'showdown' && state.activePlayerId) {
+      const actorId = state.activePlayerId;
+      const legal = getLegalActions(state, actorId);
+      if (state.phase === 'turn' && actorId === 'bot-1' && legal.canBet) {
+        state = applyAction(state, actorId, { type: 'bet', amount: 40 });
+      } else {
+        state = applyAction(
+          state,
+          actorId,
+          legal.canCheck ? { type: 'check' } : { type: 'call' }
+        );
+      }
+    }
+
+    expect(state.phase).toBe('showdown');
+    expect(state.communityCards).toHaveLength(5);
+    expect(state.showdownResult).not.toBeNull();
+    expect(state.showdownResult!.endedByFold).toBe(false);
+    expect(state.showdownResult!.handResults).toHaveLength(5);
+    expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(5000);
+
+    // Start hand 2: dealer button rotates clockwise to seat 1
+    state = startHand(state, rng);
+    expect(state.handNumber).toBe(2);
+    expect(state.dealerSeatIndex).toBe(1);
+    expect(state.smallBlindSeatIndex).toBe(2);
+    expect(state.bigBlindSeatIndex).toBe(3);
+  });
+
+  it('runs a 9-player full hand with 23 unique cards dealt and valid showdown', () => {
+    const rng = createSeededRng(9001);
+    let state = createTable({
+      config: { maxPlayers: 9, smallBlind: 5, bigBlind: 10, startingStack: 500 },
+      fillBots: true,
+    });
+    state = startHand(state, rng);
+    expect(state.players).toHaveLength(9);
+
+    while (state.phase !== 'showdown' && state.activePlayerId) {
+      const legal = getLegalActions(state, state.activePlayerId);
+      state = applyAction(
+        state,
+        state.activePlayerId,
+        legal.canCheck ? { type: 'check' } : { type: 'call' }
+      );
+    }
+
+    expect(state.phase).toBe('showdown');
+    expect(state.communityCards).toHaveLength(5);
+    expect(state.showdownResult!.handResults).toHaveLength(9);
+
+    // Verify all 9*2 hole cards + 5 community cards are distinct
+    const seen = new Set<string>();
+    for (const c of state.communityCards) {
+      seen.add(cardToCode(c));
+    }
+    for (const p of state.players) {
+      expect(p.holeCards).toHaveLength(2);
+      for (const c of p.holeCards!) {
+        seen.add(cardToCode(c));
+      }
+    }
+    expect(seen.size).toBe(23);
+    expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(4500);
+  });
+
+  it('ends early on fold-to-win without revealing showdown hands', () => {
+    const rng = createSeededRng(7);
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      fillBots: true,
+    });
+    state = startHand(state, rng);
+
+    // UTG raises to 60, everyone else folds
+    const raiser = state.activePlayerId!;
+    state = applyAction(state, raiser, { type: 'raise', amount: 60 });
+    while (state.phase !== 'showdown' && state.activePlayerId) {
+      state = applyAction(state, state.activePlayerId, { type: 'fold' });
+    }
+
+    expect(state.phase).toBe('showdown');
+    expect(state.showdownResult!.endedByFold).toBe(true);
+    expect(state.showdownResult!.handResults).toEqual([]);
+    expect(state.showdownResult!.totalPayouts[raiser]).toBe(90); // 60 + 10 SB + 20 BB
+    expect(state.players.find((p) => p.id === raiser)!.stack).toBe(1030);
+    expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(5000);
+  });
+
+  it('computes multi-way all-in side pots and awards main/side pots to respective winners', () => {
+    // Construct deterministic 4-player all-in scenario at showdown
+    const makeCard = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      players: [
+        { id: 'p0', name: 'P0', seatIndex: 0, stack: 100 }, // All-in 100, best hand (Quad Aces)
+        { id: 'p1', name: 'P1', seatIndex: 1, stack: 300 }, // All-in 300, 2nd best (Flush)
+        { id: 'p2', name: 'P2', seatIndex: 2, stack: 600 }, // All-in 600, 3rd best (Two Pair)
+        { id: 'p3', name: 'P3', seatIndex: 3, stack: 600 }, // Calls 600, worst hand (High Card)
+        { id: 'p4', name: 'P4', seatIndex: 4, stack: 1000 }, // Folds preflop after posting/calling? Let's test via real actions!
+      ],
+    });
+
+    state = startHand(state, createSeededRng(12));
+    // Overwrite dealt hole cards + remaining deck deterministically right after startHand
+    // Seat 0 = Dealer, Seat 1 = SB (10), Seat 2 = BB (20), Seat 3 = UTG, Seat 4 = CO
+    const board: Card[] = [
+      makeCard('A', 'spades'),
+      makeCard('A', 'hearts'),
+      makeCard('K', 'clubs'),
+      makeCard('7', 'clubs'),
+      makeCard('2', 'clubs'),
+    ];
+    state.deck = [...board];
+    state.players[0].holeCards = [makeCard('A', 'diamonds'), makeCard('A', 'clubs')]; // Quads!
+    state.players[1].holeCards = [makeCard('Q', 'clubs'), makeCard('J', 'clubs')]; // Flush (Kc Qc Jc 7c 2c)!
+    state.players[2].holeCards = [makeCard('K', 'spades'), makeCard('2', 'spades')]; // Two pair A & K
+    state.players[3].holeCards = [makeCard('9', 'hearts'), makeCard('4', 'diamonds')]; // One pair (Aces on board)
+    state.players[4].holeCards = [makeCard('3', 'hearts'), makeCard('5', 'diamonds')];
+
+    // P3 (UTG) goes all-in 600
+    expect(state.activePlayerId).toBe('p3');
+    state = applyAction(state, 'p3', { type: 'all_in' });
+    // P4 (CO) folds
+    expect(state.activePlayerId).toBe('p4');
+    state = applyAction(state, 'p4', { type: 'fold' });
+    // P0 (D) goes all-in 100
+    expect(state.activePlayerId).toBe('p0');
+    state = applyAction(state, 'p0', { type: 'all_in' });
+    // P1 (SB) goes all-in 300
+    expect(state.activePlayerId).toBe('p1');
+    state = applyAction(state, 'p1', { type: 'all_in' });
+    // P2 (BB) goes all-in 600
+    expect(state.activePlayerId).toBe('p2');
+    state = applyAction(state, 'p2', { type: 'all_in' });
+
+    expect(state.phase).toBe('showdown');
+    // Pots:
+    // Main pot: 100 * 4 = 400 (p0, p1, p2, p3) -> won by p0 (400)
+    // Side pot 1: (300 - 100) * 3 = 600 (p1, p2, p3) -> won by p1 (600)
+    // Side pot 2: (600 - 300) * 2 = 600 (p2, p3) -> won by p2 (600)
+    expect(state.pots).toHaveLength(3);
+    expect(state.pots[0]).toEqual({
+      id: 'main',
+      amount: 400,
+      eligiblePlayerIds: ['p0', 'p1', 'p2', 'p3'],
+      isMain: true,
+    });
+    expect(state.pots[1]).toEqual({
+      id: 'side-1',
+      amount: 600,
+      eligiblePlayerIds: ['p1', 'p2', 'p3'],
+      isMain: false,
+    });
+    expect(state.pots[2]).toEqual({
+      id: 'side-2',
+      amount: 600,
+      eligiblePlayerIds: ['p2', 'p3'],
+      isMain: false,
+    });
+
+    expect(state.showdownResult!.totalPayouts).toEqual({
+      p0: 400,
+      p1: 600,
+      p2: 600,
+    });
+    expect(state.players.find((p) => p.id === 'p3')!.status).toBe('busted');
+    expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(2600);
+  });
+
+  it('splits ties evenly and awards odd chip clockwise from dealer', () => {
+    const players: PlayerState[] = [
+      {
+        id: 'd',
+        name: 'Dealer',
+        seatIndex: 0,
+        isBot: false,
+        stack: 0,
+        currentBet: 0,
+        totalCommitted: 50,
+        status: 'all_in',
+        holeCards: null,
+        holeCardCount: 2,
+        hasActedThisRound: true,
+        canReopenBetting: true,
+        isDealer: true,
+        isSmallBlind: false,
+        isBigBlind: false,
+        rebuyCount: 0,
+      },
+      {
+        id: 'sb',
+        name: 'SB',
+        seatIndex: 1,
+        isBot: false,
+        stack: 0,
+        currentBet: 0,
+        totalCommitted: 51,
+        status: 'all_in',
+        holeCards: null,
+        holeCardCount: 2,
+        hasActedThisRound: true,
+        canReopenBetting: true,
+        isDealer: false,
+        isSmallBlind: true,
+        isBigBlind: false,
+        rebuyCount: 0,
+      },
+    ];
+    const pots = calculatePots(players);
+    expect(pots[0].amount).toBe(100);
+    // Odd pot of 101 split between seat 0 (dealer) and seat 1 (SB, left of dealer):
+    const payouts = distributePotPayout(101, ['d', 'sb'], players, 0, 5);
+    expect(payouts).toEqual({ sb: 51, d: 50 });
+  });
+
+  it('splits an even pot cleanly at showdown when two contenders tie with the board straight', () => {
+    const makeCard = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 200 },
+      players: [
+        { id: 'p0', name: 'P0', seatIndex: 0, stack: 200 },
+        { id: 'p1', name: 'P1', seatIndex: 1, stack: 200 },
+        { id: 'p2', name: 'P2', seatIndex: 2, stack: 200 },
+        { id: 'p3', name: 'P3', seatIndex: 3, stack: 200 },
+        { id: 'p4', name: 'P4', seatIndex: 4, stack: 200 },
+      ],
+    });
+    state = startHand(state, createSeededRng(22));
+    // Broadway straight on board: A-K-Q-J-T rainbow
+    state.deck = [
+      makeCard('A', 'spades'),
+      makeCard('K', 'hearts'),
+      makeCard('Q', 'diamonds'),
+      makeCard('J', 'clubs'),
+      makeCard('T', 'spades'),
+    ];
+    state.players[0].holeCards = [makeCard('2', 'clubs'), makeCard('3', 'diamonds')];
+    state.players[1].holeCards = [makeCard('4', 'hearts'), makeCard('5', 'clubs')];
+    state.players[2].holeCards = [makeCard('6', 'spades'), makeCard('7', 'hearts')];
+    state.players[3].holeCards = [makeCard('8', 'clubs'), makeCard('9', 'diamonds')];
+    state.players[4].holeCards = [makeCard('2', 'hearts'), makeCard('4', 'diamonds')];
+
+    // p3 folds, p4 folds, p0 all-in 200, p1 calls 200, p2 folds (20 BB dead money)
+    state = applyAction(state, 'p3', { type: 'fold' });
+    state = applyAction(state, 'p4', { type: 'fold' });
+    state = applyAction(state, 'p0', { type: 'all_in' });
+    state = applyAction(state, 'p1', { type: 'call' });
+    state = applyAction(state, 'p2', { type: 'fold' });
+
+    expect(state.phase).toBe('showdown');
+    expect(state.pots[0].amount).toBe(420);
+    expect(state.showdownResult!.totalPayouts).toEqual({ p0: 210, p1: 210 });
+    expect(state.players.find((p) => p.id === 'p0')!.stack).toBe(210);
+    expect(state.players.find((p) => p.id === 'p1')!.stack).toBe(210);
+    expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(1000);
+  });
+
+  it('supports rebuy between hands for busted players and prevents invalid rebuys', () => {
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 100, rebuyAmount: 500 },
+      players: [
+        { id: 'hero', name: 'Hero', seatIndex: 0, stack: 100 },
+        { id: 'villain', name: 'Villain', seatIndex: 1, stack: 1000 },
+      ],
+      fillBots: true,
+    });
+
+    // Cannot rebuy while stack > 0
+    expect(() => rebuyPlayer(state, 'hero')).toThrow();
+
+    state = startHand(state, createSeededRng(3));
+    // Hero goes all-in preflop and folds/loses or force bust scenario
+    const makeCard = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+    state.deck = [
+      makeCard('K', 'spades'),
+      makeCard('Q', 'hearts'),
+      makeCard('J', 'diamonds'),
+      makeCard('8', 'clubs'),
+      makeCard('4', 'spades'),
+    ];
+    state.players[0].holeCards = [makeCard('2', 'clubs'), makeCard('7', 'diamonds')]; // 7-2 offsuit
+    state.players[1].holeCards = [makeCard('A', 'spades'), makeCard('A', 'hearts')]; // Pocket Aces
+
+    // Play hand so hero goes all-in and villain calls, bots fold
+    while (state.phase !== 'showdown' && state.activePlayerId) {
+      const id = state.activePlayerId;
+      if (id === 'hero') {
+        state = applyAction(state, id, { type: 'all_in' });
+      } else if (id === 'villain') {
+        const legal = getLegalActions(state, id);
+        state = applyAction(
+          state,
+          id,
+          legal.canCheck ? { type: 'check' } : { type: 'call' }
+        );
+      } else {
+        state = applyAction(state, id, { type: 'fold' });
+      }
+    }
+
+    const bustedHero = state.players.find((p) => p.id === 'hero')!;
+    expect(bustedHero.stack).toBe(0);
+    expect(bustedHero.status).toBe('busted');
+
+    // Rebuy hero for configured rebuyAmount (500)
+    state = rebuyPlayer(state, 'hero');
+    const reboughtHero = state.players.find((p) => p.id === 'hero')!;
+    expect(reboughtHero.stack).toBe(500);
+    expect(reboughtHero.status).toBe('active');
+    expect(reboughtHero.rebuyCount).toBe(1);
+
+    // Can start next hand with rebought hero
+    state = startHand(state, createSeededRng(4));
+    expect(state.phase).toBe('preflop');
+    expect(state.players.find((p) => p.id === 'hero')!.holeCards).toHaveLength(2);
+  });
+
+  it('prevents reopening betting after an incomplete all-in raise', () => {
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      players: [
+        { id: 'p0', name: 'P0', seatIndex: 0, stack: 1000 },
+        { id: 'p1', name: 'P1', seatIndex: 1, stack: 1000 },
+        { id: 'p2', name: 'P2', seatIndex: 2, stack: 1000 },
+        { id: 'p3', name: 'P3', seatIndex: 3, stack: 1000 },
+        { id: 'short', name: 'Short', seatIndex: 4, stack: 50 },
+      ],
+    });
+    state = startHand(state, createSeededRng(55));
+    // Seat 0=D, 1=SB(10), 2=BB(20), 3=UTG(p3), 4=CO(short, 50)
+    // p3 raises to 40 (full min raise +20)
+    expect(state.activePlayerId).toBe('p3');
+    state = applyAction(state, 'p3', { type: 'raise', amount: 40 });
+    // short goes all-in for 50 (+10, less than minRaiseIncrement 20!)
+    expect(state.activePlayerId).toBe('short');
+    state = applyAction(state, 'short', { type: 'all_in' });
+
+    // p0, p1, p2 fold
+    state = applyAction(state, 'p0', { type: 'fold' });
+    state = applyAction(state, 'p1', { type: 'fold' });
+    state = applyAction(state, 'p2', { type: 'fold' });
+
+    // Now action is back on p3, who already acted at 40 before short's incomplete +10 raise.
+    // p3 must be able to call 10 or fold, NOT re-raise!
+    expect(state.activePlayerId).toBe('p3');
+    const legalP3 = getLegalActions(state, 'p3');
+    expect(legalP3.canCall).toBe(true);
+    expect(legalP3.callAmount).toBe(10);
+    expect(legalP3.canRaise).toBe(false);
+  });
+
+  it('allows adding a player between hands', () => {
+    let state = createTable({ config: { maxPlayers: 5 } });
+    state = addPlayer(state, { id: 'a', name: 'Alice' });
+    state = addPlayer(state, { id: 'b', name: 'Bob' });
+    expect(state.players).toHaveLength(2);
+    state = startHand(state, createSeededRng(1));
+    expect(() => addPlayer(state, { id: 'c', name: 'Charlie' })).toThrow();
+  });
+
+  it('maintains strict import boundary: src/engine has zero React, DOM, Chrome, or network imports', () => {
+    const engineDir = path.resolve(__dirname, '..');
+    const files = fs
+      .readdirSync(engineDir)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'));
+
+    expect(files.length).toBeGreaterThan(0);
+
+    const forbiddenPatterns = [
+      /from\s+['"]react['"]/,
+      /from\s+['"]react-dom['"]/,
+      /from\s+['"]zustand['"]/,
+      /from\s+['"]trystero['"]/,
+      /from\s+['"]lucide-react['"]/,
+      /from\s+['"]\.\.\/(network|store|components)/,
+      /\bwindow\b/,
+      /\bdocument\b/,
+      /\bchrome\./,
+    ];
+
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(engineDir, file), 'utf8');
+      for (const pattern of forbiddenPatterns) {
+        expect(content, `Forbidden dependency ${pattern} found in src/engine/${file}`).not.toMatch(
+          pattern
+        );
+      }
+    }
+  });
+});

@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "SideHoldem",
+  "version": "0.1.0",
+  "description": "Zero-server P2P Texas Hold'em side panel game using play-money points only.",
+  "permissions": ["sidePanel", "storage"],
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "action": {
+    "default_title": "SideHoldem",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
