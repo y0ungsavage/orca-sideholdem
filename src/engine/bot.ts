@@ -80,6 +80,49 @@ const PERSONA_CONFIG: Record<BotStyle, PersonaTuning> = {
   },
 };
 
+interface SquidAwareness {
+  desperateZeroSquid: boolean;
+  safeVsDesperate: boolean;
+}
+
+function getSquidAwareness(state: GameState, player: PlayerState): SquidAwareness {
+  if (!state.config.squidGameEnabled) {
+    return { desperateZeroSquid: false, safeVsDesperate: false };
+  }
+  const alive = state.players.filter((p) => p.stack > 0 && p.status !== 'sitting_out');
+  const zeroSquidCount = alive.filter((p) => p.squidCount === 0).length;
+  if (zeroSquidCount > 2) {
+    return { desperateZeroSquid: false, safeVsDesperate: false };
+  }
+  if (player.squidCount === 0) {
+    return { desperateZeroSquid: true, safeVsDesperate: false };
+  }
+  return { desperateZeroSquid: false, safeVsDesperate: true };
+}
+
+function getEffectiveTuning(base: PersonaTuning, squid: SquidAwareness): PersonaTuning {
+  if (squid.desperateZeroSquid) {
+    return {
+      ...base,
+      preflopTightness: base.preflopTightness - 0.06,
+      threeBetBluffRate: Math.min(0.45, base.threeBetBluffRate + 0.12),
+      cbetFreq: Math.min(0.92, base.cbetFreq + 0.14),
+      semiBluffFreq: Math.min(0.85, base.semiBluffFreq + 0.14),
+      riverBluffFreq: Math.min(0.32, base.riverBluffFreq + 0.08),
+    };
+  }
+  if (squid.safeVsDesperate) {
+    return {
+      ...base,
+      threeBetBluffRate: base.threeBetBluffRate * 0.45,
+      cbetFreq: base.cbetFreq * 0.85,
+      semiBluffFreq: base.semiBluffFreq * 0.75,
+      riverBluffFreq: base.riverBluffFreq * 0.35,
+    };
+  }
+  return base;
+}
+
 function clampAmount(amount: number, min: number, max: number, step: number): number {
   if (min >= max) return min;
   const safeStep = Math.max(1, step);
@@ -376,6 +419,7 @@ function decidePreflopAction(
   player: PlayerState,
   legal: LegalActions,
   tuning: PersonaTuning,
+  squid: SquidAwareness,
   rng: Rng
 ): PlayerActionInput {
   const variant: GameVariant = state.config.variant ?? 'standard';
@@ -455,8 +499,15 @@ function decidePreflopAction(
       return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
     }
 
+    const squidCallBonus = squid.desperateZeroSquid ? 0.04 : 0;
+
     // Complete SB with playable speculative hands when getting great odds
-    if (position === 'sb' && legal.canCall && strength >= 0.38 - tuning.callMarginOffset && potOdds <= 0.3) {
+    if (
+      position === 'sb' &&
+      legal.canCall &&
+      strength >= 0.38 - tuning.callMarginOffset - squidCallBonus &&
+      potOdds <= (squid.desperateZeroSquid ? 0.34 : 0.3)
+    ) {
       return { type: 'call' };
     }
 
@@ -465,7 +516,7 @@ function decidePreflopAction(
       legal.canCall &&
       toCall <= bb &&
       totalPot >= bb * 2.5 &&
-      posAdjusted >= 0.43 - tuning.callMarginOffset
+      posAdjusted >= 0.43 - tuning.callMarginOffset - squidCallBonus
     ) {
       return { type: 'call' };
     }
@@ -520,6 +571,7 @@ function decidePostflopAction(
   player: PlayerState,
   legal: LegalActions,
   tuning: PersonaTuning,
+  squid: SquidAwareness,
   rng: Rng
 ): PlayerActionInput {
   const variant: GameVariant = state.config.variant ?? 'standard';
@@ -567,9 +619,10 @@ function decidePostflopAction(
     }
 
     // Value bet strong made hands
-    const valueBetThreshold = isRiver
+    const baseValueThreshold = isRiver
       ? opponents <= 1 ? 0.56 : 0.64
       : opponents <= 1 ? 0.58 : 0.65;
+    const valueBetThreshold = baseValueThreshold - (squid.desperateZeroSquid ? 0.04 : 0);
 
     if (equity >= valueBetThreshold && legal.canBet) {
       if (spr <= 1.25 && legal.canAllIn && equity >= 0.72) {
@@ -620,7 +673,8 @@ function decidePostflopAction(
 
   const adjustedEquity = Math.max(0, equity - rangeDiscount);
   const scaledDrawBonus = betToPotRatio >= 1.1 ? drawBonus * 0.4 : drawBonus;
-  const requiredEquity = potOdds + 0.03 + tuning.callMarginOffset;
+  const squidCallDiscount = squid.desperateZeroSquid ? 0.05 : 0;
+  const requiredEquity = potOdds + 0.03 + tuning.callMarginOffset - squidCallDiscount;
 
   // Hard fold on trash facing meaningful bets
   if (adjustedEquity + scaledDrawBonus < requiredEquity) {
@@ -688,12 +742,14 @@ export function decideBotAction(
   }
 
   const style: BotStyle = player.botStyle ?? 'balanced';
-  const tuning = PERSONA_CONFIG[style] ?? PERSONA_CONFIG.balanced;
+  const baseTuning = PERSONA_CONFIG[style] ?? PERSONA_CONFIG.balanced;
+  const squid = getSquidAwareness(state, player);
+  const tuning = getEffectiveTuning(baseTuning, squid);
 
   const rawAction =
     state.communityCards.length < 3
-      ? decidePreflopAction(state, player, legal, tuning, rng)
-      : decidePostflopAction(state, player, legal, tuning, rng);
+      ? decidePreflopAction(state, player, legal, tuning, squid, rng)
+      : decidePostflopAction(state, player, legal, tuning, squid, rng);
 
   return ensureLegalAction(rawAction, legal);
 }

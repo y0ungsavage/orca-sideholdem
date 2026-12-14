@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGENDARY_BOT_PROFILES, createTable } from '../../engine'; // CHANGED
 import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network'; // CHANGED
-import { TABLE_PRESETS, useTableStore } from '../useTableStore';
+import { STACK_DEPTH_OPTIONS, TABLE_PRESETS, getEffectivePresetStacks, useTableStore } from '../useTableStore';
 
 interface SimulatedPeerNode {
   peerId: string;
@@ -72,6 +72,8 @@ describe('useTableStore', () => {
         mode: 'tournament',
         maxPlayers: 5,
         presetId: '10-20',
+        stackDepthBB: 250,
+        squidGameEnabled: false,
         fillBotsInHost: false,
       },
     });
@@ -424,6 +426,7 @@ describe('useTableStore', () => {
           startingStack: 1000,
           rebuyAmount: 1000,
           blindIntervalHands: 0,
+          squidGameEnabled: false,
         },
         players: [
           {
@@ -443,6 +446,7 @@ describe('useTableStore', () => {
             isSmallBlind: false,
             isBigBlind: false,
             rebuyCount: 0,
+            squidCount: 0,
           },
         ],
         dealerSeatIndex: 0,
@@ -460,6 +464,8 @@ describe('useTableStore', () => {
         blindLevel: 1,
         handsUntilNextBlind: null,
         tournamentWinnerId: null,
+        squidRound: 1,
+        lastSquidSettlement: null,
       },
     });
 
@@ -735,5 +741,108 @@ describe('useTableStore', () => {
         .getState()
         .notices.some((n) => n.message.includes('盲注升级！当前 Lv.2（20 / 40）'))
     ).toBe(true);
+  });
+
+  it('synchronizes startingStack & rebuyAmount with stackDepthBB (100/200/250) and passes squidGameEnabled in solo & host rooms', () => {
+    expect(STACK_DEPTH_OPTIONS).toEqual([100, 200, 250]);
+    expect(getEffectivePresetStacks('25-50', 100)).toEqual({ startingStack: 5000, rebuyAmount: 5000 });
+    expect(getEffectivePresetStacks('25-50', 200)).toEqual({ startingStack: 10000, rebuyAmount: 10000 });
+    expect(getEffectivePresetStacks('25-50', 250)).toEqual({ startingStack: 12500, rebuyAmount: 12500 });
+
+    useTableStore.getState().updateSettings({
+      presetId: '25-50',
+      stackDepthBB: 100,
+      squidGameEnabled: true,
+      variant: 'short_deck',
+      maxPlayers: 3,
+      mode: 'cash',
+    });
+
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+    const soloState = useTableStore.getState().gameState!;
+    expect(soloState.config.startingStack).toBe(5000);
+    expect(soloState.config.rebuyAmount).toBe(5000);
+    expect(soloState.config.squidGameEnabled).toBe(true);
+    expect(soloState.squidRound).toBe(1);
+
+    useTableStore.getState().leaveTable();
+    useTableStore.getState().updateSettings({ stackDepthBB: 200 });
+
+    const net = createSimulatedNetwork();
+    useTableStore.getState().createHostRoom({
+      roomCode: 'S4D8',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+    const hostState = useTableStore.getState().gameState!;
+    expect(hostState.config.startingStack).toBe(10000);
+    expect(hostState.config.rebuyAmount).toBe(10000);
+    expect(hostState.config.squidGameEnabled).toBe(true);
+  });
+
+  it('emits a squid settlement toast notice in host/guest rooms when lastSquidSettlement settles', () => {
+    const net = createSimulatedNetwork();
+    const hostRoom = net.makeFactory('real-host')({ appId: 'test' }, 'side-holdem-v1-SQ12');
+    const [hostSend] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+
+    useTableStore.setState({ localPlayerId: 'guest-me' });
+    useTableStore.getState().joinGuestRoom('SQ12', {
+      roomFactory: net.makeFactory('guest-peer'),
+    });
+    net.connectPeers('real-host', 'guest-peer');
+
+    const baseTable = createTable({
+      config: { variant: 'short_deck', maxPlayers: 3, squidGameEnabled: true },
+      players: [
+        { id: 'guest-me', name: 'Hero', seatIndex: 0 },
+        { id: 'p1', name: 'Alice', seatIndex: 1 },
+        { id: 'p2', name: 'Bob', seatIndex: 2 },
+      ],
+    });
+    const baseSnapshot = sanitizeStateForPlayer(baseTable, 'guest-me');
+
+    const settledSnapshot = {
+      ...baseSnapshot,
+      handNumber: 2,
+      phase: 'showdown' as const,
+      squidRound: 2,
+      lastSquidSettlement: {
+        round: 1,
+        loserId: 'p2',
+        loserName: 'Bob',
+        penaltyPerWinner: 40,
+        payouts: { 'guest-me': 40, p1: 40 },
+        totalPaid: 80,
+      },
+    };
+
+    hostSend(
+      {
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'guest-me',
+        sentAt: Date.now(),
+        state: settledSnapshot,
+      },
+      'guest-peer'
+    );
+
+    const notices = useTableStore.getState().notices;
+    expect(
+      notices.filter((n) => n.message.includes('Bob 未获鱿鱼，共赔付 80 分'))
+    ).toHaveLength(1);
+
+    // Sending duplicate snapshot for same hand/round does not duplicate toast
+    hostSend(
+      {
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'guest-me',
+        sentAt: Date.now(),
+        state: settledSnapshot,
+      },
+      'guest-peer'
+    );
+    expect(
+      useTableStore.getState().notices.filter((n) => n.message.includes('Bob 未获鱿鱼，共赔付 80 分'))
+    ).toHaveLength(1);
   });
 });

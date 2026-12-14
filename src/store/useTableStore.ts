@@ -66,12 +66,17 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
   },
 ] as const;
 
+export const STACK_DEPTH_OPTIONS = [100, 200, 250] as const;
+export type StackDepthBB = (typeof STACK_DEPTH_OPTIONS)[number];
+
 export interface LobbySettings {
   nickname: string;
   variant: GameVariant;
   mode: TableMode;
   maxPlayers: number;
   presetId: string;
+  stackDepthBB: StackDepthBB;
+  squidGameEnabled: boolean;
   fillBotsInHost: boolean;
 }
 
@@ -97,11 +102,30 @@ const DEFAULT_SETTINGS: LobbySettings = {
   mode: 'tournament',
   maxPlayers: 6,
   presetId: TABLE_PRESETS[0].id,
+  stackDepthBB: 250,
+  squidGameEnabled: false,
   fillBotsInHost: true,
 };
 
 function getPresetById(presetId: string): TablePreset {
   return TABLE_PRESETS.find((p) => p.id === presetId) ?? TABLE_PRESETS[0];
+}
+
+function normalizeStackDepthBB(value: unknown): StackDepthBB {
+  return value === 100 || value === 200 || value === 250 ? value : 250;
+}
+
+export function getEffectivePresetStacks(
+  presetId: string,
+  stackDepthBB: StackDepthBB
+): { startingStack: number; rebuyAmount: number } {
+  const preset = getPresetById(presetId);
+  const depth = normalizeStackDepthBB(stackDepthBB);
+  const stack = preset.bigBlind * depth;
+  return {
+    startingStack: stack,
+    rebuyAmount: stack,
+  };
 }
 
 function normalizeVariant(variant: unknown): GameVariant {
@@ -304,6 +328,10 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
   const preset = getPresetById(settings.presetId);
   const variant = normalizeVariant(settings.variant);
   const mode = normalizeTableMode(settings.mode);
+  const { startingStack, rebuyAmount } = getEffectivePresetStacks(
+    settings.presetId,
+    settings.stackDepthBB
+  );
   return {
     variant,
     mode,
@@ -312,9 +340,10 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
     bigBlind: preset.bigBlind,
     baseSmallBlind: preset.smallBlind,
     baseBigBlind: preset.bigBlind,
-    startingStack: preset.startingStack,
-    rebuyAmount: preset.rebuyAmount,
+    startingStack,
+    rebuyAmount,
     blindIntervalHands: mode === 'tournament' ? 10 : 0,
+    squidGameEnabled: Boolean(settings.squidGameEnabled),
   };
 }
 
@@ -345,6 +374,24 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     }
   };
 
+  const notifySquidSettlementIfNeeded = (
+    prevState: Pick<SanitizedGameState, 'handNumber' | 'lastSquidSettlement'> | null,
+    nextState: Pick<SanitizedGameState, 'handNumber' | 'lastSquidSettlement'>
+  ) => {
+    const settlement = nextState.lastSquidSettlement;
+    if (!settlement) return;
+    const alreadyNotified =
+      prevState?.lastSquidSettlement !== null &&
+      prevState?.lastSquidSettlement !== undefined &&
+      prevState.handNumber === nextState.handNumber &&
+      prevState.lastSquidSettlement.round === settlement.round;
+    if (alreadyNotified) return;
+    pushNotice(
+      'info',
+      `🦑 第 ${settlement.round} 轮鱿鱼结算！${settlement.loserName} 未获鱿鱼，共赔付 ${settlement.totalPaid} 分`
+    );
+  };
+
   const sendRoomNotice = (peerId: string, level: RoomNoticeLevel, code: string, message: string) => {
     const transport = runtime.transport;
     if (!transport) return;
@@ -359,10 +406,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
   const syncAuthoritativeState = (nextState: GameState) => {
     runtime.authoritativeState = nextState;
-    const { localPlayerId, mode } = get();
+    const { localPlayerId, mode, gameState: prevState } = get();
     const sanitizedForLocal = sanitizeStateForPlayer(nextState, localPlayerId);
 
     set({ gameState: sanitizedForLocal });
+    notifySquidSettlementIfNeeded(prevState, sanitizedForLocal);
 
     if (mode === 'host' && runtime.transport) {
       const sentAt = Date.now();
@@ -770,6 +818,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             typeof loaded.presetId === 'string' && TABLE_PRESETS.some((p) => p.id === loaded.presetId)
               ? loaded.presetId
               : DEFAULT_SETTINGS.presetId,
+          stackDepthBB: normalizeStackDepthBB(loaded.stackDepthBB),
+          squidGameEnabled:
+            typeof loaded.squidGameEnabled === 'boolean'
+              ? loaded.squidGameEnabled
+              : DEFAULT_SETTINGS.squidGameEnabled,
           fillBotsInHost:
             typeof loaded.fillBotsInHost === 'boolean'
               ? loaded.fillBotsInHost
@@ -791,6 +844,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           variant: nextVariant,
           mode: nextMode,
           maxPlayers: clampSeats(patch.maxPlayers ?? state.settings.maxPlayers, nextVariant),
+          stackDepthBB: normalizeStackDepthBB(patch.stackDepthBB ?? state.settings.stackDepthBB),
+          squidGameEnabled:
+            typeof patch.squidGameEnabled === 'boolean'
+              ? patch.squidGameEnabled
+              : Boolean(state.settings.squidGameEnabled),
         };
         void savePersistedSettings(next);
         return { settings: next };
@@ -974,6 +1032,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
               hostOffline: false,
             });
             notifyBlindLevelUpIfNeeded(prevState, msg.state);
+            notifySquidSettlementIfNeeded(prevState, msg.state);
           } else if (msg.type === 'ROOM_NOTICE' && peerId === runtime.hostPeerId) { // CHANGED
             pushNotice(msg.level, msg.message);
           }

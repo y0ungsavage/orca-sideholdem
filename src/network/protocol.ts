@@ -168,6 +168,12 @@ export function sanitizeStateForPlayer(
     })),
     lastAction: state.lastAction ? { ...state.lastAction } : null,
     showdownResult,
+    lastSquidSettlement: state.lastSquidSettlement
+      ? {
+          ...state.lastSquidSettlement,
+          payouts: { ...state.lastSquidSettlement.payouts },
+        }
+      : null,
   };
 }
 
@@ -199,6 +205,10 @@ const VALID_TABLE_MODES = new Set<TableMode>(['tournament', 'cash']);
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return isNonNegativeSafeInteger(value) && value > 0;
 }
 
 function isSeatIndex(value: unknown, maxPlayers: number): boolean {
@@ -238,7 +248,8 @@ function isTableConfig(value: unknown): value is TableConfig {
     value.startingStack > 0 &&
     isNonNegativeSafeInteger(value.rebuyAmount) &&
     value.rebuyAmount > 0 &&
-    isNonNegativeSafeInteger(value.blindIntervalHands)
+    isNonNegativeSafeInteger(value.blindIntervalHands) &&
+    typeof value.squidGameEnabled === 'boolean'
   );
 }
 
@@ -261,7 +272,8 @@ function isPlayerState(value: unknown, maxPlayers: number): boolean {
     typeof value.isDealer === 'boolean' &&
     typeof value.isSmallBlind === 'boolean' &&
     typeof value.isBigBlind === 'boolean' &&
-    isNonNegativeSafeInteger(value.rebuyCount)
+    isNonNegativeSafeInteger(value.rebuyCount) &&
+    isNonNegativeSafeInteger(value.squidCount)
   );
 }
 
@@ -291,6 +303,18 @@ function isLastAction(value: unknown): boolean {
 
 function isPayoutMap(value: unknown): boolean {
   return isRecord(value) && Object.values(value).every(isNonNegativeSafeInteger);
+}
+
+function isSquidSettlement(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isPositiveSafeInteger(value.round) &&
+    isNonEmptyString(value.loserId) &&
+    isNonEmptyString(value.loserName) &&
+    isNonNegativeSafeInteger(value.penaltyPerWinner) &&
+    isPayoutMap(value.payouts) &&
+    isNonNegativeSafeInteger(value.totalPaid)
+  );
 }
 
 function isShowdownResult(value: unknown): boolean {
@@ -343,7 +367,9 @@ function isSanitizedGameState(value: unknown): value is SanitizedGameState {
     value.blindLevel > 0 &&
     (value.handsUntilNextBlind === null ||
       (isNonNegativeSafeInteger(value.handsUntilNextBlind) && value.handsUntilNextBlind > 0)) &&
-    (value.tournamentWinnerId === null || isNonEmptyString(value.tournamentWinnerId))
+    (value.tournamentWinnerId === null || isNonEmptyString(value.tournamentWinnerId)) &&
+    isPositiveSafeInteger(value.squidRound) &&
+    (value.lastSquidSettlement === null || isSquidSettlement(value.lastSquidSettlement))
   );
 }
 

@@ -265,6 +265,7 @@ describe('Texas Holdem Core Engine', () => {
         isSmallBlind: false,
         isBigBlind: false,
         rebuyCount: 0,
+        squidCount: 0,
       },
       {
         id: 'sb',
@@ -283,6 +284,7 @@ describe('Texas Holdem Core Engine', () => {
         isSmallBlind: true,
         isBigBlind: false,
         rebuyCount: 0,
+        squidCount: 0,
       },
     ];
     const pots = calculatePots(players);
@@ -605,6 +607,7 @@ describe('Texas Holdem Core Engine', () => {
           isSmallBlind: false,
           isBigBlind: false,
           rebuyCount: 0,
+          squidCount: 0,
         },
         {
           id: 'b',
@@ -623,6 +626,7 @@ describe('Texas Holdem Core Engine', () => {
           isSmallBlind: true,
           isBigBlind: false,
           rebuyCount: 0,
+          squidCount: 0,
         },
       ], 0, 5)
     ).toThrow();
@@ -1069,6 +1073,240 @@ describe('Texas Holdem Core Engine', () => {
           expect(withoutTemplateExpr, `Currency symbol in ${dir}/${file}`).not.toMatch(/[$¥]/);
         }
       }
+    });
+  });
+
+  describe('Squid Game (Stand-Up) Mode', () => {
+    it('awards squids to main-pot winners, settles 2*BB when 1 zero-squid player remains, conserves chips, and resets for next round', () => {
+      const rng = createSeededRng(404);
+      let state = createTable({
+        config: {
+          variant: 'short_deck',
+          mode: 'cash',
+          maxPlayers: 3,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 1000,
+          squidGameEnabled: true,
+        },
+        players: [
+          { id: 'p0', name: 'Alice', seatIndex: 0, stack: 1000 },
+          { id: 'p1', name: 'Bob', seatIndex: 1, stack: 1000 },
+          { id: 'p2', name: 'Carol', seatIndex: 2, stack: 1000 },
+        ],
+      });
+
+      expect(state.squidRound).toBe(1);
+      expect(state.lastSquidSettlement).toBeNull();
+      expect(state.players.every((p) => p.squidCount === 0)).toBe(true);
+
+      // Hand 1: Everyone folds to p0 (BTN) after p0 raises -> p0 earns 1 squid
+      state = startHand(state, rng);
+      expect(state.activePlayerId).toBe('p0');
+      state = applyAction(state, 'p0', { type: 'raise', amount: 60 });
+      state = applyAction(state, 'p1', { type: 'fold' });
+      state = applyAction(state, 'p2', { type: 'fold' });
+
+      expect(state.phase).toBe('showdown');
+      expect(state.players.find((p) => p.id === 'p0')!.squidCount).toBe(1);
+      expect(state.players.find((p) => p.id === 'p1')!.squidCount).toBe(0);
+      expect(state.players.find((p) => p.id === 'p2')!.squidCount).toBe(0);
+      expect(state.lastSquidSettlement).toBeNull();
+      expect(state.squidRound).toBe(1);
+
+      // Hand 2: p1 (now BTN) raises, p2 folds, p0 folds -> p1 earns 1 squid; p2 is sole 0-squid loser!
+      state = startHand(state, rng);
+      expect(state.lastSquidSettlement).toBeNull();
+      expect(state.activePlayerId).toBe('p1');
+      const p0StackBefore = state.players.find((p) => p.id === 'p0')!.stack;
+      const p1StackBefore = state.players.find((p) => p.id === 'p1')!.stack;
+      const p2StackBefore = state.players.find((p) => p.id === 'p2')!.stack;
+      // In Hand 2: p1 is dealer/BTN, p2 is SB(10), p0 is BB(20)
+      expect(p0StackBefore + p1StackBefore + p2StackBefore + 30).toBe(3000);
+
+      state = applyAction(state, 'p1', { type: 'raise', amount: 60 });
+      state = applyAction(state, 'p2', { type: 'fold' });
+      state = applyAction(state, 'p0', { type: 'fold' });
+
+      expect(state.phase).toBe('showdown');
+      // p1 won 30 dead blinds (net +30), then squid settlement: p2 pays 2*20=40 each to p0 and p1 (80 total)
+      expect(state.lastSquidSettlement).toEqual({
+        round: 1,
+        loserId: 'p2',
+        loserName: 'Carol',
+        penaltyPerWinner: 40,
+        payouts: { p0: 40, p1: 40 },
+        totalPaid: 80,
+      });
+      expect(state.squidRound).toBe(2);
+      expect(state.players.every((p) => p.squidCount === 0)).toBe(true);
+      expect(state.players.find((p) => p.id === 'p0')!.stack).toBe(p0StackBefore + 40);
+      expect(state.players.find((p) => p.id === 'p1')!.stack).toBe(p1StackBefore + 30 + 40);
+      expect(state.players.find((p) => p.id === 'p2')!.stack).toBe(p2StackBefore - 80);
+      expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(3000);
+
+      // Hand 3 clears lastSquidSettlement
+      state = startHand(state, rng);
+      expect(state.lastSquidSettlement).toBeNull();
+      expect(state.squidRound).toBe(2);
+    });
+
+    it('settles short-stack squid loser with exact clockwise odd-chip conservation and marks busted', () => {
+      const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+      let state = createTable({
+        config: {
+          variant: 'standard',
+          mode: 'cash',
+          maxPlayers: 5,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 1000,
+          squidGameEnabled: true,
+        },
+        players: [
+          { id: 'p0', name: 'P0', seatIndex: 0, stack: 1000 },
+          { id: 'p1', name: 'P1', seatIndex: 1, stack: 1000 },
+          { id: 'p2', name: 'P2', seatIndex: 2, stack: 1000 },
+          { id: 'p3', name: 'P3', seatIndex: 3, stack: 1000 },
+          { id: 'loser', name: 'ShortLoser', seatIndex: 4, stack: 25 },
+        ],
+      });
+
+      // Pre-seed 3 players with squids, leaving p3 and loser at 0 squids
+      state.players[0].squidCount = 1;
+      state.players[1].squidCount = 1;
+      state.players[2].squidCount = 1;
+
+      state = startHand(state, createSeededRng(99));
+      // Seat 0=D, Seat 1=SB(10), Seat 2=BB(20), Seat 3=UTG(p3), Seat 4=CO(loser)
+      // Give p3 Royal Flush so p3 wins main pot and becomes the 4th safe player, leaving loser (25 chips) to pay 4 winners!
+      state.deck = [
+        c('A', 'spades'),
+        c('K', 'spades'),
+        c('Q', 'spades'),
+        c('2', 'clubs'),
+        c('3', 'diamonds'),
+      ];
+      state.players[3].holeCards = [c('J', 'spades'), c('T', 'spades')];
+      state.players[1].holeCards = [c('4', 'hearts'), c('5', 'clubs')];
+      state.players[2].holeCards = [c('6', 'hearts'), c('7', 'clubs')];
+
+      // p3 raises, loser folds (keeps 25 chips), p0 folds, p1 folds, p2 folds -> p3 wins by fold!
+      state = applyAction(state, 'p3', { type: 'raise', amount: 60 });
+      state = applyAction(state, 'loser', { type: 'fold' });
+      state = applyAction(state, 'p0', { type: 'fold' });
+      state = applyAction(state, 'p1', { type: 'fold' });
+      state = applyAction(state, 'p2', { type: 'fold' });
+
+      expect(state.phase).toBe('showdown');
+      // 25 chips distributed to 4 safe players clockwise from dealer (seat 0):
+      // Order left of seat 0: p1 (seat 1) -> 7, p2 (seat 2) -> 6, p3 (seat 3) -> 6, p0 (seat 0) -> 6
+      expect(state.lastSquidSettlement).toEqual({
+        round: 1,
+        loserId: 'loser',
+        loserName: 'ShortLoser',
+        penaltyPerWinner: 40,
+        payouts: {
+          p1: 7,
+          p2: 6,
+          p3: 6,
+          p0: 6,
+        },
+        totalPaid: 25,
+      });
+      const bustedLoser = state.players.find((p) => p.id === 'loser')!;
+      expect(bustedLoser.stack).toBe(0);
+      expect(bustedLoser.status).toBe('busted');
+      expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(4025);
+      expect(state.squidRound).toBe(2);
+      expect(state.players.every((p) => p.squidCount === 0)).toBe(true);
+    });
+
+    it('immediately declares tournamentWinnerId when squid penalty busts the final opponent in tournament mode', () => {
+      let state = createTable({
+        config: {
+          variant: 'short_deck',
+          mode: 'tournament',
+          maxPlayers: 3,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 1000,
+          squidGameEnabled: true,
+        },
+        players: [
+          { id: 'p0', name: 'Hero', seatIndex: 0, stack: 1000 },
+          { id: 'p1', name: 'Shorty', seatIndex: 1, stack: 40 },
+          { id: 'p2', name: 'Busted', seatIndex: 2, stack: 0 },
+        ],
+      });
+
+      state = startHand(state, createSeededRng(501));
+      // Heads-up between p0 (D/SB=10) and p1 (BB=20, remaining stack 20)
+      // p0 raises, p1 folds -> p0 wins pot (p0 gets 1 squid), p1 still has 20 chips left before squid settlement.
+      // Penalty per winner is 2*20 = 40 > p1's 20 chips -> squid settlement busts p1!
+      state = applyAction(state, 'p0', { type: 'raise', amount: 40 });
+      state = applyAction(state, 'p1', { type: 'fold' });
+
+      expect(state.phase).toBe('showdown');
+      expect(state.lastSquidSettlement).toEqual({
+        round: 1,
+        loserId: 'p1',
+        loserName: 'Shorty',
+        penaltyPerWinner: 40,
+        payouts: { p0: 20 },
+        totalPaid: 20,
+      });
+      expect(state.players.find((p) => p.id === 'p1')!.stack).toBe(0);
+      expect(state.players.find((p) => p.id === 'p1')!.status).toBe('busted');
+      expect(state.players.find((p) => p.id === 'p0')!.stack).toBe(1040);
+      expect(state.tournamentWinnerId).toBe('p0');
+    });
+
+    it('resets squid round cleanly when the last zero-squid player busts during the hand itself', () => {
+      const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+      let state = createTable({
+        config: {
+          variant: 'short_deck',
+          mode: 'cash',
+          maxPlayers: 4,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 1000,
+          squidGameEnabled: true,
+        },
+        players: [
+          { id: 'p0', name: 'P0', seatIndex: 0, stack: 1000 },
+          { id: 'p1', name: 'P1', seatIndex: 1, stack: 1000 },
+          { id: 'p2', name: 'P2', seatIndex: 2, stack: 500 },
+          { id: 'p3', name: 'P3', seatIndex: 3, stack: 60 },
+        ],
+      });
+
+      state.players[0].squidCount = 1;
+      state.players[1].squidCount = 1;
+
+      state = startHand(state, createSeededRng(612));
+      state.deck = [
+        c('A', 'spades'),
+        c('K', 'spades'),
+        c('Q', 'spades'),
+        c('7', 'clubs'),
+        c('8', 'diamonds'),
+      ];
+      state.players[2].holeCards = [c('J', 'spades'), c('T', 'spades')]; // Royal Flush
+      state.players[3].holeCards = [c('6', 'hearts'), c('7', 'diamonds')];
+
+      // p3 (UTG, 60) goes all-in, p0 folds, p1 folds, p2 (BB) calls -> p2 wins, p3 busts
+      state = applyAction(state, 'p3', { type: 'all_in' });
+      state = applyAction(state, 'p0', { type: 'fold' });
+      state = applyAction(state, 'p1', { type: 'fold' });
+      state = applyAction(state, 'p2', { type: 'call' });
+
+      expect(state.phase).toBe('showdown');
+      expect(state.players.find((p) => p.id === 'p3')!.status).toBe('busted');
+      expect(state.lastSquidSettlement).toBeNull();
+      expect(state.squidRound).toBe(2);
+      expect(state.players.every((p) => p.squidCount === 0)).toBe(true);
     });
   });
 });

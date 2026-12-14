@@ -34,6 +34,7 @@ export const DEFAULT_TABLE_CONFIG: TableConfig = {
   startingStack: 1000,
   rebuyAmount: 1000,
   blindIntervalHands: 0,
+  squidGameEnabled: false,
 };
 
 const MAX_TOTAL_TABLE_POINTS = Number.MAX_SAFE_INTEGER; // CHANGED
@@ -95,6 +96,12 @@ function cloneState(state: GameState): GameState {
           totalPayouts: { ...state.showdownResult.totalPayouts },
         }
       : null,
+    lastSquidSettlement: state.lastSquidSettlement
+      ? {
+          ...state.lastSquidSettlement,
+          payouts: { ...state.lastSquidSettlement.payouts },
+        }
+      : null,
   };
 }
 
@@ -136,6 +143,9 @@ function validateConfig(config: TableConfig): void {
   if (!Number.isSafeInteger(config.blindIntervalHands) || config.blindIntervalHands < 0) {
     throw new Error('blindIntervalHands must be a non-negative safe integer');
   }
+  if (typeof config.squidGameEnabled !== 'boolean') {
+    throw new Error('squidGameEnabled must be a boolean');
+  }
 }
 
 function createPlayerState(input: SeatSetupInput, seatIndex: number, defaultStack: number): PlayerState {
@@ -161,6 +171,7 @@ function createPlayerState(input: SeatSetupInput, seatIndex: number, defaultStac
     isSmallBlind: false,
     isBigBlind: false,
     rebuyCount: 0,
+    squidCount: 0,
   };
 }
 
@@ -307,6 +318,8 @@ export function createTable(options: CreateTableOptions = {}): GameState {
         ? config.blindIntervalHands
         : null,
     tournamentWinnerId: null,
+    squidRound: 1,
+    lastSquidSettlement: null,
   };
 }
 
@@ -414,6 +427,102 @@ function updateTournamentWinner(state: GameState): void {
   state.tournamentWinnerId = survivors.length === 1 ? survivors[0].id : null;
 }
 
+function resolveSquidGame(state: GameState): void {
+  if (!state.config.squidGameEnabled || !state.showdownResult) {
+    return;
+  }
+
+  // 1. Award squids to main-pot winner(s) who still have chips
+  const mainPot = state.pots.find((pot) => pot.isMain) ?? state.pots[0];
+  const mainPotPayout = mainPot
+    ? state.showdownResult.potPayouts.find((pp) => pp.potId === mainPot.id) ??
+      state.showdownResult.potPayouts[0]
+    : state.showdownResult.potPayouts[0];
+
+  const mainWinnerIds = mainPotPayout?.winnerIds ?? [];
+  for (const winnerId of mainWinnerIds) {
+    const winner = state.players.find((p) => p.id === winnerId);
+    if (winner && winner.stack > 0) {
+      winner.squidCount += 1;
+    }
+  }
+
+  // 2. Check Squid Round completion among active non-sitting-out players with chips
+  const alive = state.players.filter(
+    (p) => p.stack > 0 && p.status !== 'sitting_out'
+  );
+  const zeroSquidPlayers = alive.filter((p) => p.squidCount === 0);
+  const safePlayers = alive.filter((p) => p.squidCount > 0);
+
+  if (zeroSquidPlayers.length === 1 && safePlayers.length >= 1) {
+    const loser = zeroSquidPlayers[0];
+    const halfMax = Math.floor(MAX_TOTAL_TABLE_POINTS / 2);
+    const penaltyPerWinner =
+      state.config.bigBlind > halfMax
+        ? MAX_TOTAL_TABLE_POINTS
+        : state.config.bigBlind * 2;
+
+    const safeCount = safePlayers.length;
+    const payouts: Record<string, number> = {};
+    let totalPaid = 0;
+
+    if (Math.floor(loser.stack / safeCount) >= penaltyPerWinner) {
+      for (const safePlayer of safePlayers) {
+        safePlayer.stack += penaltyPerWinner;
+        payouts[safePlayer.id] = penaltyPerWinner;
+      }
+      totalPaid = penaltyPerWinner * safeCount;
+      loser.stack -= totalPaid;
+      if (loser.stack === 0) {
+        loser.status = 'busted';
+      }
+    } else {
+      const maxPlayers = state.config.maxPlayers;
+      const orderedSafePlayers = [...safePlayers].sort((a, b) => {
+        const distA =
+          (a.seatIndex - state.dealerSeatIndex - 1 + maxPlayers * 2) % maxPlayers;
+        const distB =
+          (b.seatIndex - state.dealerSeatIndex - 1 + maxPlayers * 2) % maxPlayers;
+        return distA - distB;
+      });
+
+      const available = loser.stack;
+      const baseShare = Math.floor(available / safeCount);
+      let remainder = available % safeCount;
+
+      for (const safePlayer of orderedSafePlayers) {
+        const extra = remainder > 0 ? 1 : 0;
+        if (remainder > 0) remainder--;
+        const share = baseShare + extra;
+        safePlayer.stack += share;
+        payouts[safePlayer.id] = share;
+        totalPaid += share;
+      }
+
+      loser.stack = 0;
+      loser.status = 'busted';
+    }
+
+    state.lastSquidSettlement = {
+      round: state.squidRound,
+      loserId: loser.id,
+      loserName: loser.name,
+      penaltyPerWinner,
+      payouts,
+      totalPaid,
+    };
+    state.squidRound += 1;
+    for (const p of state.players) {
+      p.squidCount = 0;
+    }
+  } else if (zeroSquidPlayers.length === 0 && safePlayers.length >= 2) {
+    state.squidRound += 1;
+    for (const p of state.players) {
+      p.squidCount = 0;
+    }
+  }
+}
+
 function resolveShowdown(state: GameState): void {
   const contenders = state.players.filter(
     (p) => p.status === 'active' || p.status === 'all_in'
@@ -450,6 +559,7 @@ function resolveShowdown(state: GameState): void {
       potPayouts,
       totalPayouts,
     };
+    resolveSquidGame(state);
     updateTournamentWinner(state);
     return;
   }
@@ -526,6 +636,7 @@ function resolveShowdown(state: GameState): void {
     potPayouts,
     totalPayouts,
   };
+  resolveSquidGame(state);
   updateTournamentWinner(state);
 }
 
@@ -757,6 +868,7 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   next.lastAggressorId = null;
   next.lastAction = null;
   next.showdownResult = null;
+  next.lastSquidSettlement = null;
   next.pots = calculatePots(next.players);
 
   const activePlayers = next.players.filter((p) => p.status === 'active');

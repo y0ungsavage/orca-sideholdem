@@ -254,4 +254,97 @@ describe('Bot AI Engine', () => {
     expect(elapsedMs).toBeLessThan(50);
     expect(d1).toEqual(d2);
   });
+
+  it('plays legal actions with chip conservation across multi-hand Squid Game simulations', () => {
+    const rng = createSeededRng(424242);
+    let state = createTable({
+      config: {
+        variant: 'standard',
+        mode: 'cash',
+        maxPlayers: 5,
+        smallBlind: 10,
+        bigBlind: 20,
+        startingStack: 2000,
+        rebuyAmount: 2000,
+        squidGameEnabled: true,
+      },
+      players: [
+        { id: 'b0', name: 'B0', isBot: true, botStyle: 'tight-aggressive' },
+        { id: 'b1', name: 'B1', isBot: true, botStyle: 'loose-passive' },
+        { id: 'b2', name: 'B2', isBot: true, botStyle: 'balanced' },
+        { id: 'b3', name: 'B3', isBot: true, botStyle: 'tight-aggressive' },
+        { id: 'b4', name: 'B4', isBot: true, botStyle: 'balanced' },
+      ],
+    });
+
+    let totalRebuys = 0;
+    for (let hand = 0; hand < 10; hand++) {
+      for (const p of state.players) {
+        if (p.stack === 0) {
+          state = rebuyPlayer(state, p.id);
+          totalRebuys += state.config.rebuyAmount;
+        }
+      }
+      state = startHand(state, rng);
+      let steps = 0;
+      while (state.phase !== 'showdown' && state.activePlayerId) {
+        steps++;
+        expect(steps).toBeLessThan(200);
+        const actorId = state.activePlayerId;
+        const legal = getLegalActions(state, actorId);
+        const t0 = performance.now();
+        const action = decideBotAction(state, actorId, rng);
+        expect(performance.now() - t0).toBeLessThan(25);
+        expect(legal.allowedActions).toContain(action.type);
+        state = applyAction(state, actorId, action);
+      }
+      expect(state.phase).toBe('showdown');
+      expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(10000 + totalRebuys);
+    }
+  });
+
+  it('increases calling/opening willingness when bot is a desperate zero-squid player (zeroSquidCount <= 2)', () => {
+    const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+    // Marginal preflop hand on BTN facing an unopened pot in tight-aggressive style:
+    // Q-4o has strength ~0.397, which folds normally (threshold 0.45) but opens (0.39) when desperate for a squid!
+    let baseState = createTable({
+      config: {
+        variant: 'standard',
+        mode: 'cash',
+        maxPlayers: 5,
+        smallBlind: 10,
+        bigBlind: 20,
+        startingStack: 1000,
+        squidGameEnabled: false,
+      },
+      players: [
+        { id: 'btn', name: 'BTN', seatIndex: 0, isBot: true, botStyle: 'tight-aggressive', stack: 1000 },
+        { id: 'sb', name: 'SB', seatIndex: 1, isBot: true, botStyle: 'balanced', stack: 1000 },
+        { id: 'bb', name: 'BB', seatIndex: 2, isBot: true, botStyle: 'balanced', stack: 1000 },
+        { id: 'utg', name: 'UTG', seatIndex: 3, isBot: true, botStyle: 'balanced', stack: 1000 },
+        { id: 'co', name: 'CO', seatIndex: 4, isBot: true, botStyle: 'balanced', stack: 1000 },
+      ],
+    });
+    baseState = startHand(baseState, createSeededRng(10));
+    baseState.players[0].holeCards = [c('Q', 'spades'), c('4', 'hearts')];
+    baseState = applyAction(baseState, 'utg', { type: 'fold' });
+    baseState = applyAction(baseState, 'co', { type: 'fold' });
+    expect(baseState.activePlayerId).toBe('btn');
+
+    const normalDecision = decideBotAction(baseState, 'btn', createSeededRng(7));
+    expect(normalDecision.type).toBe('fold');
+
+    // Enable Squid Game where 3 opponents already have squids (only btn & sb at 0 squids -> zeroSquidCount === 2)
+    const squidDesperateState = {
+      ...baseState,
+      config: { ...baseState.config, squidGameEnabled: true },
+      players: baseState.players.map((p) =>
+        p.id === 'bb' || p.id === 'utg' || p.id === 'co'
+          ? { ...p, squidCount: 1 }
+          : { ...p, squidCount: 0 }
+      ),
+    };
+    const squidDecision = decideBotAction(squidDesperateState, 'btn', createSeededRng(7));
+    expect(squidDecision.type).toBe('raise');
+  });
 });

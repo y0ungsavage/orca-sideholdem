@@ -86,6 +86,7 @@ export interface PlayerState {
   isSmallBlind: boolean;
   isBigBlind: boolean;
   rebuyCount: number;
+  squidCount: number;
 }
 
 export interface Pot {
@@ -132,6 +133,17 @@ export interface TableConfig {
   rebuyAmount: number;
   /** Number of hands per blind level in 'tournament' mode (0 disables escalation) */
   blindIntervalHands: number;
+  /** Enables Squid Game (Stand-Up) side-game scoring & penalty settlement */
+  squidGameEnabled: boolean;
+}
+
+export interface SquidSettlement {
+  round: number;
+  loserId: string;
+  loserName: string;
+  penaltyPerWinner: number;
+  payouts: Record<string, number>;
+  totalPaid: number;
 }
 
 export interface LastActionRecord {
@@ -169,6 +181,10 @@ export interface GameState {
   handsUntilNextBlind: number | null;
   /** Sole surviving player ID when a tournament concludes, otherwise null */
   tournamentWinnerId: string | null;
+  /** 1-based Squid Game round counter */
+  squidRound: number;
+  /** Populated on the hand where a Squid Game round settles; cleared on next hand */
+  lastSquidSettlement: SquidSettlement | null;
 }
 
 /**

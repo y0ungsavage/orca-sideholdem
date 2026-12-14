@@ -203,6 +203,73 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     for (const [reason, invalidState] of Object.entries(invalidTourneyStates)) {
       expect.soft(isProtocolMessage({ ...message, state: invalidState }), reason).toBe(false);
     }
+
+    // Squid Game snapshot validation (both null and populated lastSquidSettlement)
+    const squidTable = createTable({
+      config: { variant: 'short_deck', maxPlayers: 3, squidGameEnabled: true },
+      fillBots: true,
+    });
+    const squidHand = startHand(squidTable, createSeededRng(25));
+    const squidNullSnapshot = sanitizeStateForPlayer(squidHand, 'bot-0');
+    expect(isProtocolMessage({ ...message, state: squidNullSnapshot })).toBe(true);
+
+    const populatedSettlementState = {
+      ...squidNullSnapshot,
+      squidRound: 2,
+      lastSquidSettlement: {
+        round: 1,
+        loserId: 'bot-2',
+        loserName: 'Daniel Negreanu',
+        penaltyPerWinner: 40,
+        payouts: { 'bot-0': 40, 'bot-1': 40 },
+        totalPaid: 80,
+      },
+    };
+    expect(isProtocolMessage({ ...message, state: populatedSettlementState })).toBe(true);
+
+    const invalidSquidStates = {
+      'non-boolean squidGameEnabled': {
+        ...squidNullSnapshot,
+        config: { ...squidNullSnapshot.config, squidGameEnabled: 'yes' },
+      },
+      'negative player squidCount': {
+        ...squidNullSnapshot,
+        players: [
+          { ...squidNullSnapshot.players[0], squidCount: -1 },
+          ...squidNullSnapshot.players.slice(1),
+        ],
+      },
+      'fractional player squidCount': {
+        ...squidNullSnapshot,
+        players: [
+          { ...squidNullSnapshot.players[0], squidCount: 1.5 },
+          ...squidNullSnapshot.players.slice(1),
+        ],
+      },
+      'zero squidRound': { ...squidNullSnapshot, squidRound: 0 },
+      'zero settlement round': {
+        ...populatedSettlementState,
+        lastSquidSettlement: { ...populatedSettlementState.lastSquidSettlement, round: 0 },
+      },
+      'empty settlement loserName': {
+        ...populatedSettlementState,
+        lastSquidSettlement: { ...populatedSettlementState.lastSquidSettlement, loserName: '  ' },
+      },
+      'negative settlement payout': {
+        ...populatedSettlementState,
+        lastSquidSettlement: {
+          ...populatedSettlementState.lastSquidSettlement,
+          payouts: { 'bot-0': -10 },
+        },
+      },
+      'fractional settlement totalPaid': {
+        ...populatedSettlementState,
+        lastSquidSettlement: { ...populatedSettlementState.lastSquidSettlement, totalPaid: 40.5 },
+      },
+    };
+    for (const [reason, invalidState] of Object.entries(invalidSquidStates)) {
+      expect.soft(isProtocolMessage({ ...message, state: invalidState }), reason).toBe(false);
+    }
   });
 
   it('redacts opponents hole cards and deck pre-showdown while keeping viewer own cards', () => {
