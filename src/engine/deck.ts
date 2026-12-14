@@ -1,4 +1,4 @@
-import type { Card, Rank, Rng, Suit } from './types';
+import type { Card, GameVariant, Rank, Rng, Suit } from './types';
 
 export const SUITS: readonly Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'] as const;
 
@@ -7,6 +7,18 @@ export const RANKS: readonly Rank[] = [
   '3',
   '4',
   '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  'T',
+  'J',
+  'Q',
+  'K',
+  'A',
+] as const;
+
+export const SHORT_DECK_RANKS: readonly Rank[] = [
   '6',
   '7',
   '8',
@@ -32,10 +44,15 @@ const CODE_TO_SUIT: Record<string, Suit> = {
   c: 'clubs',
 };
 
-export function createDeck(): Card[] {
+export function getRanksForVariant(variant: GameVariant = 'standard'): readonly Rank[] {
+  return variant === 'short_deck' ? SHORT_DECK_RANKS : RANKS;
+}
+
+export function createDeck(variant: GameVariant = 'standard'): Card[] {
+  const ranks = getRanksForVariant(variant);
   const deck: Card[] = [];
   for (const suit of SUITS) {
-    for (const rank of RANKS) {
+    for (const rank of ranks) {
       deck.push({ rank, suit });
     }
   }

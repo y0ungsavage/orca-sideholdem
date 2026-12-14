@@ -3,12 +3,13 @@ import {
   applyAction,
   chooseBotAction,
   createTable,
+  decideBotAction,
   getBotThinkingDelayMs,
   getLegalActions,
   rebuyPlayer,
   startHand,
 } from '../index';
-import type { BotStyle, Rng } from '../types';
+import type { BotStyle, Card, Rng } from '../types';
 
 function createSeededRng(seed: number): Rng {
   let s = seed >>> 0;
@@ -108,5 +109,149 @@ describe('Bot AI Engine', () => {
       const decision = chooseBotAction(state, 'b2', rng);
       expect(decision.type).not.toBe('fold');
     }
+  });
+
+  it('plays legal actions across short_deck 3-player and 6-player multi-hand simulations', () => {
+    const rng = createSeededRng(777);
+    let state = createTable({
+      config: {
+        variant: 'short_deck',
+        maxPlayers: 3,
+        smallBlind: 10,
+        bigBlind: 20,
+        startingStack: 1000,
+        rebuyAmount: 1000,
+      },
+      players: [
+        { id: 'tag', name: 'TAG', isBot: true, botStyle: 'tight-aggressive' },
+        { id: 'tricky', name: 'Tricky', isBot: true, botStyle: 'loose-passive' },
+        { id: 'bal', name: 'Balanced', isBot: true, botStyle: 'balanced' },
+      ],
+    });
+
+    let totalRebuys = 0;
+    for (let hand = 0; hand < 10; hand++) {
+      for (const p of state.players) {
+        if (p.stack === 0) {
+          state = rebuyPlayer(state, p.id);
+          totalRebuys += state.config.rebuyAmount;
+        }
+      }
+      state = startHand(state, rng);
+      let steps = 0;
+      while (state.phase !== 'showdown' && state.activePlayerId) {
+        steps++;
+        expect(steps).toBeLessThan(150);
+        const actor = state.activePlayerId;
+        const legal = getLegalActions(state, actor);
+        const action = decideBotAction(state, actor, rng);
+        expect(legal.allowedActions).toContain(action.type);
+        state = applyAction(state, actor, action);
+      }
+      expect(state.phase).toBe('showdown');
+      expect(state.players.reduce((sum, p) => sum + p.stack, 0)).toBe(3000 + totalRebuys);
+    }
+  });
+
+  it('folds weak trash facing a large bet and value-bets or raises the nuts', () => {
+    const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+
+    // Scenario A: Bot holds 7-2o on A-K-Q-J-8 board facing a full-pot bet -> must fold
+    let trashState = createTable({
+      config: { variant: 'standard', maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      players: [
+        { id: 'hero', name: 'Hero', seatIndex: 0, stack: 1000 },
+        { id: 'bot-1', name: 'Shark', seatIndex: 1, isBot: true, botStyle: 'balanced', stack: 1000 },
+        { id: 'p2', name: 'P2', seatIndex: 2, stack: 1000 },
+        { id: 'p3', name: 'P3', seatIndex: 3, stack: 1000 },
+        { id: 'p4', name: 'P4', seatIndex: 4, stack: 1000 },
+      ],
+    });
+    trashState = startHand(trashState, createSeededRng(11));
+    trashState.players[1].holeCards = [c('7', 'clubs'), c('2', 'diamonds')];
+    trashState.phase = 'river';
+    trashState.communityCards = [
+      c('A', 'spades'),
+      c('K', 'hearts'),
+      c('Q', 'diamonds'),
+      c('J', 'clubs'),
+      c('8', 'spades'),
+    ];
+    trashState.players[2].status = 'folded';
+    trashState.players[3].status = 'folded';
+    trashState.players[4].status = 'folded';
+    trashState.players[0].currentBet = 200;
+    trashState.players[0].totalCommitted = 300;
+    trashState.players[0].stack = 700;
+    trashState.players[0].hasActedThisRound = true;
+    trashState.players[1].currentBet = 0;
+    trashState.players[1].totalCommitted = 100;
+    trashState.players[1].stack = 900;
+    trashState.players[1].hasActedThisRound = false;
+    trashState.currentHighestBet = 200;
+    trashState.minRaiseIncrement = 200;
+    trashState.lastFullBet = 200;
+    trashState.pots = [{ id: 'main', amount: 400, eligiblePlayerIds: ['hero', 'bot-1'], isMain: true }];
+    trashState.activePlayerId = 'bot-1';
+
+    const trashDecision = decideBotAction(trashState, 'bot-1', createSeededRng(99));
+    expect(trashDecision.type).toBe('fold');
+
+    // Scenario B: Bot holds the Royal Flush on the river in short_deck facing a check -> must bet
+    const nutsState = {
+      ...trashState,
+      config: { ...trashState.config, variant: 'short_deck' as const },
+      communityCards: [
+        c('A', 'spades'),
+        c('K', 'spades'),
+        c('Q', 'spades'),
+        c('8', 'clubs'),
+        c('9', 'diamonds'),
+      ],
+      players: trashState.players.map((p, idx) =>
+        idx === 1
+          ? { ...p, holeCards: [c('J', 'spades'), c('T', 'spades')] as [Card, Card] }
+          : idx === 0
+            ? { ...p, currentBet: 0, totalCommitted: 200, stack: 800 }
+            : p
+      ),
+      currentHighestBet: 0,
+      minRaiseIncrement: 20,
+      lastFullBet: 0,
+    };
+    const nutsDecision = decideBotAction(nutsState, 'bot-1', createSeededRng(44));
+    expect(['bet', 'all_in']).toContain(nutsDecision.type);
+  });
+
+  it('executes single decisions fast (< 50ms) without peeking at deck or opponent hole cards', () => {
+    let state = createTable({
+      config: { variant: 'standard', maxPlayers: 9, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      fillBots: true,
+    });
+    state = startHand(state, createSeededRng(33));
+    // Advance to flop
+    while (state.phase === 'preflop' && state.activePlayerId) {
+      const legal = getLegalActions(state, state.activePlayerId);
+      state = applyAction(
+        state,
+        state.activePlayerId,
+        legal.canCheck ? { type: 'check' } : { type: 'call' }
+      );
+    }
+
+    const actorId = state.activePlayerId!;
+    const redactedState = {
+      ...state,
+      deck: [],
+      players: state.players.map((p) => (p.id === actorId ? p : { ...p, holeCards: null })),
+    };
+
+    const startMs = performance.now();
+    const d1 = decideBotAction(state, actorId, createSeededRng(505));
+    const elapsedMs = performance.now() - startMs;
+    const d2 = decideBotAction(redactedState, actorId, createSeededRng(505));
+
+    expect(elapsedMs).toBeLessThan(50);
+    expect(d1).toEqual(d2);
   });
 });

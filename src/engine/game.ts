@@ -1,5 +1,5 @@
 import { createDeck, shuffleDeck } from './deck';
-import { evaluateSevenCardHand, findWinningEvaluatedHands, type EvaluatedHand } from './evaluator';
+import { evaluateBestHand, findWinningEvaluatedHands, type EvaluatedHand } from './evaluator';
 import { calculatePots, distributePotPayout } from './pots';
 import type {
   ActionType,
@@ -19,6 +19,7 @@ import type {
 } from './types';
 
 export const DEFAULT_TABLE_CONFIG: TableConfig = {
+  variant: 'standard',
   maxPlayers: 6,
   smallBlind: 10,
   bigBlind: 20,
@@ -73,8 +74,18 @@ function cloneState(state: GameState): GameState {
 }
 
 function validateConfig(config: TableConfig): void {
-  if (!Number.isSafeInteger(config.maxPlayers) || config.maxPlayers < 5 || config.maxPlayers > 9) {
-    throw new Error(`maxPlayers must be an integer between 5 and 9 (got ${config.maxPlayers})`);
+  if (config.variant !== 'standard' && config.variant !== 'short_deck') {
+    throw new Error(`Invalid game variant: ${String(config.variant)}`);
+  }
+  const minPlayers = config.variant === 'short_deck' ? 3 : 5;
+  if (
+    !Number.isSafeInteger(config.maxPlayers) ||
+    config.maxPlayers < minPlayers ||
+    config.maxPlayers > 9
+  ) {
+    throw new Error(
+      `maxPlayers must be an integer between ${minPlayers} and 9 for ${config.variant} (got ${config.maxPlayers})`
+    );
   }
   if (!Number.isSafeInteger(config.smallBlind) || config.smallBlind <= 0) {
     throw new Error('smallBlind must be a positive safe integer');
@@ -355,7 +366,11 @@ function resolveShowdown(state: GameState): void {
     if (!player.holeCards) {
       throw new Error(`Contender ${player.id} is missing hole cards at showdown`);
     }
-    const evaluated = evaluateSevenCardHand(player.holeCards, state.communityCards);
+    const evaluated = evaluateBestHand(
+      player.holeCards,
+      state.communityCards,
+      state.config.variant ?? 'standard'
+    );
     evaluatedByPlayer.set(player.id, evaluated);
     handResults.push({
       playerId: player.id,
@@ -567,7 +582,7 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   postForcedChip(sbPlayer, next.config.smallBlind);
   postForcedChip(bbPlayer, next.config.bigBlind);
 
-  const deck = shuffleDeck(createDeck(), rng);
+  const deck = shuffleDeck(createDeck(next.config.variant ?? 'standard'), rng);
   // Deal 2 hole cards to each player starting clockwise from SB
   const dealOrder: PlayerState[] = [];
   let cursor = sbPlayer.seatIndex;

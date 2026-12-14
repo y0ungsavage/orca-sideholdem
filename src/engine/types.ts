@@ -20,6 +20,8 @@ export interface Card {
   suit: Suit;
 }
 
+export type GameVariant = 'standard' | 'short_deck';
+
 export type BotStyle = 'tight-aggressive' | 'loose-passive' | 'balanced';
 
 export type PlayerStatus = 'active' | 'folded' | 'all_in' | 'sitting_out' | 'busted';
@@ -114,7 +116,8 @@ export interface ShowdownResult {
 }
 
 export interface TableConfig {
-  /** Allowed range: 5 to 9 seats */
+  variant: GameVariant;
+  /** Allowed range: 5 to 9 seats for 'standard', 3 to 9 seats for 'short_deck' */
   maxPlayers: number;
   smallBlind: number;
   bigBlind: number;

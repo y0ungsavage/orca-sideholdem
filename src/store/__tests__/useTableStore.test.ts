@@ -68,6 +68,7 @@ describe('useTableStore', () => {
       localPlayerId: 'local-host',
       settings: {
         nickname: '测试玩家',
+        variant: 'standard',
         maxPlayers: 5,
         presetId: '10-20',
         fillBotsInHost: false,
@@ -412,6 +413,7 @@ describe('useTableStore', () => {
         handNumber,
         phase: 'waiting',
         config: {
+          variant: 'standard',
           maxPlayers: 5,
           smallBlind: 10,
           bigBlind: 20,
@@ -646,5 +648,23 @@ describe('useTableStore', () => {
     // Also verify between-hands disconnect during 'showdown' removes seat cleanly
     net.disconnectPeer('peer-p2', 'host-peer');
     expect(useTableStore.getState().gameState?.players.map((p) => p.id)).not.toContain('p2');
+  });
+
+  it('persists variant preference, clamps maxPlayers when switching variants, and starts 3-player short_deck games', () => {
+    useTableStore.getState().updateSettings({ variant: 'short_deck', maxPlayers: 3 });
+    expect(useTableStore.getState().settings.variant).toBe('short_deck');
+    expect(useTableStore.getState().settings.maxPlayers).toBe(3);
+
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+    const sdState = useTableStore.getState().gameState;
+    expect(sdState?.config.variant).toBe('short_deck');
+    expect(sdState?.config.maxPlayers).toBe(3);
+    expect(sdState?.players).toHaveLength(3);
+
+    useTableStore.getState().leaveTable();
+    // Switching back to standard clamps 3 seats up to minimum 5
+    useTableStore.getState().updateSettings({ variant: 'standard' });
+    expect(useTableStore.getState().settings.variant).toBe('standard');
+    expect(useTableStore.getState().settings.maxPlayers).toBe(5);
   });
 });

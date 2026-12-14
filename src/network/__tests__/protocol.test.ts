@@ -152,10 +152,23 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
       'invalid last action': { ...state, lastAction: { playerId: player.id, type: 'call', amount: null } },
       'invalid showdown result': { ...state, showdownResult: { endedByFold: true, handResults: null } },
       'deck property': { ...state, deck: undefined },
+      'invalid variant': { ...state, config: { ...state.config, variant: 'omaha' } },
+      'too few seats for standard': { ...state, config: { ...state.config, variant: 'standard', maxPlayers: 3 } },
+      'too few seats for short_deck': { ...state, config: { ...state.config, variant: 'short_deck', maxPlayers: 2 } },
     };
     for (const [reason, invalidState] of Object.entries(invalidStates)) {
       expect.soft(isProtocolMessage({ ...message, state: invalidState }), reason).toBe(false);
     }
+
+    const shortDeckTable = createTable({
+      config: { variant: 'short_deck', maxPlayers: 3 },
+      fillBots: true,
+    });
+    const shortDeckState = sanitizeStateForPlayer(
+      startHand(shortDeckTable, createSeededRng(23)),
+      'bot-0'
+    );
+    expect(isProtocolMessage({ ...message, state: shortDeckState })).toBe(true);
   });
 
   it('redacts opponents hole cards and deck pre-showdown while keeping viewer own cards', () => {

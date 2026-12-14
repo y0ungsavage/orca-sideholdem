@@ -4,6 +4,7 @@ import type {
   BotStyle,
   GamePhase,
   GameState,
+  GameVariant,
   PlayerActionInput,
   PlayerState,
   PlayerStatus,
@@ -192,6 +193,7 @@ function isNonEmptyString(value: unknown): value is string {
 const VALID_PHASES = new Set<GamePhase>(['waiting', 'preflop', 'flop', 'turn', 'river', 'showdown']);
 const VALID_PLAYER_STATUSES = new Set<PlayerStatus>(['active', 'folded', 'all_in', 'sitting_out', 'busted']);
 const VALID_BOT_STYLES = new Set<BotStyle>(['tight-aggressive', 'loose-passive', 'balanced']);
+const VALID_VARIANTS = new Set<GameVariant>(['standard', 'short_deck']);
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -214,13 +216,21 @@ function isHoleCardPair(value: unknown): boolean {
 }
 
 function isTableConfig(value: unknown): value is TableConfig {
+  if (!isRecord(value)) return false;
+  if (!VALID_VARIANTS.has(value.variant as GameVariant)) return false;
+  const minPlayers = value.variant === 'short_deck' ? 3 : 5;
   return (
-    isRecord(value) &&
-    isNonNegativeSafeInteger(value.maxPlayers) && value.maxPlayers >= 5 && value.maxPlayers <= 9 &&
-    isNonNegativeSafeInteger(value.smallBlind) && value.smallBlind > 0 &&
-    isNonNegativeSafeInteger(value.bigBlind) && value.bigBlind >= value.smallBlind &&
-    isNonNegativeSafeInteger(value.startingStack) && value.startingStack > 0 &&
-    isNonNegativeSafeInteger(value.rebuyAmount) && value.rebuyAmount > 0
+    isNonNegativeSafeInteger(value.maxPlayers) &&
+    value.maxPlayers >= minPlayers &&
+    value.maxPlayers <= 9 &&
+    isNonNegativeSafeInteger(value.smallBlind) &&
+    value.smallBlind > 0 &&
+    isNonNegativeSafeInteger(value.bigBlind) &&
+    value.bigBlind >= value.smallBlind &&
+    isNonNegativeSafeInteger(value.startingStack) &&
+    value.startingStack > 0 &&
+    isNonNegativeSafeInteger(value.rebuyAmount) &&
+    value.rebuyAmount > 0
   );
 }
 

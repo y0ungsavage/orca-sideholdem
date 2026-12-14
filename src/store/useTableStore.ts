@@ -9,6 +9,7 @@ import {
   rebuyPlayer,
   startHand,
   type GameState,
+  type GameVariant,
   type LegalActions,
   type PlayerActionInput,
   type SanitizedGameState,
@@ -66,6 +67,7 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
 
 export interface LobbySettings {
   nickname: string;
+  variant: GameVariant;
   maxPlayers: number;
   presetId: string;
   fillBotsInHost: boolean;
@@ -89,6 +91,7 @@ const GUEST_JOIN_TIMEOUT_MS = 12_000;
 
 const DEFAULT_SETTINGS: LobbySettings = {
   nickname: '玩家',
+  variant: 'standard',
   maxPlayers: 6,
   presetId: TABLE_PRESETS[0].id,
   fillBotsInHost: true,
@@ -98,9 +101,14 @@ function getPresetById(presetId: string): TablePreset {
   return TABLE_PRESETS.find((p) => p.id === presetId) ?? TABLE_PRESETS[0];
 }
 
-function clampSeats(maxPlayers: number): number {
+function normalizeVariant(variant: unknown): GameVariant {
+  return variant === 'short_deck' ? 'short_deck' : 'standard';
+}
+
+function clampSeats(maxPlayers: number, variant: GameVariant = 'standard'): number {
+  const minPlayers = variant === 'short_deck' ? 3 : 5;
   if (!Number.isFinite(maxPlayers)) return 6;
-  return Math.max(5, Math.min(9, Math.round(maxPlayers)));
+  return Math.max(minPlayers, Math.min(9, Math.round(maxPlayers)));
 }
 
 function makeLocalPlayerId(): string {
@@ -287,8 +295,10 @@ function createNotice(level: RoomNoticeLevel, message: string): NoticeItem {
 
 function buildConfigFromSettings(settings: LobbySettings): TableConfig {
   const preset = getPresetById(settings.presetId);
+  const variant = normalizeVariant(settings.variant);
   return {
-    maxPlayers: clampSeats(settings.maxPlayers),
+    variant,
+    maxPlayers: clampSeats(settings.maxPlayers, variant),
     smallBlind: preset.smallBlind,
     bigBlind: preset.bigBlind,
     startingStack: preset.startingStack,
@@ -717,12 +727,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     initSettings: async () => {
       const loaded = await loadPersistedSettings();
       if (loaded) {
+        const variant = normalizeVariant(loaded.variant);
         const merged: LobbySettings = {
           nickname:
             typeof loaded.nickname === 'string' && loaded.nickname.trim()
               ? loaded.nickname.trim().slice(0, 16)
               : DEFAULT_SETTINGS.nickname,
-          maxPlayers: clampSeats(loaded.maxPlayers ?? DEFAULT_SETTINGS.maxPlayers),
+          variant,
+          maxPlayers: clampSeats(loaded.maxPlayers ?? DEFAULT_SETTINGS.maxPlayers, variant),
           presetId:
             typeof loaded.presetId === 'string' && TABLE_PRESETS.some((p) => p.id === loaded.presetId)
               ? loaded.presetId
@@ -740,10 +752,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     updateSettings: (patch) => {
       set((state) => {
+        const nextVariant = normalizeVariant(patch.variant ?? state.settings.variant);
         const next: LobbySettings = {
           ...state.settings,
           ...patch,
-          maxPlayers: clampSeats(patch.maxPlayers ?? state.settings.maxPlayers),
+          variant: nextVariant,
+          maxPlayers: clampSeats(patch.maxPlayers ?? state.settings.maxPlayers, nextVariant),
         };
         void savePersistedSettings(next);
         return { settings: next };

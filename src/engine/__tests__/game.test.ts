@@ -2,12 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  SHORT_DECK_RANKS,
   addPlayer,
   applyAction,
   calculatePots,
   cardToCode,
+  createDeck,
   createTable,
   distributePotPayout,
+  evaluateBestHand,
+  evaluateCardsFast,
+  findWinningEvaluatedHands,
   getLegalActions,
   rebuyPlayer,
   startHand,
@@ -716,5 +721,151 @@ describe('Texas Holdem Core Engine', () => {
         );
       }
     }
+  });
+
+  describe('Short Deck (6+) & Pure-TS Hand Evaluator', () => {
+    const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+
+    it('builds a 36-card deck with ranks 6..A and no 2/3/4/5 for short_deck', () => {
+      expect(SHORT_DECK_RANKS).toEqual(['6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A']);
+      const standardDeck = createDeck('standard');
+      const shortDeck = createDeck('short_deck');
+      expect(standardDeck).toHaveLength(52);
+      expect(shortDeck).toHaveLength(36);
+      expect(shortDeck.some((card) => ['2', '3', '4', '5'].includes(card.rank))).toBe(false);
+    });
+
+    it('enforces 3-9 maxPlayers for short_deck and 5-9 for standard', () => {
+      expect(() => createTable({ config: { variant: 'short_deck', maxPlayers: 2 } })).toThrow();
+      expect(() => createTable({ config: { variant: 'short_deck', maxPlayers: 10 } })).toThrow();
+      const sd3 = createTable({ config: { variant: 'short_deck', maxPlayers: 3 }, fillBots: true });
+      const sd9 = createTable({ config: { variant: 'short_deck', maxPlayers: 9 }, fillBots: true });
+      expect(sd3.players).toHaveLength(3);
+      expect(sd9.players).toHaveLength(9);
+      expect(() => createTable({ config: { variant: 'standard', maxPlayers: 3 } })).toThrow();
+    });
+
+    it('recognizes A-6-7-8-9 as a valid straight in short_deck beating three of a kind and two pair', () => {
+      const board = [c('6', 'spades'), c('7', 'hearts'), c('8', 'diamonds'), c('K', 'clubs'), c('K', 'spades')];
+      const wheelStraight = evaluateBestHand([c('A', 'clubs'), c('9', 'hearts')], board, 'short_deck');
+      const trips = evaluateBestHand([c('K', 'hearts'), c('Q', 'diamonds')], board, 'short_deck');
+      const twoPair = evaluateBestHand([c('Q', 'spades'), c('Q', 'clubs')], board, 'short_deck');
+      const tenHighStraight = evaluateBestHand([c('T', 'clubs'), c('9', 'spades')], board, 'short_deck');
+
+      expect(wheelStraight.handName).toBe('Straight');
+      expect(wheelStraight.score).toBeGreaterThan(trips.score);
+      expect(wheelStraight.score).toBeGreaterThan(twoPair.score);
+      expect(tenHighStraight.score).toBeGreaterThan(wheelStraight.score);
+      expect(
+        findWinningEvaluatedHands([
+          { playerId: 'trips', evaluated: trips },
+          { playerId: 'wheel', evaluated: wheelStraight },
+        ])
+      ).toEqual(['wheel']);
+    });
+
+    it('ranks Flush above Full House in short_deck and Full House above Flush in standard', () => {
+      const board = [c('A', 'spades'), c('A', 'hearts'), c('K', 'spades'), c('9', 'spades'), c('7', 'diamonds')];
+      const flushHole: [Card, Card] = [c('Q', 'spades'), c('J', 'spades')];
+      const fullHouseHole: [Card, Card] = [c('A', 'diamonds'), c('K', 'clubs')];
+
+      const sdFlush = evaluateBestHand(flushHole, board, 'short_deck');
+      const sdFullHouse = evaluateBestHand(fullHouseHole, board, 'short_deck');
+      expect(sdFlush.handName).toBe('Flush');
+      expect(sdFullHouse.handName).toBe('Full House');
+      expect(sdFlush.score).toBeGreaterThan(sdFullHouse.score);
+      expect(
+        findWinningEvaluatedHands([
+          { playerId: 'fh', evaluated: sdFullHouse },
+          { playerId: 'fl', evaluated: sdFlush },
+        ])
+      ).toEqual(['fl']);
+
+      const stdFlush = evaluateBestHand(flushHole, board, 'standard');
+      const stdFullHouse = evaluateBestHand(fullHouseHole, board, 'standard');
+      expect(stdFullHouse.score).toBeGreaterThan(stdFlush.score);
+      expect(
+        findWinningEvaluatedHands([
+          { playerId: 'fh', evaluated: stdFullHouse },
+          { playerId: 'fl', evaluated: stdFlush },
+        ])
+      ).toEqual(['fh']);
+    });
+
+    it('matches evaluateCardsFast with evaluateBestHand across random 7-card deals in both variants', () => {
+      const rng = createSeededRng(202506);
+      for (const variant of ['standard', 'short_deck'] as const) {
+        for (let i = 0; i < 60; i++) {
+          const deck = createDeck(variant);
+          // Fisher-Yates first 7
+          for (let k = 0; k < 7; k++) {
+            const j = k + Math.floor(rng() * (deck.length - k));
+            const tmp = deck[k];
+            deck[k] = deck[j];
+            deck[j] = tmp;
+          }
+          const seven = deck.slice(0, 7);
+          const fastScore = evaluateCardsFast(seven, variant);
+          const best = evaluateBestHand([seven[0], seven[1]], seven.slice(2), variant);
+          expect(fastScore).toBe(best.score);
+        }
+      }
+    });
+
+    it('runs a complete 3-player short_deck lifecycle (blinds, betting, showdown, rebuy)', () => {
+      const rng = createSeededRng(606);
+      let state = createTable({
+        config: {
+          variant: 'short_deck',
+          maxPlayers: 3,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 100,
+          rebuyAmount: 200,
+        },
+        players: [
+          { id: 'p0', name: 'P0', seatIndex: 0, stack: 100 },
+          { id: 'p1', name: 'P1', seatIndex: 1, stack: 100 },
+          { id: 'p2', name: 'P2', seatIndex: 2, stack: 100 },
+        ],
+      });
+
+      state = startHand(state, rng);
+      expect(state.phase).toBe('preflop');
+      expect(state.dealerSeatIndex).toBe(0);
+      expect(state.smallBlindSeatIndex).toBe(1);
+      expect(state.bigBlindSeatIndex).toBe(2);
+      expect(state.activePlayerId).toBe('p0');
+      expect(state.deck).toHaveLength(36 - 6);
+
+      // Force p0 to bust against p1 on showdown
+      state.deck = [
+        c('A', 'spades'),
+        c('K', 'spades'),
+        c('Q', 'spades'),
+        c('7', 'clubs'),
+        c('8', 'diamonds'),
+      ];
+      state.players[0].holeCards = [c('6', 'hearts'), c('7', 'diamonds')];
+      state.players[1].holeCards = [c('J', 'spades'), c('T', 'spades')]; // Royal Flush!
+      state.players[2].holeCards = [c('A', 'hearts'), c('A', 'clubs')];
+
+      state = applyAction(state, 'p0', { type: 'all_in' });
+      state = applyAction(state, 'p1', { type: 'call' });
+      state = applyAction(state, 'p2', { type: 'fold' });
+
+      expect(state.phase).toBe('showdown');
+      expect(state.showdownResult!.handResults.find((h) => h.playerId === 'p1')?.handName).toBe(
+        'Royal Flush'
+      );
+      expect(state.players.find((p) => p.id === 'p0')?.status).toBe('busted');
+      expect(state.players.reduce((s, p) => s + p.stack, 0)).toBe(300);
+
+      state = rebuyPlayer(state, 'p0');
+      expect(state.players.find((p) => p.id === 'p0')?.stack).toBe(200);
+      state = startHand(state, rng);
+      expect(state.handNumber).toBe(2);
+      expect(state.dealerSeatIndex).toBe(1);
+    });
   });
 });
