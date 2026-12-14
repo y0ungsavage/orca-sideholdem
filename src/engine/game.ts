@@ -613,14 +613,33 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
     const mult = getBlindMultiplier(level);
     const rawSmall = next.config.baseSmallBlind * mult;
     const rawBig = next.config.baseBigBlind * mult;
-    const nextSmall =
-      Number.isFinite(rawSmall) && rawSmall <= MAX_TOTAL_TABLE_POINTS
-        ? Math.max(1, Math.round(rawSmall))
-        : next.config.smallBlind;
-    const nextBig =
-      Number.isFinite(rawBig) && rawBig <= MAX_TOTAL_TABLE_POINTS
-        ? Math.max(nextSmall, Math.round(rawBig))
-        : next.config.bigBlind;
+    const roundedSmall = Math.round(rawSmall);
+    const roundedBig = Math.round(rawBig);
+
+    let nextSmall: number;
+    let nextBig: number;
+    if (
+      Number.isSafeInteger(roundedSmall) &&
+      Number.isSafeInteger(roundedBig) &&
+      roundedSmall <= MAX_TOTAL_TABLE_POINTS &&
+      roundedBig <= MAX_TOTAL_TABLE_POINTS
+    ) {
+      nextSmall = Math.max(1, roundedSmall);
+      nextBig = Math.max(nextSmall, roundedBig);
+    } else {
+      nextBig = MAX_TOTAL_TABLE_POINTS;
+      const proportionalSmall = Math.floor(
+        (next.config.baseSmallBlind / next.config.baseBigBlind) * nextBig
+      );
+      nextSmall = Math.max(
+        1,
+        Math.min(
+          nextBig,
+          Number.isSafeInteger(proportionalSmall) ? proportionalSmall : nextBig
+        )
+      );
+    }
+
     next.config.smallBlind = nextSmall;
     next.config.bigBlind = nextBig;
     next.blindLevel = level;

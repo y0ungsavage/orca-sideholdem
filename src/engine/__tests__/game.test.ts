@@ -21,6 +21,7 @@ import {
   startHand,
 } from '../index';
 import type { Card, GameState, PlayerState, Rng } from '../types';
+import { isProtocolMessage, sanitizeStateForPlayer } from '../../network/protocol';
 
 function createSeededRng(seed: number): Rng {
   let s = seed >>> 0;
@@ -1015,6 +1016,44 @@ describe('Texas Holdem Core Engine', () => {
 
       // Concluded tournament blocks starting another hand
       expect(() => startHand(state, createSeededRng(702))).toThrow(/concluded/i);
+    });
+
+    it('caps blinds atomically near MAX_TOTAL_TABLE_POINTS without inverting smallBlind > bigBlind at Lv.4', () => {
+      const rng = createSeededRng(4242);
+      const table = createTable({
+        config: {
+          variant: 'short_deck',
+          mode: 'tournament',
+          maxPlayers: 3,
+          smallBlind: 1_500_000_000_000_000,
+          bigBlind: 2_000_000_000_000_000,
+          startingStack: 3_000_000_000_000_000,
+          blindIntervalHands: 10,
+        },
+        fillBots: true,
+      });
+
+      // Jump directly to hand 31 (Lv.4, multiplier = 5):
+      // rawSmall = 7.5e15 (safe int), rawBig = 1e16 (> MAX_SAFE_INTEGER)
+      const lv4State = startHand({ ...table, handNumber: 30 }, rng);
+
+      expect(lv4State.handNumber).toBe(31);
+      expect(lv4State.blindLevel).toBe(4);
+      expect(Number.isSafeInteger(lv4State.config.smallBlind)).toBe(true);
+      expect(Number.isSafeInteger(lv4State.config.bigBlind)).toBe(true);
+      expect(lv4State.config.smallBlind).toBeGreaterThan(0);
+      expect(lv4State.config.bigBlind).toBeGreaterThanOrEqual(lv4State.config.smallBlind);
+      expect(lv4State.config.bigBlind).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+
+      const snapshot = sanitizeStateForPlayer(lv4State, lv4State.players[0].id);
+      expect(
+        isProtocolMessage({
+          type: 'STATE_SNAPSHOT',
+          viewerPlayerId: lv4State.players[0].id,
+          state: snapshot,
+          sentAt: 100,
+        })
+      ).toBe(true);
     });
 
     it('maintains play-money compliance with zero currency symbols in engine, network, and store', () => {
