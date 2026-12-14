@@ -22,9 +22,9 @@ const OPPONENT_LAYOUTS: Record<number, SeatPosition[]> = {
     { left: 83, top: 18, betOffsetX: -28, betOffsetY: 30 },
   ],
   3: [
-    { left: 13, top: 33, betOffsetX: 44, betOffsetY: 10 },
+    { left: 13, top: 33, betOffsetX: 14, betOffsetY: 38 },
     { left: 50, top: 9, betOffsetX: 0, betOffsetY: 36 },
-    { left: 87, top: 33, betOffsetX: -44, betOffsetY: 10 },
+    { left: 87, top: 33, betOffsetX: -14, betOffsetY: 38 },
   ],
   4: [
     { left: 14, top: 68, betOffsetX: 42, betOffsetY: -18 },
@@ -58,12 +58,12 @@ const OPPONENT_LAYOUTS: Record<number, SeatPosition[]> = {
   ],
   8: [
     { left: 15, top: 74, betOffsetX: 40, betOffsetY: -20 },
-    { left: 11, top: 48, betOffsetX: 46, betOffsetY: 0 },
+    { left: 11, top: 48, betOffsetX: 10, betOffsetY: -42 },
     { left: 15, top: 22, betOffsetX: 40, betOffsetY: 20 },
     { left: 35, top: 8, betOffsetX: 14, betOffsetY: 35 },
     { left: 65, top: 8, betOffsetX: -14, betOffsetY: 35 },
     { left: 85, top: 22, betOffsetX: -40, betOffsetY: 20 },
-    { left: 89, top: 48, betOffsetX: -46, betOffsetY: 0 },
+    { left: 89, top: 48, betOffsetX: -10, betOffsetY: -42 },
     { left: 85, top: 74, betOffsetX: -40, betOffsetY: -20 },
   ],
 };
