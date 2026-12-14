@@ -1,28 +1,69 @@
-import { Spade } from 'lucide-react';
+import { useEffect } from 'react';
+import { X } from 'lucide-react';
+import { ActionBar } from './components/ActionBar';
+import { Lobby } from './components/Lobby';
+import { PlayerList } from './components/PlayerList';
+import { TableHeader } from './components/TableHeader';
+import { useTableStore } from './store/useTableStore';
+
+const NOTICE_STYLES = {
+  info: 'border-sky-500/40 bg-sky-950/90 text-sky-200',
+  warning: 'border-amber-500/40 bg-amber-950/90 text-amber-200',
+  error: 'border-rose-500/40 bg-rose-950/90 text-rose-200',
+} as const;
 
 export function App() {
+  const mode = useTableStore((s) => s.mode);
+  const notices = useTableStore((s) => s.notices);
+  const initSettings = useTableStore((s) => s.initSettings);
+  const dismissNotice = useTableStore((s) => s.dismissNotice);
+  const leaveTable = useTableStore((s) => s.leaveTable);
+
+  useEffect(() => {
+    void initSettings();
+    return () => {
+      leaveTable();
+    };
+  }, [initSettings, leaveTable]);
+
   return (
-    <div className="flex min-h-screen flex-col items-center justify-between bg-zinc-950 px-4 py-8 text-zinc-100">
-      <header className="flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-          <Spade className="h-5 w-5" />
+    <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
+      {/* Dismissible Toast Notices */}
+      {notices.length > 0 && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto flex w-full max-w-[400px] flex-col gap-1.5 px-3"
+        >
+          {notices.map((notice) => (
+            <div
+              key={notice.id}
+              className={`pointer-events-auto flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${NOTICE_STYLES[notice.level]}`}
+            >
+              <span className="min-w-0 flex-1">{notice.message}</span>
+              <button
+                type="button"
+                aria-label="关闭提示"
+                onClick={() => dismissNotice(notice.id)}
+                className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
         </div>
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">SideHoldem</h1>
-          <p className="text-xs text-zinc-400">Zero-Server P2P Side Panel Hold&apos;em</p>
+      )}
+
+      {mode === 'lobby' ? (
+        <main className="flex-1 overflow-y-auto">
+          <Lobby />
+        </main>
+      ) : (
+        <div className="flex h-full flex-col overflow-hidden">
+          <TableHeader />
+          <PlayerList />
+          <ActionBar />
         </div>
-      </header>
-
-      <main className="w-full max-w-sm rounded-xl border border-zinc-800 bg-zinc-900/70 p-5 text-center shadow-lg">
-        <p className="text-sm font-medium text-zinc-200">Wave 1 Core Engine &amp; Protocol Ready</p>
-        <p className="mt-2 text-xs text-zinc-400">
-          本地离线 / WebRTC 点对点德州扑克桌面骨架已就绪，后续界面与联机模块将基于核心状态机与协议接入。
-        </p>
-      </main>
-
-      <footer className="text-center text-xs text-zinc-500">
-        纯积分娱乐，无金钱交易
-      </footer>
+      )}
     </div>
   );
 }
