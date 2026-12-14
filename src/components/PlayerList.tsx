@@ -260,7 +260,10 @@ export function PlayerList() {
 
                 {/* Name + AI Tag */}
                 <div className="flex items-center justify-between gap-0.5">
-                  <span className="min-w-0 truncate text-[10px] font-semibold text-slate-100">
+                  <span
+                    title={player.name}
+                    className="min-w-0 truncate text-[10px] font-semibold text-slate-100"
+                  >
                     {player.name}
                   </span>
                   {player.isBot && (

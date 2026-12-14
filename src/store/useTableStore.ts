@@ -42,7 +42,7 @@ export interface TablePreset {
 export const TABLE_PRESETS: readonly TablePreset[] = [
   {
     id: '10-20',
-    label: '10/20 · 5000分',
+    label: '10/20 · 5,000分',
     smallBlind: 10,
     bigBlind: 20,
     startingStack: 5000,
@@ -50,7 +50,7 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
   },
   {
     id: '25-50',
-    label: '25/50 · 10000分',
+    label: '25/50 · 10,000分',
     smallBlind: 25,
     bigBlind: 50,
     startingStack: 10000,
@@ -58,11 +58,11 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
   },
   {
     id: '50-100',
-    label: '50/100 · 20000分',
+    label: '50/100 · 25,000分',
     smallBlind: 50,
     bigBlind: 100,
-    startingStack: 20000,
-    rebuyAmount: 20000,
+    startingStack: 25000,
+    rebuyAmount: 25000,
   },
 ] as const;
 

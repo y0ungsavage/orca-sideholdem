@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { ActionBar } from './components/ActionBar';
+import { ChampionOverlay } from './components/ChampionOverlay';
 import { Lobby } from './components/Lobby';
 import { PlayerList } from './components/PlayerList';
 import { TableHeader } from './components/TableHeader';
@@ -14,6 +15,8 @@ const NOTICE_STYLES = {
 
 export function App() {
   const mode = useTableStore((s) => s.mode);
+  const gameState = useTableStore((s) => s.gameState);
+  const localPlayerId = useTableStore((s) => s.localPlayerId);
   const notices = useTableStore((s) => s.notices);
   const initSettings = useTableStore((s) => s.initSettings);
   const dismissNotice = useTableStore((s) => s.dismissNotice);
@@ -25,6 +28,13 @@ export function App() {
       leaveTable();
     };
   }, [initSettings, leaveTable]);
+
+  const showChampionOverlay = Boolean(
+    gameState &&
+      gameState.config.mode === 'tournament' &&
+      gameState.tournamentWinnerId !== null &&
+      gameState.tournamentWinnerId === localPlayerId
+  );
 
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
@@ -62,6 +72,7 @@ export function App() {
           <TableHeader />
           <PlayerList />
           <ActionBar />
+          {showChampionOverlay && <ChampionOverlay />}
         </div>
       )}
     </div>

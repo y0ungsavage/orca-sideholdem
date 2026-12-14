@@ -18,6 +18,7 @@ export function Lobby() {
   const [joinError, setJoinError] = useState<string | null>(null);
 
   const isShortDeck = settings.variant === 'short_deck';
+  const isTournament = settings.mode === 'tournament';
   const seatOptions = isShortDeck ? SHORT_DECK_SEATS : STANDARD_SEATS;
 
   const handleVariantChange = (variant: GameVariant) => {
@@ -59,6 +60,42 @@ export function Lobby() {
       {/* Table Settings */}
       <section className="rounded-xl border border-emerald-900/50 bg-slate-900/85 p-3 shadow-sm">
         <div className="space-y-3">
+          {/* Table Mode Switcher (Tournament vs Cash) */}
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-slate-300">赛制模式</span>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-1">
+              <button
+                type="button"
+                onClick={() => updateSettings({ mode: 'tournament' })}
+                className={`rounded-lg px-2 py-2 text-left transition ${
+                  isTournament
+                    ? 'border border-amber-500/50 bg-amber-500/15 text-amber-200 shadow-sm'
+                    : 'border border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="text-xs font-bold">锦标赛</div>
+                <div className="mt-0.5 text-[10px] leading-tight opacity-85">
+                  深筹码 · 每10手升盲 · 淘汰决冠
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateSettings({ mode: 'cash' })}
+                className={`rounded-lg px-2 py-2 text-left transition ${
+                  !isTournament
+                    ? 'border border-emerald-500/50 bg-emerald-500/20 text-emerald-200 shadow-sm'
+                    : 'border border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="text-xs font-bold">自由积分桌</div>
+                <div className="mt-0.5 text-[10px] leading-tight opacity-85">
+                  不升盲 · 归零可补码
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Variant Mode Switcher */}
           <div>
             <span className="mb-1.5 block text-xs font-medium text-slate-300">玩法模式</span>

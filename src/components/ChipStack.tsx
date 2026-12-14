@@ -1,102 +1,280 @@
-import type { CSSProperties } from 'react';
+import { useId } from 'react';
 
-interface ChipTier {
-  main: string;
-  edge: string;
-  inner: string;
+interface ClayChipTier {
+  body: string;
+  lip: string;
+  spot: string;
+  ring: string;
+  inlayText: string;
+  label: string;
 }
 
-const CHIP_TIERS: { min: number; tier: ChipTier }[] = [
+const CLAY_TIERS: { min: number; tier: Omit<ClayChipTier, 'label'> }[] = [
   {
-    min: 2000,
+    min: 5000,
     tier: {
-      main: 'bg-amber-400 border-purple-700',
-      edge: 'border-purple-200/80',
-      inner: 'bg-purple-900/40',
+      body: '#18181b',
+      lip: '#09090b',
+      spot: '#f59e0b',
+      ring: '#fbbf24',
+      inlayText: '#18181b',
     },
   },
   {
-    min: 500,
+    min: 1000,
     tier: {
-      main: 'bg-blue-600 border-blue-200',
-      edge: 'border-white/75',
-      inner: 'bg-blue-900/50',
+      body: '#059669',
+      lip: '#064e3b',
+      spot: '#fde047',
+      ring: '#fef08a',
+      inlayText: '#065f46',
     },
   },
   {
-    min: 100,
+    min: 250,
     tier: {
-      main: 'bg-emerald-600 border-emerald-200',
-      edge: 'border-white/75',
-      inner: 'bg-emerald-950/50',
+      body: '#1d4ed8',
+      lip: '#1e3a8a',
+      spot: '#bae6fd',
+      ring: '#e0f2fe',
+      inlayText: '#1e3a8a',
     },
   },
   {
-    min: 25,
+    min: 50,
     tier: {
-      main: 'bg-rose-600 border-rose-200',
-      edge: 'border-white/75',
-      inner: 'bg-rose-950/50',
+      body: '#dc2626',
+      lip: '#7f1d1d',
+      spot: '#fef3c7',
+      ring: '#fde68a',
+      inlayText: '#991b1b',
     },
   },
   {
     min: 0,
     tier: {
-      main: 'bg-slate-200 border-slate-600',
-      edge: 'border-slate-700/70',
-      inner: 'bg-slate-400/40',
+      body: '#f8fafc',
+      lip: '#94a3b8',
+      spot: '#2563eb',
+      ring: '#3b82f6',
+      inlayText: '#1e293b',
     },
   },
 ];
 
-function getChipTier(amount: number): ChipTier {
-  for (const entry of CHIP_TIERS) {
-    if (amount >= entry.min) return entry.tier;
+function getDenomLabel(amount: number): string {
+  if (amount >= 5000) return '5K';
+  if (amount >= 1000) return '1K';
+  if (amount >= 500) return '500';
+  if (amount >= 100) return '100';
+  if (amount >= 25) return '25';
+  return '10';
+}
+
+function getClayChipTier(amount: number): ClayChipTier {
+  const label = getDenomLabel(amount);
+  for (const entry of CLAY_TIERS) {
+    if (amount >= entry.min) {
+      return { ...entry.tier, label };
+    }
   }
-  return CHIP_TIERS[CHIP_TIERS.length - 1].tier;
+  return { ...CLAY_TIERS[CLAY_TIERS.length - 1].tier, label };
 }
 
-function getChipStackLayers(amount: number, maxCount: number): ChipTier[] {
-  if (amount <= 0) return [];
-  const count =
-    amount >= 2000
-      ? Math.min(maxCount, 5)
-      : amount >= 500
-        ? Math.min(maxCount, 4)
-        : amount >= 100
-          ? Math.min(maxCount, 3)
-          : amount >= 25
-            ? Math.min(maxCount, 2)
-            : 1;
-
-  const primary = getChipTier(amount);
-  const secondary = amount >= 100 ? getChipTier(Math.floor(amount / 4)) : primary;
-
-  const layers: ChipTier[] = [];
-  for (let i = 0; i < count; i++) {
-    layers.push(i % 2 === 0 ? primary : secondary);
-  }
-  return layers;
+interface ClayChipStackSvgProps {
+  tiers: ClayChipTier[];
+  size: 'pot' | 'bet';
+  showDenomOnTop?: boolean;
 }
 
-interface ChipDiscProps {
-  tier: ChipTier;
-  size: 'sm' | 'md';
-  style?: CSSProperties;
-}
+/**
+ * Renders a 3D stacked column of molded casino clay chips as pure inline SVG.
+ * Each chip has a cylindrical 3D lip with edge-stripe notches, 8 alternating
+ * radial rim spots, an inner dashed ring, and a recessed ivory center inlay.
+ */
+function ClayChipStackSvg({ tiers, size, showDenomOnTop = true }: ClayChipStackSvgProps) {
+  const uid = useId().replace(/:/g, '');
+  const chipCount = Math.max(1, tiers.length);
 
-function ChipDisc({ tier, size, style }: ChipDiscProps) {
-  const dim = size === 'md' ? 'h-3.5 w-5' : 'h-2.5 w-4';
+  // Dimensions tuned so 'bet' stays <= 20px tall (zero overlap on 360px felt)
+  const w = size === 'pot' ? 24 : 18;
+  const rx = size === 'pot' ? 10.5 : 8;
+  const ry = size === 'pot' ? 5.6 : 4.2;
+  const thickness = size === 'pot' ? 3.2 : 2.3;
+  const stepY = size === 'pot' ? 3.4 : 2.5;
+  const cx = w / 2;
+  const topPad = ry + 1.5;
+  const h = Math.ceil(topPad + (chipCount - 1) * stepY + ry + thickness + 2);
+
+  // 8 classic radial edge spot angles (in degrees)
+  const spotAngles = [0, 45, 90, 135, 180, 225, 270, 315];
+
   return (
-    <div
-      style={style}
-      className={`${dim} ${tier.main} relative rounded-full border-[1.5px] shadow-[0_1.5px_2px_rgba(0,0,0,0.65)]`}
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0 overflow-visible"
     >
-      <div
-        className={`absolute inset-[2px] rounded-full border border-dashed ${tier.edge} ${tier.inner}`}
+      {/* Soft felt drop shadow under the bottom chip */}
+      <ellipse
+        cx={cx}
+        cy={topPad + (chipCount - 1) * stepY + thickness + 1}
+        rx={rx + 0.5}
+        ry={ry + 0.4}
+        fill="rgba(0,0,0,0.55)"
       />
-    </div>
+
+      {/* Render from bottom chip (index 0) to top chip */}
+      {tiers.map((tier, idx) => {
+        const isTop = idx === chipCount - 1;
+        const cy = topPad + (chipCount - 1 - idx) * stepY;
+        const clipId = `${uid}-c-${idx}`;
+
+        return (
+          <g key={idx}>
+            <defs>
+              <clipPath id={clipId}>
+                <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />
+              </clipPath>
+            </defs>
+
+            {/* 3D Cylindrical Side Lip */}
+            <path
+              d={`M ${cx - rx} ${cy} L ${cx - rx} ${cy + thickness} A ${rx} ${ry} 0 0 0 ${cx + rx} ${cy + thickness} L ${cx + rx} ${cy} Z`}
+              fill={tier.lip}
+            />
+            {/* Front edge-stripe notches on the 3D lip */}
+            {[0.22, 0.5, 0.78].map((t, nIdx) => {
+              const angle = Math.PI * t;
+              const nx = cx - Math.cos(angle) * rx;
+              const ny = cy + Math.sin(angle) * ry;
+              return (
+                <rect
+                  key={nIdx}
+                  x={nx - 1.1}
+                  y={ny - 0.3}
+                  width={2.2}
+                  height={thickness}
+                  rx={0.4}
+                  fill={tier.spot}
+                  opacity={0.9}
+                />
+              );
+            })}
+
+            {/* Top Molded Clay Face */}
+            <ellipse
+              cx={cx}
+              cy={cy}
+              rx={rx}
+              ry={ry}
+              fill={tier.body}
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth={0.5}
+            />
+
+            {/* 8 Alternating Rim Edge Spots clipped to top face */}
+            <g clipPath={`url(#${clipId})`}>
+              {spotAngles.map((deg) => {
+                const rad = (deg * Math.PI) / 180;
+                const sx = cx + Math.cos(rad) * (rx * 0.88);
+                const sy = cy + Math.sin(rad) * (ry * 0.88);
+                return (
+                  <ellipse
+                    key={deg}
+                    cx={sx}
+                    cy={sy}
+                    rx={size === 'pot' ? 2.1 : 1.5}
+                    ry={size === 'pot' ? 1.25 : 0.9}
+                    transform={`rotate(${deg} ${sx} ${sy})`}
+                    fill={tier.spot}
+                  />
+                );
+              })}
+            </g>
+
+            {/* Inner Dashed Decorative Ring */}
+            <ellipse
+              cx={cx}
+              cy={cy}
+              rx={rx * 0.68}
+              ry={ry * 0.68}
+              stroke={tier.ring}
+              strokeWidth={0.65}
+              strokeDasharray={size === 'pot' ? '1.8 1.4' : '1.4 1.1'}
+              opacity={0.85}
+            />
+
+            {/* Recessed Light Ivory Center Inlay (full detail on top chip) */}
+            {isTop && (
+              <>
+                <ellipse
+                  cx={cx}
+                  cy={cy}
+                  rx={rx * 0.48}
+                  ry={ry * 0.48}
+                  fill="#fefce8"
+                  stroke="rgba(15,23,42,0.28)"
+                  strokeWidth={0.5}
+                />
+                {showDenomOnTop && size === 'pot' && (
+                  <text
+                    x={cx}
+                    y={cy + 1.4}
+                    textAnchor="middle"
+                    fill={tier.inlayText}
+                    fontSize={tier.label.length >= 3 ? '3.8' : '4.3'}
+                    fontWeight="800"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                  >
+                    {tier.label}
+                  </text>
+                )}
+              </>
+            )}
+          </g>
+        );
+      })}
+    </svg>
   );
+}
+
+function buildStackColumns(amount: number, variant: 'pot' | 'bet'): ClayChipTier[][] {
+  if (amount <= 0) {
+    return [[getClayChipTier(10)]];
+  }
+
+  const primary = getClayChipTier(amount);
+  const mid = getClayChipTier(Math.max(10, Math.floor(amount / 4)));
+  const low = getClayChipTier(Math.max(10, Math.floor(amount / 12)));
+
+  if (variant === 'bet') {
+    const count = amount >= 1000 ? 3 : amount >= 100 ? 2 : 1;
+    const stack: ClayChipTier[] = [];
+    for (let i = 0; i < count; i++) {
+      stack.push(i % 2 === 0 ? primary : mid);
+    }
+    return [stack];
+  }
+
+  // Pot variant: 1-3 staggered stacks
+  if (amount < 100) {
+    return [[primary, low]];
+  }
+  if (amount < 1000) {
+    return [
+      [mid, low],
+      [primary, mid, primary],
+    ];
+  }
+  return [
+    [low, mid],
+    [primary, mid, primary, primary],
+    [mid, primary, mid],
+  ];
 }
 
 export interface ChipStackProps {
@@ -109,26 +287,16 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
   if (amount <= 0 && variant === 'bet') return null;
 
   const formatted = amount.toLocaleString('en-US');
+  const columns = buildStackColumns(amount, variant);
 
   if (variant === 'pot') {
-    const layers = amount > 0 ? getChipStackLayers(amount, 5) : [CHIP_TIERS[4].tier];
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-slate-950/75 px-2.5 py-0.5 shadow-md backdrop-blur-sm">
-        <div
-          className="relative flex h-4 w-5 shrink-0 items-end justify-center"
-          aria-hidden="true"
-        >
-          {layers.map((tier, idx) => (
-            <ChipDisc
-              key={idx}
-              tier={tier}
-              size="md"
-              style={{
-                position: 'absolute',
-                bottom: `${idx * 2.5}px`,
-                zIndex: idx + 1,
-              }}
-            />
+      <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-slate-950/80 px-2.5 py-0.5 shadow-md backdrop-blur-sm">
+        <div className="flex items-end -space-x-2" aria-hidden="true">
+          {columns.map((col, idx) => (
+            <div key={idx} className={idx === 1 ? 'z-10' : 'z-0'}>
+              <ClayChipStackSvg tiers={col} size="pot" />
+            </div>
           ))}
         </div>
         <span className="font-mono text-[11px] font-bold tabular-nums text-amber-200">
@@ -138,25 +306,10 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
     );
   }
 
-  const layers = getChipStackLayers(amount, 3);
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-slate-950/80 px-1.5 py-0.5 shadow-sm">
-      <div
-        className="relative flex h-3 w-4 shrink-0 items-end justify-center"
-        aria-hidden="true"
-      >
-        {layers.map((tier, idx) => (
-          <ChipDisc
-            key={idx}
-            tier={tier}
-            size="sm"
-            style={{
-              position: 'absolute',
-              bottom: `${idx * 2}px`,
-              zIndex: idx + 1,
-            }}
-          />
-        ))}
+    <div className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-slate-950/85 px-1.5 py-[1px] shadow-sm">
+      <div className="flex items-end" aria-hidden="true">
+        <ClayChipStackSvg tiers={columns[0]} size="bet" showDenomOnTop={false} />
       </div>
       <span className="font-mono text-[10px] font-bold tabular-nums text-amber-300">
         {formatted}
@@ -167,18 +320,53 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
 
 export type TableRoleType = 'D' | 'SB' | 'BB';
 
-const ROLE_STYLES: Record<TableRoleType, string> = {
-  D: 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 text-slate-950 shadow-[0_1px_3px_rgba(0,0,0,0.7)]',
-  SB: 'border-sky-200/80 bg-gradient-to-b from-sky-400 to-sky-600 text-white shadow-[0_1px_3px_rgba(0,0,0,0.65)]',
-  BB: 'border-indigo-200/80 bg-gradient-to-b from-indigo-400 to-indigo-700 text-white shadow-[0_1px_3px_rgba(0,0,0,0.65)]',
+const ROLE_PUCK_STYLES: Record<
+  TableRoleType,
+  { outer: string; inner: string; ring: string; text: string }
+> = {
+  D: {
+    outer: '#f59e0b',
+    inner: '#fefce8',
+    ring: '#d97706',
+    text: '#78350f',
+  },
+  SB: {
+    outer: '#0284c7',
+    inner: '#e0f2fe',
+    ring: '#0369a1',
+    text: '#0c4a6e',
+  },
+  BB: {
+    outer: '#d97706',
+    inner: '#fef3c7',
+    ring: '#b45309',
+    text: '#78350f',
+  },
 };
 
 export function TableRoleChip({ role }: { role: TableRoleType }) {
+  const palette = ROLE_PUCK_STYLES[role];
+  const label = role;
   return (
     <span
-      className={`inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full border px-1 text-[9px] font-extrabold leading-none tracking-tight ${ROLE_STYLES[role]}`}
+      className="inline-flex h-[17px] w-[17px] shrink-0 items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
+      title={role === 'D' ? '庄家 (D)' : role === 'SB' ? '小盲 (SB)' : '大盲 (BB)'}
     >
-      {role}
+      <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-label={role}>
+        <circle cx="9" cy="9" r="8.5" fill={palette.outer} stroke="rgba(255,255,255,0.45)" strokeWidth="0.7" />
+        <circle cx="9" cy="9" r="6.4" fill={palette.inner} stroke={palette.ring} strokeWidth="0.7" strokeDasharray="1.8 1.2" />
+        <text
+          x="9"
+          y={role === 'D' ? '11.4' : '11.1'}
+          textAnchor="middle"
+          fill={palette.text}
+          fontSize={role === 'D' ? '7.5' : '6.1'}
+          fontWeight="900"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+        >
+          {label}
+        </text>
+      </svg>
     </span>
   );
 }

@@ -63,12 +63,20 @@ export function TableHeader() {
             </span>
           )}
 
-          {gameState && (
+          {gameState && gameState.config.mode === 'tournament' ? (
+            <span className="min-w-0 truncate rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200">
+              Lv.{gameState.blindLevel} · 盲注 {gameState.config.smallBlind}/
+              {gameState.config.bigBlind}
+              {gameState.handsUntilNextBlind !== null
+                ? ` · ${gameState.handsUntilNextBlind}手升盲`
+                : ''}
+            </span>
+          ) : gameState ? (
             <span className="min-w-0 truncate text-[10px] tabular-nums text-slate-400">
               第{gameState.handNumber}手 · 盲注{gameState.config.smallBlind}/
               {gameState.config.bigBlind}
             </span>
-          )}
+          ) : null}
         </div>
 
         <button

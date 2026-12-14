@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Play, RotateCcw } from 'lucide-react';
+import { Home, Play, RotateCcw } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
 import { CardView } from './CardView';
 
@@ -11,6 +11,8 @@ export function ActionBar() {
   const performAction = useTableStore((s) => s.performAction);
   const startNextHand = useTableStore((s) => s.startNextHand);
   const requestRebuy = useTableStore((s) => s.requestRebuy);
+  const startSoloGame = useTableStore((s) => s.startSoloGame);
+  const createHostRoom = useTableStore((s) => s.createHostRoom);
   const getMyLegalActions = useTableStore((s) => s.getMyLegalActions);
   const leaveTable = useTableStore((s) => s.leaveTable);
 
@@ -43,11 +45,27 @@ export function ActionBar() {
   }
 
   const isBetweenHands = gameState.phase === 'waiting' || gameState.phase === 'showdown';
-  const isBusted = Boolean(me && me.stack <= 0 && isBetweenHands);
+  const isTournament = gameState.config.mode === 'tournament';
+  const isBusted = Boolean(me && (me.status === 'busted' || me.stack <= 0) && isBetweenHands);
+  const isTournamentEliminated =
+    isTournament && isBusted && gameState.tournamentWinnerId !== localPlayerId;
+  const survivorsCount = gameState.players.filter(
+    (p) => p.stack > 0 && p.status !== 'busted'
+  ).length;
+  const eliminationRank = Math.max(2, survivorsCount + 1);
   const eligibleCount = gameState.players.filter(
     (p) => p.status !== 'sitting_out' && p.stack > 0
   ).length;
-  const canStartHand = isBetweenHands && eligibleCount >= 2 && !hostOffline;
+  const canStartHand =
+    isBetweenHands && eligibleCount >= 2 && !hostOffline && !isTournamentEliminated;
+
+  const handlePlayAgain = () => {
+    if (mode === 'host') {
+      createHostRoom();
+    } else {
+      startSoloGame();
+    }
+  };
 
   const totalPot = gameState.pots.reduce((sum, p) => sum + p.amount, 0);
 
@@ -129,15 +147,44 @@ export function ActionBar() {
         </div>
 
         <div className="flex shrink-0 flex-col gap-1.5">
-          {isBusted && (
-            <button
-              type="button"
-              onClick={requestRebuy}
-              className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>补充积分</span>
-            </button>
+          {isTournamentEliminated ? (
+            <div className="flex flex-col items-end gap-1.5">
+              <span className="rounded-md border border-rose-500/40 bg-rose-950/60 px-2 py-0.5 text-[11px] font-bold text-rose-200">
+                已淘汰 · 第 {eliminationRank} 名
+              </span>
+              <div className="flex items-center gap-1.5">
+                {mode !== 'guest' && (
+                  <button
+                    type="button"
+                    onClick={handlePlayAgain}
+                    className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>再来一局</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={leaveTable}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 active:scale-[0.98]"
+                >
+                  <Home className="h-3.5 w-3.5" />
+                  <span>返回大厅</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            isBusted &&
+            !isTournament && (
+              <button
+                type="button"
+                onClick={requestRebuy}
+                className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>补充积分</span>
+              </button>
+            )
           )}
           {canStartHand && (mode !== 'guest' || gameState.phase === 'waiting') && (
             <button

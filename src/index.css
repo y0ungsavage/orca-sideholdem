@@ -8,3 +8,88 @@ body,
   height: 100%;
   margin: 0;
 }
+
+@keyframes dollar-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotateZ(0deg) rotateX(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate3d(16px, 52vh, 0) rotateZ(180deg) rotateX(40deg);
+    opacity: 0.95;
+  }
+  90% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(-14px, 112vh, 0) rotateZ(360deg) rotateX(-30deg);
+    opacity: 0;
+  }
+}
+
+@keyframes champion-jump {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  15% {
+    transform: translateY(3px) scaleY(0.95);
+  }
+  45% {
+    transform: translateY(-18px) scaleY(1.03);
+  }
+  65% {
+    transform: translateY(-14px) scaleY(1);
+  }
+  85% {
+    transform: translateY(2px) scaleY(0.97);
+  }
+}
+
+@keyframes trophy-shimmer {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.55));
+    transform: scale(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 14px rgba(253, 224, 71, 0.95));
+    transform: scale(1.05);
+  }
+}
+
+@keyframes sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.75) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18) rotate(22deg);
+  }
+}
+
+.animate-dollar-fall {
+  animation-name: dollar-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.animate-champion-jump {
+  animation: champion-jump 1.75s ease-in-out infinite;
+  transform-origin: 148px 135px;
+}
+
+.animate-trophy-shimmer {
+  animation: trophy-shimmer 2s ease-in-out infinite;
+  transform-origin: 148px 46px;
+}
+
+.animate-sparkle-twinkle {
+  animation: sparkle-twinkle 1.6s ease-in-out infinite;
+}
