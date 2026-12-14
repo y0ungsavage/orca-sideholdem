@@ -23,6 +23,16 @@ export function TableHeader() {
   };
 
   const isShortDeck = gameState?.config.variant === 'short_deck';
+  const squidEnabled = Boolean(gameState?.config.squidGameEnabled);
+  const zeroSquidCount = squidEnabled && gameState
+    ? gameState.players.filter(
+        (p) =>
+          p.stack > 0 &&
+          p.status !== 'busted' &&
+          p.status !== 'sitting_out' &&
+          p.squidCount === 0
+      ).length
+    : 0;
 
   return (
     <header className="shrink-0 border-b border-slate-800/90 bg-slate-950/95 px-2.5 py-1.5 backdrop-blur">
@@ -60,6 +70,15 @@ export function TableHeader() {
               }`}
             >
               {isShortDeck ? '短牌 6+' : '长牌'}
+            </span>
+          )}
+
+          {squidEnabled && (
+            <span
+              title="尚未获得鱿鱼的存活玩家数"
+              className="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"
+            >
+              🦑 剩 {zeroSquidCount}
             </span>
           )}
 

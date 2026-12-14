@@ -136,11 +136,18 @@ export function ActionBar() {
               {statusText}
             </p>
             {me && (
-              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-400">
-                你的积分:{' '}
-                <span className="font-semibold text-amber-300">
-                  {me.stack.toLocaleString('en-US')}
+              <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
+                <span>
+                  你的积分:{' '}
+                  <span className="font-semibold text-amber-300">
+                    {me.stack.toLocaleString('en-US')}
+                  </span>
                 </span>
+                {gameState.config.squidGameEnabled && (
+                  <span className="rounded border border-amber-400/35 bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-200">
+                    {me.squidCount > 0 ? `🦑×${me.squidCount}` : '未获🦑'}
+                  </span>
+                )}
               </p>
             )}
           </div>

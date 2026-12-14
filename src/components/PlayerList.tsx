@@ -130,6 +130,17 @@ export function PlayerList() {
   const sidePotCount = Math.max(0, gameState.pots.length - 1);
   const showdown = gameState.showdownResult;
   const isShortDeck = gameState.config.variant === 'short_deck';
+  const squidEnabled = gameState.config.squidGameEnabled;
+  const zeroSquidCount = squidEnabled
+    ? gameState.players.filter(
+        (p) =>
+          p.stack > 0 &&
+          p.status !== 'busted' &&
+          p.status !== 'sitting_out' &&
+          p.squidCount === 0
+      ).length
+    : 0;
+  const squidSettlement = squidEnabled ? gameState.lastSquidSettlement : null;
 
   // Build compact winner summary for the center banner at showdown
   let winnerBanner: { names: string; handName: string | null; amount: number } | null = null;
@@ -214,6 +225,14 @@ export function PlayerList() {
                     {winnerBanner.amount.toLocaleString('en-US')}
                   </div>
                 )}
+
+                {/* Squid Game Settlement Line */}
+                {squidSettlement && (
+                  <div className="max-w-[178px] truncate rounded-full border border-emerald-400/45 bg-emerald-950/90 px-2.5 py-0.5 text-center text-[9px] font-bold text-amber-200 shadow-md">
+                    🦑 {squidSettlement.loserName} 赔付{' '}
+                    {squidSettlement.totalPaid.toLocaleString('en-US')} 分
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -258,7 +277,7 @@ export function PlayerList() {
                   </div>
                 )}
 
-                {/* Name + AI Tag */}
+                {/* Name + Squid Badge + AI Tag */}
                 <div className="flex items-center justify-between gap-0.5">
                   <span
                     title={player.name}
@@ -266,6 +285,24 @@ export function PlayerList() {
                   >
                     {player.name}
                   </span>
+                  {squidEnabled && player.squidCount > 0 ? (
+                    <span
+                      title={`已获 ${player.squidCount} 枚鱿鱼`}
+                      className="shrink-0 text-[9px] font-bold leading-none text-amber-300"
+                    >
+                      {player.squidCount > 1 ? `🦑×${player.squidCount}` : '🦑'}
+                    </span>
+                  ) : squidEnabled &&
+                    player.squidCount === 0 &&
+                    player.stack > 0 &&
+                    player.status !== 'busted' &&
+                    player.status !== 'sitting_out' &&
+                    zeroSquidCount <= 2 ? (
+                    <span
+                      title="尚未获得鱿鱼（危险）"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                    />
+                  ) : null}
                   {player.isBot && (
                     <span className="shrink-0 rounded bg-slate-800 px-1 text-[8px] font-medium text-slate-400">
                       AI
@@ -361,6 +398,25 @@ export function PlayerList() {
               <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
                 {hero.stack.toLocaleString('en-US')}
               </span>
+
+              {squidEnabled && hero.squidCount > 0 ? (
+                <span
+                  title={`你已获 ${hero.squidCount} 枚鱿鱼`}
+                  className="shrink-0 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-1 text-[9px] font-bold leading-tight text-amber-200"
+                >
+                  {hero.squidCount > 1 ? `🦑×${hero.squidCount}` : '🦑'}
+                </span>
+              ) : squidEnabled &&
+                hero.squidCount === 0 &&
+                hero.stack > 0 &&
+                hero.status !== 'busted' &&
+                hero.status !== 'sitting_out' &&
+                zeroSquidCount <= 2 ? (
+                <span
+                  title="你尚未获得鱿鱼（危险）"
+                  className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                />
+              ) : null}
 
               {(hero.isDealer || hero.isSmallBlind || hero.isBigBlind) && (
                 <div className="flex items-center gap-0.5">

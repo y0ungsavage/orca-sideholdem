@@ -93,3 +93,19 @@ body,
 .animate-sparkle-twinkle {
   animation: sparkle-twinkle 1.6s ease-in-out infinite;
 }
+
+@keyframes pixel-card-fall {
+  0% {
+    transform: translate3d(0, -50%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0%, 0);
+  }
+}
+
+.animate-pixel-card-fall {
+  animation-name: pixel-card-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
