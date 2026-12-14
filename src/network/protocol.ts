@@ -10,6 +10,7 @@ import type {
   PlayerStatus,
   SanitizedGameState,
   TableConfig,
+  TableMode,
 } from '../engine/types';
 
 export const PROTOCOL_VERSION = 'v1' as const;
@@ -194,6 +195,7 @@ const VALID_PHASES = new Set<GamePhase>(['waiting', 'preflop', 'flop', 'turn', '
 const VALID_PLAYER_STATUSES = new Set<PlayerStatus>(['active', 'folded', 'all_in', 'sitting_out', 'busted']);
 const VALID_BOT_STYLES = new Set<BotStyle>(['tight-aggressive', 'loose-passive', 'balanced']);
 const VALID_VARIANTS = new Set<GameVariant>(['standard', 'short_deck']);
+const VALID_TABLE_MODES = new Set<TableMode>(['tournament', 'cash']);
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -218,6 +220,7 @@ function isHoleCardPair(value: unknown): boolean {
 function isTableConfig(value: unknown): value is TableConfig {
   if (!isRecord(value)) return false;
   if (!VALID_VARIANTS.has(value.variant as GameVariant)) return false;
+  if (!VALID_TABLE_MODES.has(value.mode as TableMode)) return false;
   const minPlayers = value.variant === 'short_deck' ? 3 : 5;
   return (
     isNonNegativeSafeInteger(value.maxPlayers) &&
@@ -227,10 +230,15 @@ function isTableConfig(value: unknown): value is TableConfig {
     value.smallBlind > 0 &&
     isNonNegativeSafeInteger(value.bigBlind) &&
     value.bigBlind >= value.smallBlind &&
+    isNonNegativeSafeInteger(value.baseSmallBlind) &&
+    value.baseSmallBlind > 0 &&
+    isNonNegativeSafeInteger(value.baseBigBlind) &&
+    value.baseBigBlind >= value.baseSmallBlind &&
     isNonNegativeSafeInteger(value.startingStack) &&
     value.startingStack > 0 &&
     isNonNegativeSafeInteger(value.rebuyAmount) &&
-    value.rebuyAmount > 0
+    value.rebuyAmount > 0 &&
+    isNonNegativeSafeInteger(value.blindIntervalHands)
   );
 }
 
@@ -330,7 +338,12 @@ function isSanitizedGameState(value: unknown): value is SanitizedGameState {
     isNonNegativeSafeInteger(value.lastFullBet) &&
     isNullablePlayerId(value.lastAggressorId) &&
     (value.lastAction === null || isLastAction(value.lastAction)) &&
-    (value.showdownResult === null || isShowdownResult(value.showdownResult))
+    (value.showdownResult === null || isShowdownResult(value.showdownResult)) &&
+    isNonNegativeSafeInteger(value.blindLevel) &&
+    value.blindLevel > 0 &&
+    (value.handsUntilNextBlind === null ||
+      (isNonNegativeSafeInteger(value.handsUntilNextBlind) && value.handsUntilNextBlind > 0)) &&
+    (value.tournamentWinnerId === null || isNonEmptyString(value.tournamentWinnerId))
   );
 }
 

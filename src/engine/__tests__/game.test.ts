@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  BLIND_LEVEL_MULTIPLIERS,
+  LEGENDARY_BOT_PROFILES,
   SHORT_DECK_RANKS,
   addPlayer,
   applyAction,
@@ -13,6 +15,7 @@ import {
   evaluateBestHand,
   evaluateCardsFast,
   findWinningEvaluatedHands,
+  getEliminatedCount,
   getLegalActions,
   rebuyPlayer,
   startHand,
@@ -866,6 +869,167 @@ describe('Texas Holdem Core Engine', () => {
       state = startHand(state, rng);
       expect(state.handNumber).toBe(2);
       expect(state.dealerSeatIndex).toBe(1);
+    });
+  });
+
+  describe('Tournament Mode, Blind Escalation & Legendary Pro Bots', () => {
+    it('assigns 8 unique legendary poker pro names and styles on a 9-player table by default', () => {
+      const table = createTable({
+        config: { maxPlayers: 9, mode: 'tournament', startingStack: 5000 },
+        players: [{ id: 'hero', name: 'Hero', seatIndex: 0, isBot: false }],
+        fillBots: true,
+      });
+
+      expect(table.players).toHaveLength(9);
+      const bots = table.players.filter((p) => p.isBot);
+      expect(bots).toHaveLength(8);
+
+      const expectedNames = LEGENDARY_BOT_PROFILES.map((p) => p.name);
+      expect(bots.map((b) => b.name)).toEqual(expectedNames);
+      expect(new Set(bots.map((b) => b.name)).size).toBe(8);
+      for (let i = 0; i < bots.length; i++) {
+        expect(bots[i].botStyle).toBe(LEGENDARY_BOT_PROFILES[i].style);
+      }
+
+      // Skips a pro name already claimed by a human seat and preserves explicit botPrefix compatibility
+      const collisionTable = createTable({
+        config: { maxPlayers: 5 },
+        players: [{ id: 'hero', name: 'Phil Ivey', seatIndex: 0, isBot: false }],
+        fillBots: true,
+      });
+      const collisionBotNames = collisionTable.players.filter((p) => p.isBot).map((p) => p.name);
+      expect(collisionBotNames).not.toContain('Phil Ivey');
+      expect(new Set(collisionBotNames).size).toBe(4);
+
+      const prefixed = createTable({
+        config: { maxPlayers: 5 },
+        fillBots: true,
+        botPrefix: 'CustomBot',
+      });
+      expect(prefixed.players.map((p) => p.name)).toEqual([
+        'CustomBot 1',
+        'CustomBot 2',
+        'CustomBot 3',
+        'CustomBot 4',
+        'CustomBot 5',
+      ]);
+    });
+
+    it('escalates blinds deterministically every 10 hands in tournament mode (Lv.1 -> Lv.2 -> Lv.3 -> Lv.4)', () => {
+      const rng = createSeededRng(202612);
+      let state = createTable({
+        config: {
+          mode: 'tournament',
+          maxPlayers: 5,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 50000,
+          blindIntervalHands: 10,
+        },
+        fillBots: true,
+      });
+
+      expect(BLIND_LEVEL_MULTIPLIERS.slice(0, 4)).toEqual([1, 2, 3, 5]);
+      expect(state.blindLevel).toBe(1);
+      expect(state.handsUntilNextBlind).toBe(10);
+
+      for (let hand = 1; hand <= 31; hand++) {
+        state = startHand(state, rng);
+        expect(state.handNumber).toBe(hand);
+
+        if (hand <= 10) {
+          expect(state.blindLevel).toBe(1);
+          expect(state.config.smallBlind).toBe(10);
+          expect(state.config.bigBlind).toBe(20);
+          expect(state.handsUntilNextBlind).toBe(10 - (hand - 1));
+        } else if (hand <= 20) {
+          expect(state.blindLevel).toBe(2);
+          expect(state.config.smallBlind).toBe(20);
+          expect(state.config.bigBlind).toBe(40);
+          expect(state.handsUntilNextBlind).toBe(10 - ((hand - 1) % 10));
+        } else if (hand <= 30) {
+          expect(state.blindLevel).toBe(3);
+          expect(state.config.smallBlind).toBe(30);
+          expect(state.config.bigBlind).toBe(60);
+          expect(state.handsUntilNextBlind).toBe(10 - ((hand - 1) % 10));
+        } else {
+          expect(state.blindLevel).toBe(4);
+          expect(state.config.smallBlind).toBe(50);
+          expect(state.config.bigBlind).toBe(100);
+          expect(state.handsUntilNextBlind).toBe(10);
+        }
+
+        // Verify big blind actually posted the escalated big blind
+        const bb = state.players.find((p) => p.isBigBlind)!;
+        expect(bb.currentBet).toBe(state.config.bigBlind);
+
+        // Quick fold to settle hand cleanly without busting players
+        while (state.phase !== 'showdown' && state.activePlayerId) {
+          state = applyAction(state, state.activePlayerId, { type: 'fold' });
+        }
+      }
+    });
+
+    it('enforces tournament freezeout: rejects rebuy, detects sole survivor winner, and blocks further hands', () => {
+      const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+      let state = createTable({
+        config: {
+          variant: 'short_deck',
+          mode: 'tournament',
+          maxPlayers: 3,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 100,
+          rebuyAmount: 100,
+        },
+        players: [
+          { id: 'p0', name: 'Hero', seatIndex: 0, stack: 100 },
+          { id: 'p1', name: 'Phil Ivey', seatIndex: 1, stack: 100 },
+          { id: 'p2', name: 'Tom Dwan', seatIndex: 2, stack: 100 },
+        ],
+      });
+
+      state = startHand(state, createSeededRng(701));
+      state.deck = [
+        c('A', 'spades'),
+        c('K', 'spades'),
+        c('Q', 'spades'),
+        c('7', 'clubs'),
+        c('8', 'diamonds'),
+      ];
+      state.players[0].holeCards = [c('J', 'spades'), c('T', 'spades')]; // Royal Flush!
+      state.players[1].holeCards = [c('6', 'hearts'), c('7', 'diamonds')];
+      state.players[2].holeCards = [c('9', 'hearts'), c('8', 'clubs')];
+
+      // Everyone all-in on hand 1 -> p0 eliminates both p1 and p2
+      state = applyAction(state, 'p0', { type: 'all_in' });
+      state = applyAction(state, 'p1', { type: 'call' });
+      state = applyAction(state, 'p2', { type: 'call' });
+
+      expect(state.phase).toBe('showdown');
+      expect(getEliminatedCount(state)).toBe(2);
+      expect(state.tournamentWinnerId).toBe('p0');
+
+      // Freezeout rejects rebuy in tournament mode
+      expect(() => rebuyPlayer(state, 'p1')).toThrow(/tournament/i);
+
+      // Concluded tournament blocks starting another hand
+      expect(() => startHand(state, createSeededRng(702))).toThrow(/concluded/i);
+    });
+
+    it('maintains play-money compliance with zero currency symbols in engine, network, and store', () => {
+      const srcRoot = path.resolve(__dirname, '../..');
+      for (const dir of ['engine', 'network', 'store']) {
+        const dirPath = path.join(srcRoot, dir);
+        const files = fs
+          .readdirSync(dirPath)
+          .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'));
+        for (const file of files) {
+          const content = fs.readFileSync(path.join(dirPath, file), 'utf8');
+          const withoutTemplateExpr = content.replace(/\$\{/g, '');
+          expect(withoutTemplateExpr, `Currency symbol in ${dir}/${file}`).not.toMatch(/[$¥]/);
+        }
+      }
     });
   });
 });

@@ -1,3 +1,4 @@
+import { LEGENDARY_BOT_PROFILES } from './bot';
 import { createDeck, shuffleDeck } from './deck';
 import { evaluateBestHand, findWinningEvaluatedHands, type EvaluatedHand } from './evaluator';
 import { calculatePots, distributePotPayout } from './pots';
@@ -18,13 +19,21 @@ import type {
   TableConfig,
 } from './types';
 
+export const BLIND_LEVEL_MULTIPLIERS = [
+  1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200,
+] as const;
+
 export const DEFAULT_TABLE_CONFIG: TableConfig = {
   variant: 'standard',
+  mode: 'cash',
   maxPlayers: 6,
   smallBlind: 10,
   bigBlind: 20,
+  baseSmallBlind: 10,
+  baseBigBlind: 20,
   startingStack: 1000,
   rebuyAmount: 1000,
+  blindIntervalHands: 0,
 };
 
 const MAX_TOTAL_TABLE_POINTS = Number.MAX_SAFE_INTEGER; // CHANGED
@@ -34,6 +43,22 @@ const DEFAULT_BOT_STYLES: readonly BotStyle[] = [
   'loose-passive',
   'balanced',
 ];
+
+export function getBlindMultiplier(level: number): number {
+  if (!Number.isFinite(level) || level <= 1) {
+    return BLIND_LEVEL_MULTIPLIERS[0];
+  }
+  if (level <= BLIND_LEVEL_MULTIPLIERS.length) {
+    return BLIND_LEVEL_MULTIPLIERS[level - 1];
+  }
+  const extraLevels = level - BLIND_LEVEL_MULTIPLIERS.length;
+  const lastMult = BLIND_LEVEL_MULTIPLIERS[BLIND_LEVEL_MULTIPLIERS.length - 1];
+  return lastMult * Math.pow(1.5, extraLevels);
+}
+
+export function getEliminatedCount(state: Pick<GameState, 'players'>): number {
+  return state.players.filter((p) => p.stack === 0 || p.status === 'busted').length;
+}
 
 function clonePlayer(p: PlayerState): PlayerState {
   return {
@@ -77,6 +102,9 @@ function validateConfig(config: TableConfig): void {
   if (config.variant !== 'standard' && config.variant !== 'short_deck') {
     throw new Error(`Invalid game variant: ${String(config.variant)}`);
   }
+  if (config.mode !== 'tournament' && config.mode !== 'cash') {
+    throw new Error(`Invalid table mode: ${String(config.mode)}`);
+  }
   const minPlayers = config.variant === 'short_deck' ? 3 : 5;
   if (
     !Number.isSafeInteger(config.maxPlayers) ||
@@ -93,11 +121,20 @@ function validateConfig(config: TableConfig): void {
   if (!Number.isSafeInteger(config.bigBlind) || config.bigBlind < config.smallBlind) {
     throw new Error('bigBlind must be a safe integer >= smallBlind');
   }
+  if (!Number.isSafeInteger(config.baseSmallBlind) || config.baseSmallBlind <= 0) {
+    throw new Error('baseSmallBlind must be a positive safe integer');
+  }
+  if (!Number.isSafeInteger(config.baseBigBlind) || config.baseBigBlind < config.baseSmallBlind) {
+    throw new Error('baseBigBlind must be a safe integer >= baseSmallBlind');
+  }
   if (!Number.isSafeInteger(config.startingStack) || config.startingStack <= 0) {
     throw new Error('startingStack must be a positive safe integer');
   }
   if (!Number.isSafeInteger(config.rebuyAmount) || config.rebuyAmount <= 0) {
     throw new Error('rebuyAmount must be a positive safe integer');
+  }
+  if (!Number.isSafeInteger(config.blindIntervalHands) || config.blindIntervalHands < 0) {
+    throw new Error('blindIntervalHands must be a non-negative safe integer');
   }
 }
 
@@ -143,9 +180,23 @@ function assertTablePointsWithinCap(players: readonly PlayerState[], addedPoints
  * Creates a new 5-9 seat Texas Hold'em table in the 'waiting' phase.
  */
 export function createTable(options: CreateTableOptions = {}): GameState {
+  const mode = options.config?.mode ?? DEFAULT_TABLE_CONFIG.mode;
+  const smallBlind = options.config?.smallBlind ?? DEFAULT_TABLE_CONFIG.smallBlind;
+  const bigBlind = options.config?.bigBlind ?? DEFAULT_TABLE_CONFIG.bigBlind;
+  const baseSmallBlind = options.config?.baseSmallBlind ?? smallBlind;
+  const baseBigBlind = options.config?.baseBigBlind ?? bigBlind;
+  const blindIntervalHands =
+    options.config?.blindIntervalHands ?? (mode === 'tournament' ? 10 : 0);
+
   const config: TableConfig = {
     ...DEFAULT_TABLE_CONFIG,
     ...options.config,
+    mode,
+    smallBlind,
+    bigBlind,
+    baseSmallBlind,
+    baseBigBlind,
+    blindIntervalHands,
   };
   validateConfig(config);
 
@@ -176,8 +227,10 @@ export function createTable(options: CreateTableOptions = {}): GameState {
   }
 
   if (options.fillBots) {
-    const botPrefix = options.botPrefix ?? 'Bot';
+    const usedNames = new Set(players.map((p) => p.name.trim().toLowerCase()));
     let botNum = 1;
+    let profileIndex = 0;
+
     for (let seat = 0; seat < config.maxPlayers; seat++) {
       if (usedSeats.has(seat)) continue;
       let botId = `bot-${seat}`;
@@ -186,15 +239,39 @@ export function createTable(options: CreateTableOptions = {}): GameState {
       }
       usedIds.add(botId);
       usedSeats.add(seat);
-      const style = DEFAULT_BOT_STYLES[seat % DEFAULT_BOT_STYLES.length];
+
+      let botName: string;
+      let botStyle: BotStyle;
+      if (options.botPrefix !== undefined) {
+        botName = `${options.botPrefix} ${seat + 1}`;
+        botStyle = DEFAULT_BOT_STYLES[seat % DEFAULT_BOT_STYLES.length];
+      } else {
+        let chosenProfile: { name: string; style: BotStyle } | undefined;
+        while (profileIndex < LEGENDARY_BOT_PROFILES.length) {
+          const candidate = LEGENDARY_BOT_PROFILES[profileIndex++];
+          if (!usedNames.has(candidate.name.toLowerCase())) {
+            chosenProfile = candidate;
+            break;
+          }
+        }
+        if (chosenProfile) {
+          botName = chosenProfile.name;
+          botStyle = chosenProfile.style;
+        } else {
+          botName = `Bot ${seat + 1}`;
+          botStyle = DEFAULT_BOT_STYLES[seat % DEFAULT_BOT_STYLES.length];
+        }
+        usedNames.add(botName.toLowerCase());
+      }
+
       players.push(
         createPlayerState(
           {
             id: botId,
-            name: `${botPrefix} ${seat + 1}`,
+            name: botName,
             seatIndex: seat,
             isBot: true,
-            botStyle: style,
+            botStyle,
           },
           seat,
           config.startingStack
@@ -224,6 +301,12 @@ export function createTable(options: CreateTableOptions = {}): GameState {
     lastAggressorId: null,
     lastAction: null,
     showdownResult: null,
+    blindLevel: 1,
+    handsUntilNextBlind:
+      config.mode === 'tournament' && config.blindIntervalHands > 0
+        ? config.blindIntervalHands
+        : null,
+    tournamentWinnerId: null,
   };
 }
 
@@ -264,6 +347,9 @@ export function addPlayer(state: GameState, input: SeatSetupInput): GameState {
  * Uses play-money points only.
  */
 export function rebuyPlayer(state: GameState, playerId: string, amount?: number): GameState {
+  if (state.config.mode === 'tournament') {
+    throw new Error('Rebuy is disabled in tournament mode');
+  }
   if (state.phase !== 'waiting' && state.phase !== 'showdown') {
     throw new Error('Rebuy is only allowed between hands');
   }
@@ -319,6 +405,15 @@ function postForcedChip(player: PlayerState, requestedAmount: number): number {
   return posted;
 }
 
+function updateTournamentWinner(state: GameState): void {
+  if (state.config.mode !== 'tournament') {
+    state.tournamentWinnerId = null;
+    return;
+  }
+  const survivors = state.players.filter((p) => p.stack > 0);
+  state.tournamentWinnerId = survivors.length === 1 ? survivors[0].id : null;
+}
+
 function resolveShowdown(state: GameState): void {
   const contenders = state.players.filter(
     (p) => p.status === 'active' || p.status === 'all_in'
@@ -355,6 +450,7 @@ function resolveShowdown(state: GameState): void {
       potPayouts,
       totalPayouts,
     };
+    updateTournamentWinner(state);
     return;
   }
 
@@ -430,6 +526,7 @@ function resolveShowdown(state: GameState): void {
     potPayouts,
     totalPayouts,
   };
+  updateTournamentWinner(state);
 }
 
 function dealCommunityCards(state: GameState, count: number): void {
@@ -501,11 +598,39 @@ function advanceStreetOrShowdown(state: GameState): void {
  * and sets the first preflop actor (or runs out to showdown if blinds leave <=1 active stack).
  */
 export function startHand(state: GameState, rng: Rng = Math.random): GameState {
+  if (state.tournamentWinnerId !== null) {
+    throw new Error('Tournament has already concluded');
+  }
   if (state.phase !== 'waiting' && state.phase !== 'showdown') {
     throw new Error(`Cannot start hand in phase "${state.phase}"`);
   }
 
   const next = cloneState(state);
+  const nextHandNumber = next.handNumber + 1;
+
+  if (next.config.mode === 'tournament' && next.config.blindIntervalHands > 0) {
+    const level = Math.floor((nextHandNumber - 1) / next.config.blindIntervalHands) + 1;
+    const mult = getBlindMultiplier(level);
+    const rawSmall = next.config.baseSmallBlind * mult;
+    const rawBig = next.config.baseBigBlind * mult;
+    const nextSmall =
+      Number.isFinite(rawSmall) && rawSmall <= MAX_TOTAL_TABLE_POINTS
+        ? Math.max(1, Math.round(rawSmall))
+        : next.config.smallBlind;
+    const nextBig =
+      Number.isFinite(rawBig) && rawBig <= MAX_TOTAL_TABLE_POINTS
+        ? Math.max(nextSmall, Math.round(rawBig))
+        : next.config.bigBlind;
+    next.config.smallBlind = nextSmall;
+    next.config.bigBlind = nextBig;
+    next.blindLevel = level;
+    next.handsUntilNextBlind =
+      next.config.blindIntervalHands -
+      ((nextHandNumber - 1) % next.config.blindIntervalHands);
+  } else {
+    next.blindLevel = 1;
+    next.handsUntilNextBlind = null;
+  }
 
   for (const p of next.players) {
     p.currentBet = 0;

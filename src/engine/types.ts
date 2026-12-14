@@ -22,6 +22,8 @@ export interface Card {
 
 export type GameVariant = 'standard' | 'short_deck';
 
+export type TableMode = 'tournament' | 'cash';
+
 export type BotStyle = 'tight-aggressive' | 'loose-passive' | 'balanced';
 
 export type PlayerStatus = 'active' | 'folded' | 'all_in' | 'sitting_out' | 'busted';
@@ -117,12 +119,19 @@ export interface ShowdownResult {
 
 export interface TableConfig {
   variant: GameVariant;
+  mode: TableMode;
   /** Allowed range: 5 to 9 seats for 'standard', 3 to 9 seats for 'short_deck' */
   maxPlayers: number;
   smallBlind: number;
   bigBlind: number;
+  /** Initial Level 1 small blind used for deterministic blind escalation */
+  baseSmallBlind: number;
+  /** Initial Level 1 big blind used for deterministic blind escalation */
+  baseBigBlind: number;
   startingStack: number;
   rebuyAmount: number;
+  /** Number of hands per blind level in 'tournament' mode (0 disables escalation) */
+  blindIntervalHands: number;
 }
 
 export interface LastActionRecord {
@@ -151,6 +160,15 @@ export interface GameState {
   lastAggressorId: string | null;
   lastAction: LastActionRecord | null;
   showdownResult: ShowdownResult | null;
+  /** 1-based blind level (starts at 1; escalates every blindIntervalHands in tournament mode) */
+  blindLevel: number;
+  /**
+   * Hands remaining in the current blind level (1..blindIntervalHands) in 'tournament' mode
+   * when blindIntervalHands > 0; null in 'cash' mode or when escalation is disabled.
+   */
+  handsUntilNextBlind: number | null;
+  /** Sole surviving player ID when a tournament concludes, otherwise null */
+  tournamentWinnerId: string | null;
 }
 
 /**

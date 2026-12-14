@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTable } from '../../engine'; // CHANGED
+import { LEGENDARY_BOT_PROFILES, createTable } from '../../engine'; // CHANGED
 import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network'; // CHANGED
-import { useTableStore } from '../useTableStore';
+import { TABLE_PRESETS, useTableStore } from '../useTableStore';
 
 interface SimulatedPeerNode {
   peerId: string;
@@ -69,6 +69,7 @@ describe('useTableStore', () => {
       settings: {
         nickname: '测试玩家',
         variant: 'standard',
+        mode: 'tournament',
         maxPlayers: 5,
         presetId: '10-20',
         fillBotsInHost: false,
@@ -414,11 +415,15 @@ describe('useTableStore', () => {
         phase: 'waiting',
         config: {
           variant: 'standard',
+          mode: 'cash',
           maxPlayers: 5,
           smallBlind: 10,
           bigBlind: 20,
+          baseSmallBlind: 10,
+          baseBigBlind: 20,
           startingStack: 1000,
           rebuyAmount: 1000,
+          blindIntervalHands: 0,
         },
         players: [
           {
@@ -452,6 +457,9 @@ describe('useTableStore', () => {
         lastAggressorId: null,
         lastAction: null,
         showdownResult: null,
+        blindLevel: 1,
+        handsUntilNextBlind: null,
+        tournamentWinnerId: null,
       },
     });
 
@@ -666,5 +674,66 @@ describe('useTableStore', () => {
     useTableStore.getState().updateSettings({ variant: 'standard' });
     expect(useTableStore.getState().settings.variant).toBe('standard');
     expect(useTableStore.getState().settings.maxPlayers).toBe(5);
+  });
+
+  it('uses deep-stack tournament defaults (5000 chips / 10-20 blinds), legendary pro names, and rejects rebuy in tournament mode', () => {
+    expect(TABLE_PRESETS[0]).toMatchObject({
+      id: '10-20',
+      smallBlind: 10,
+      bigBlind: 20,
+      startingStack: 5000,
+      rebuyAmount: 5000,
+    });
+
+    useTableStore.getState().updateSettings({ maxPlayers: 9, mode: 'tournament' });
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+
+    const state = useTableStore.getState().gameState!;
+    expect(state.config.mode).toBe('tournament');
+    expect(state.config.blindIntervalHands).toBe(10);
+    expect(state.config.startingStack).toBe(5000);
+    expect(state.config.smallBlind).toBe(10);
+    expect(state.config.bigBlind).toBe(20);
+    expect(state.blindLevel).toBe(1);
+    expect(state.handsUntilNextBlind).toBe(10);
+
+    const botNames = state.players.filter((p) => p.isBot).map((p) => p.name);
+    expect(botNames).toEqual(LEGENDARY_BOT_PROFILES.map((p) => p.name));
+
+    // Tournament mode rejects rebuy cleanly with notice
+    useTableStore.getState().requestRebuy();
+    expect(
+      useTableStore.getState().notices.some((n) => n.message.includes('锦标赛模式禁止补充积分'))
+    ).toBe(true);
+  });
+
+  it('emits a blind level-up notice toast when hand 11 escalates to Lv.2 in solo tournament mode', () => {
+    useTableStore.getState().updateSettings({ maxPlayers: 5, mode: 'tournament' });
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+
+    for (let hand = 1; hand <= 10; hand++) {
+      // Finish current hand
+      for (let step = 0; step < 30; step++) {
+        const gs = useTableStore.getState().gameState!;
+        if (gs.phase === 'showdown') break;
+        if (gs.activePlayerId === 'local-host') {
+          useTableStore.getState().performAction({ type: 'fold' });
+        }
+        vi.advanceTimersByTime(20);
+      }
+      expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+      useTableStore.getState().startNextHand();
+    }
+
+    const hand11State = useTableStore.getState().gameState!;
+    expect(hand11State.handNumber).toBe(11);
+    expect(hand11State.blindLevel).toBe(2);
+    expect(hand11State.config.smallBlind).toBe(20);
+    expect(hand11State.config.bigBlind).toBe(40);
+    expect(
+      useTableStore
+        .getState()
+        .notices.some((n) => n.message.includes('盲注升级！当前 Lv.2（20 / 40）'))
+    ).toBe(true);
   });
 });

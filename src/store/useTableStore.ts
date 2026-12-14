@@ -14,6 +14,7 @@ import {
   type PlayerActionInput,
   type SanitizedGameState,
   type TableConfig,
+  type TableMode,
 } from '../engine';
 import {
   createP2PRoomSession,
@@ -41,33 +42,34 @@ export interface TablePreset {
 export const TABLE_PRESETS: readonly TablePreset[] = [
   {
     id: '10-20',
-    label: '10/20 · 1000分',
+    label: '10/20 · 5000分',
     smallBlind: 10,
     bigBlind: 20,
-    startingStack: 1000,
-    rebuyAmount: 1000,
+    startingStack: 5000,
+    rebuyAmount: 5000,
   },
   {
     id: '25-50',
-    label: '25/50 · 2500分',
+    label: '25/50 · 10000分',
     smallBlind: 25,
     bigBlind: 50,
-    startingStack: 2500,
-    rebuyAmount: 2500,
+    startingStack: 10000,
+    rebuyAmount: 10000,
   },
   {
     id: '50-100',
-    label: '50/100 · 5000分',
+    label: '50/100 · 20000分',
     smallBlind: 50,
     bigBlind: 100,
-    startingStack: 5000,
-    rebuyAmount: 5000,
+    startingStack: 20000,
+    rebuyAmount: 20000,
   },
 ] as const;
 
 export interface LobbySettings {
   nickname: string;
   variant: GameVariant;
+  mode: TableMode;
   maxPlayers: number;
   presetId: string;
   fillBotsInHost: boolean;
@@ -92,6 +94,7 @@ const GUEST_JOIN_TIMEOUT_MS = 12_000;
 const DEFAULT_SETTINGS: LobbySettings = {
   nickname: '玩家',
   variant: 'standard',
+  mode: 'tournament',
   maxPlayers: 6,
   presetId: TABLE_PRESETS[0].id,
   fillBotsInHost: true,
@@ -103,6 +106,10 @@ function getPresetById(presetId: string): TablePreset {
 
 function normalizeVariant(variant: unknown): GameVariant {
   return variant === 'short_deck' ? 'short_deck' : 'standard';
+}
+
+function normalizeTableMode(mode: unknown): TableMode {
+  return mode === 'cash' ? 'cash' : 'tournament';
 }
 
 function clampSeats(maxPlayers: number, variant: GameVariant = 'standard'): number {
@@ -296,13 +303,18 @@ function createNotice(level: RoomNoticeLevel, message: string): NoticeItem {
 function buildConfigFromSettings(settings: LobbySettings): TableConfig {
   const preset = getPresetById(settings.presetId);
   const variant = normalizeVariant(settings.variant);
+  const mode = normalizeTableMode(settings.mode);
   return {
     variant,
+    mode,
     maxPlayers: clampSeats(settings.maxPlayers, variant),
     smallBlind: preset.smallBlind,
     bigBlind: preset.bigBlind,
+    baseSmallBlind: preset.smallBlind,
+    baseBigBlind: preset.bigBlind,
     startingStack: preset.startingStack,
     rebuyAmount: preset.rebuyAmount,
+    blindIntervalHands: mode === 'tournament' ? 10 : 0,
   };
 }
 
@@ -319,6 +331,18 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     set((s) => ({
       notices: [...s.notices.slice(-3), createNotice(level, message)],
     }));
+  };
+
+  const notifyBlindLevelUpIfNeeded = (
+    prevState: { blindLevel: number } | null,
+    nextState: { blindLevel: number; config: { smallBlind: number; bigBlind: number } }
+  ) => {
+    if (prevState && nextState.blindLevel > prevState.blindLevel) {
+      pushNotice(
+        'info',
+        `盲注升级！当前 Lv.${nextState.blindLevel}（${nextState.config.smallBlind} / ${nextState.config.bigBlind}）`
+      );
+    }
   };
 
   const sendRoomNotice = (peerId: string, level: RoomNoticeLevel, code: string, message: string) => {
@@ -627,6 +651,10 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
         return;
       }
+      if (authState.config.mode === 'tournament') {
+        sendRoomNotice(peerId, 'warning', 'REBUY_REJECTED', '锦标赛模式禁止补充积分');
+        return;
+      }
       try {
         const next = rebuyPlayer(authState, mappedPlayerId);
         syncAuthoritativeState(next);
@@ -646,6 +674,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         let next = seatPendingPeersIfPossible(authState);
         next = startHand(next);
         syncAuthoritativeState(next);
+        notifyBlindLevelUpIfNeeded(authState, next);
         scheduleBotTurnIfNeeded();
       } catch (err) {
         sendRoomNotice(
@@ -728,12 +757,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       const loaded = await loadPersistedSettings();
       if (loaded) {
         const variant = normalizeVariant(loaded.variant);
+        const mode = normalizeTableMode(loaded.mode);
         const merged: LobbySettings = {
           nickname:
             typeof loaded.nickname === 'string' && loaded.nickname.trim()
               ? loaded.nickname.trim().slice(0, 16)
               : DEFAULT_SETTINGS.nickname,
           variant,
+          mode,
           maxPlayers: clampSeats(loaded.maxPlayers ?? DEFAULT_SETTINGS.maxPlayers, variant),
           presetId:
             typeof loaded.presetId === 'string' && TABLE_PRESETS.some((p) => p.id === loaded.presetId)
@@ -753,10 +784,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     updateSettings: (patch) => {
       set((state) => {
         const nextVariant = normalizeVariant(patch.variant ?? state.settings.variant);
+        const nextMode = normalizeTableMode(patch.mode ?? state.settings.mode);
         const next: LobbySettings = {
           ...state.settings,
           ...patch,
           variant: nextVariant,
+          mode: nextMode,
           maxPlayers: clampSeats(patch.maxPlayers ?? state.settings.maxPlayers, nextVariant),
         };
         void savePersistedSettings(next);
@@ -793,7 +826,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           },
         ],
         fillBots: true,
-        botPrefix: 'AI',
       });
 
       const started = startHand(initialTable);
@@ -835,7 +867,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           },
         ],
         fillBots: settings.fillBotsInHost,
-        botPrefix: 'AI',
       });
 
       runtime.unsubscribers.push(
@@ -937,10 +968,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             }
             runtime.hostPeerId ??= peerId;
             clearGuestTimeout();
+            const prevState = get().gameState;
             set({
               gameState: msg.state,
               hostOffline: false,
             });
+            notifyBlindLevelUpIfNeeded(prevState, msg.state);
           } else if (msg.type === 'ROOM_NOTICE' && peerId === runtime.hostPeerId) { // CHANGED
             pushNotice(msg.level, msg.message);
           }
@@ -991,6 +1024,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         let next = seatPendingPeersIfPossible(authState);
         next = startHand(next);
         syncAuthoritativeState(next);
+        notifyBlindLevelUpIfNeeded(authState, next);
         scheduleBotTurnIfNeeded();
       } catch (err) {
         pushNotice('warning', err instanceof Error ? err.message : '无法开始新一手');
@@ -1029,7 +1063,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     },
 
     requestRebuy: () => {
-      const { mode, localPlayerId } = get();
+      const { mode, gameState, localPlayerId } = get();
+      if (gameState?.config.mode === 'tournament') {
+        pushNotice('warning', '锦标赛模式禁止补充积分');
+        return;
+      }
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
           pushNotice('error', '未连接到房主');
@@ -1044,6 +1082,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       const authState = runtime.authoritativeState;
       if (!authState) return;
+
+      if (authState.config.mode === 'tournament') {
+        pushNotice('warning', '锦标赛模式禁止补充积分');
+        return;
+      }
 
       try {
         const next = rebuyPlayer(authState, localPlayerId);

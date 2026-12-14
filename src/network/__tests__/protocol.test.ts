@@ -169,6 +169,40 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
       'bot-0'
     );
     expect(isProtocolMessage({ ...message, state: shortDeckState })).toBe(true);
+
+    // Tournament and cash snapshot validation
+    const tourneyTable = createTable({
+      config: { mode: 'tournament', maxPlayers: 5, blindIntervalHands: 10 },
+      fillBots: true,
+    });
+    const tourneyState = sanitizeStateForPlayer(
+      startHand(tourneyTable, createSeededRng(24)),
+      'bot-0'
+    );
+    expect(isProtocolMessage({ ...message, state: tourneyState })).toBe(true);
+
+    const invalidTourneyStates = {
+      'invalid mode': { ...tourneyState, config: { ...tourneyState.config, mode: 'sit_and_go' } },
+      'negative blindIntervalHands': {
+        ...tourneyState,
+        config: { ...tourneyState.config, blindIntervalHands: -1 },
+      },
+      'zero baseSmallBlind': {
+        ...tourneyState,
+        config: { ...tourneyState.config, baseSmallBlind: 0 },
+      },
+      'baseBigBlind < baseSmallBlind': {
+        ...tourneyState,
+        config: { ...tourneyState.config, baseSmallBlind: 20, baseBigBlind: 10 },
+      },
+      'zero blindLevel': { ...tourneyState, blindLevel: 0 },
+      'zero handsUntilNextBlind': { ...tourneyState, handsUntilNextBlind: 0 },
+      'empty tournamentWinnerId': { ...tourneyState, tournamentWinnerId: '   ' },
+      'numeric tournamentWinnerId': { ...tourneyState, tournamentWinnerId: 123 },
+    };
+    for (const [reason, invalidState] of Object.entries(invalidTourneyStates)) {
+      expect.soft(isProtocolMessage({ ...message, state: invalidState }), reason).toBe(false);
+    }
   });
 
   it('redacts opponents hole cards and deck pre-showdown while keeping viewer own cards', () => {
