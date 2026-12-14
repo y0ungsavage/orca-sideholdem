@@ -913,23 +913,21 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         }),
         transport.onMessage((msg, peerId) => {
           if (msg.type === 'STATE_SNAPSHOT') {
-            if (msg.viewerPlayerId !== get().localPlayerId) {
+            // CHANGED: The transport validates the snapshot before dispatch.
+            if (
+              (runtime.hostPeerId !== null && peerId !== runtime.hostPeerId) ||
+              msg.viewerPlayerId !== localPlayerId ||
+              !msg.state.players.some((player) => player.id === localPlayerId)
+            ) {
               return;
             }
-            if (runtime.hostPeerId === null) {
-              runtime.hostPeerId = peerId;
-            } else if (peerId !== runtime.hostPeerId) {
-              return;
-            }
+            runtime.hostPeerId ??= peerId;
             clearGuestTimeout();
             set({
               gameState: msg.state,
               hostOffline: false,
             });
-          } else if (msg.type === 'ROOM_NOTICE') {
-            if (runtime.hostPeerId !== null && peerId !== runtime.hostPeerId) {
-              return;
-            }
+          } else if (msg.type === 'ROOM_NOTICE' && peerId === runtime.hostPeerId) { // CHANGED
             pushNotice(msg.level, msg.message);
           }
         })

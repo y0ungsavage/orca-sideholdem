@@ -1,9 +1,14 @@
+import { RANKS, SUITS } from '../engine/deck'; // CHANGED
 import type {
   ActionType,
+  BotStyle,
+  GamePhase,
   GameState,
   PlayerActionInput,
   PlayerState,
+  PlayerStatus,
   SanitizedGameState,
+  TableConfig,
 } from '../engine/types';
 
 export const PROTOCOL_VERSION = 'v1' as const;
@@ -183,6 +188,142 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+// CHANGED: Validate the complete wire shape before the transport dispatches snapshots.
+const VALID_PHASES = new Set<GamePhase>(['waiting', 'preflop', 'flop', 'turn', 'river', 'showdown']);
+const VALID_PLAYER_STATUSES = new Set<PlayerStatus>(['active', 'folded', 'all_in', 'sitting_out', 'busted']);
+const VALID_BOT_STYLES = new Set<BotStyle>(['tight-aggressive', 'loose-passive', 'balanced']);
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isSeatIndex(value: unknown, maxPlayers: number): boolean {
+  return isNonNegativeSafeInteger(value) && value < maxPlayers;
+}
+
+function isNullablePlayerId(value: unknown): boolean {
+  return value === null || typeof value === 'string';
+}
+
+function isCard(value: unknown): boolean {
+  return isRecord(value) && RANKS.some((rank) => rank === value.rank) && SUITS.some((suit) => suit === value.suit);
+}
+
+function isHoleCardPair(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 2 && isCard(value[0]) && isCard(value[1]);
+}
+
+function isTableConfig(value: unknown): value is TableConfig {
+  return (
+    isRecord(value) &&
+    isNonNegativeSafeInteger(value.maxPlayers) && value.maxPlayers >= 5 && value.maxPlayers <= 9 &&
+    isNonNegativeSafeInteger(value.smallBlind) && value.smallBlind > 0 &&
+    isNonNegativeSafeInteger(value.bigBlind) && value.bigBlind >= value.smallBlind &&
+    isNonNegativeSafeInteger(value.startingStack) && value.startingStack > 0 &&
+    isNonNegativeSafeInteger(value.rebuyAmount) && value.rebuyAmount > 0
+  );
+}
+
+function isPlayerState(value: unknown, maxPlayers: number): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    isSeatIndex(value.seatIndex, maxPlayers) &&
+    typeof value.isBot === 'boolean' &&
+    (value.botStyle === undefined || VALID_BOT_STYLES.has(value.botStyle as BotStyle)) &&
+    isNonNegativeSafeInteger(value.stack) &&
+    isNonNegativeSafeInteger(value.currentBet) &&
+    isNonNegativeSafeInteger(value.totalCommitted) &&
+    VALID_PLAYER_STATUSES.has(value.status as PlayerStatus) &&
+    (value.holeCardCount === 0 || value.holeCardCount === 2) &&
+    (value.holeCards === null || (value.holeCardCount === 2 && isHoleCardPair(value.holeCards))) &&
+    typeof value.hasActedThisRound === 'boolean' &&
+    typeof value.canReopenBetting === 'boolean' &&
+    typeof value.isDealer === 'boolean' &&
+    typeof value.isSmallBlind === 'boolean' &&
+    typeof value.isBigBlind === 'boolean' &&
+    isNonNegativeSafeInteger(value.rebuyCount)
+  );
+}
+
+function isPlayerIdList(value: unknown): boolean {
+  return Array.isArray(value) && value.every((id) => typeof id === 'string');
+}
+
+function isPot(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    isNonNegativeSafeInteger(value.amount) &&
+    isPlayerIdList(value.eligiblePlayerIds) &&
+    typeof value.isMain === 'boolean'
+  );
+}
+
+function isLastAction(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.playerId === 'string' &&
+    VALID_ACTION_TYPES.has(value.type as ActionType) &&
+    isNonNegativeSafeInteger(value.amount) &&
+    VALID_PHASES.has(value.street as GamePhase)
+  );
+}
+
+function isPayoutMap(value: unknown): boolean {
+  return isRecord(value) && Object.values(value).every(isNonNegativeSafeInteger);
+}
+
+function isShowdownResult(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.endedByFold === 'boolean' &&
+    Array.isArray(value.handResults) &&
+    value.handResults.every((hand: unknown) =>
+      isRecord(hand) &&
+      typeof hand.playerId === 'string' &&
+      isHoleCardPair(hand.holeCards) &&
+      typeof hand.handName === 'string' &&
+      typeof hand.handDescription === 'string' &&
+      Array.isArray(hand.bestFiveCards) && hand.bestFiveCards.length === 5 && hand.bestFiveCards.every(isCard)
+    ) &&
+    Array.isArray(value.potPayouts) &&
+    value.potPayouts.every((payout: unknown) =>
+      isRecord(payout) &&
+      typeof payout.potId === 'string' &&
+      isNonNegativeSafeInteger(payout.potAmount) &&
+      isPlayerIdList(payout.winnerIds) &&
+      isPayoutMap(payout.payouts)
+    ) &&
+    isPayoutMap(value.totalPayouts)
+  );
+}
+
+function isSanitizedGameState(value: unknown): value is SanitizedGameState {
+  if (!isRecord(value) || 'deck' in value || !isTableConfig(value.config)) return false;
+  const { maxPlayers } = value.config;
+  return (
+    isNonNegativeSafeInteger(value.handNumber) &&
+    VALID_PHASES.has(value.phase as GamePhase) &&
+    Array.isArray(value.players) && value.players.length <= maxPlayers &&
+    value.players.every((player) => isPlayerState(player, maxPlayers)) &&
+    isSeatIndex(value.dealerSeatIndex, maxPlayers) &&
+    (value.smallBlindSeatIndex === null || isSeatIndex(value.smallBlindSeatIndex, maxPlayers)) &&
+    (value.bigBlindSeatIndex === null || isSeatIndex(value.bigBlindSeatIndex, maxPlayers)) &&
+    isNullablePlayerId(value.activePlayerId) &&
+    Array.isArray(value.communityCards) && value.communityCards.length <= 5 &&
+    value.communityCards.every(isCard) &&
+    Array.isArray(value.pots) && value.pots.every(isPot) &&
+    isNonNegativeSafeInteger(value.currentHighestBet) &&
+    isNonNegativeSafeInteger(value.minRaiseIncrement) &&
+    isNonNegativeSafeInteger(value.lastFullBet) &&
+    isNullablePlayerId(value.lastAggressorId) &&
+    (value.lastAction === null || isLastAction(value.lastAction)) &&
+    (value.showdownResult === null || isShowdownResult(value.showdownResult))
+  );
+}
+
 export function isProtocolMessage(value: unknown): value is ProtocolMessage {
   if (!isRecord(value) || typeof value.type !== 'string') return false;
 
@@ -222,7 +363,7 @@ export function isProtocolMessage(value: unknown): value is ProtocolMessage {
     case 'STATE_SNAPSHOT':
       return (
         isNonEmptyString(value.viewerPlayerId) &&
-        isRecord(value.state) &&
+        isSanitizedGameState(value.state) && // CHANGED
         typeof value.sentAt === 'number' &&
         Number.isFinite(value.sentAt)
       );

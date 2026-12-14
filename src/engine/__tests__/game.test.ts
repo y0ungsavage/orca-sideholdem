@@ -484,6 +484,64 @@ describe('Texas Holdem Core Engine', () => {
     expect(legalP3.minRaiseTo).toBe(80);
   });
 
+  // CHANGED: Follow both callers back around the table after the short all-ins.
+  it('reopens betting only for the caller facing a full increment from short all-ins', () => {
+    let state = startHand(createTable({
+      players: [
+        { id: 'short2', name: 'Short 2', seatIndex: 0, stack: 40 },
+        { id: 'sb', name: 'SB', seatIndex: 1 },
+        { id: 'bb', name: 'BB', seatIndex: 2 },
+        { id: 'original', name: 'Original caller', seatIndex: 3 },
+        { id: 'short1', name: 'Short 1', seatIndex: 4, stack: 30 },
+        { id: 'intervening', name: 'Intervening caller', seatIndex: 5 },
+      ],
+    }), createSeededRng(47));
+
+    state = applyAction(state, 'original', { type: 'call' });
+    state = applyAction(state, 'short1', { type: 'all_in' });
+    state = applyAction(state, 'intervening', { type: 'call' });
+    state = applyAction(state, 'short2', { type: 'all_in' });
+    expect(state.currentHighestBet).toBe(40);
+    expect(state.players.find((p) => p.id === 'original')).toMatchObject({
+      currentBet: 20, canReopenBetting: true,
+    });
+    expect.soft(state.players.find((p) => p.id === 'intervening')).toMatchObject({
+      currentBet: 30, canReopenBetting: false,
+    });
+
+    state = applyAction(state, 'sb', { type: 'fold' });
+    state = applyAction(state, 'bb', { type: 'fold' });
+    expect(getLegalActions(state, 'original')).toMatchObject({ canRaise: true, minRaiseTo: 60 });
+
+    state = applyAction(state, 'original', { type: 'call' });
+    expect.soft(getLegalActions(state, 'intervening')).toMatchObject({
+      canRaise: false, canAllIn: false, callAmount: 10,
+    });
+    expect(() => applyAction(state, 'intervening', { type: 'all_in' })).toThrow(/Illegal action/);
+  });
+
+  it.each([
+    { target: 50, increment: 20, nextMinRaise: 70 },
+    { target: 60, increment: 30, nextMinRaise: 90 },
+  ])('uses the increase above 30 to set the next minimum raise (%j)', ({
+    target, increment, nextMinRaise,
+  }) => {
+    let state = startHand(createTable({
+      players: [
+        { id: 'btn', name: 'BTN', seatIndex: 0 },
+        { id: 'sb', name: 'SB', seatIndex: 1 },
+        { id: 'bb', name: 'BB', seatIndex: 2 },
+        { id: 'short', name: 'Short', seatIndex: 3, stack: 30 },
+        { id: 'raiser', name: 'Raiser', seatIndex: 4 },
+      ],
+    }), createSeededRng(49));
+
+    state = applyAction(state, 'short', { type: 'all_in' });
+    state = applyAction(state, 'raiser', { type: 'raise', amount: target });
+    expect.soft(state.minRaiseIncrement).toBe(increment);
+    expect(getLegalActions(state, 'btn').minRaiseTo).toBe(nextMinRaise);
+  });
+
   it('keeps preflop bring-in at bigBlind even when BB is short all-in (stacks 100/100/5, blinds 10/20)', () => {
     let state = createTable({
       config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 100 },
@@ -578,6 +636,47 @@ describe('Texas Holdem Core Engine', () => {
     expect(() => applyAction(state, state.activePlayerId!, { type: 'bet', amount: 20.5 })).toThrow();
     expect(totalChipsOnTable(state)).toBe(200);
     expect(Number.isSafeInteger(totalChipsOnTable(state))).toBe(true);
+  });
+
+  // CHANGED: Each entry point rejects an aggregate above the safe integer limit.
+  it('rejects over-cap initial stacks and bot-filled tables', () => {
+    const cap = Number.MAX_SAFE_INTEGER;
+    expect.soft(() => createTable({
+      players: [{ id: 'a', name: 'A', stack: cap }, { id: 'b', name: 'B', stack: cap }],
+    })).toThrow(/Total table points/);
+    expect(() => createTable({ config: { startingStack: cap }, fillBots: true }))
+      .toThrow(/Total table points/);
+  });
+
+  it('rejects add and rebuy requests above the cap and accepts exactly the cap', () => {
+    const cap = Number.MAX_SAFE_INTEGER;
+    const state = createTable({
+      players: [{ id: 'a', name: 'A', stack: cap - 1 }, { id: 'b', name: 'B', stack: 0 }],
+    });
+    expect.soft(() => addPlayer(state, { id: 'c', name: 'C', stack: 2 })).toThrow(/Total table points/);
+    expect.soft(() => rebuyPlayer(state, 'b', 2)).toThrow(/Total table points/);
+    expect(addPlayer(state, { id: 'c', name: 'C', stack: 1 }).players[2].stack).toBe(1);
+    expect(rebuyPlayer(state, 'b', 1).players[1].stack).toBe(1);
+    expect(state.players.map((p) => p.stack)).toEqual([cap - 1, 0]);
+  });
+
+  it('settles an all-in pot at the cap and releases paid commitments', () => {
+    const cap = Number.MAX_SAFE_INTEGER;
+    const smallerStack = Math.floor(cap / 2);
+    let state = startHand(createTable({
+      players: [
+        { id: 'a', name: 'A', stack: cap - smallerStack },
+        { id: 'b', name: 'B', stack: smallerStack },
+      ],
+    }), createSeededRng(90));
+    state = applyAction(state, state.activePlayerId!, { type: 'all_in' });
+    state = applyAction(state, state.activePlayerId!, { type: 'all_in' });
+
+    expect(state.phase).toBe('showdown');
+    expect(state.pots.reduce((sum, pot) => sum + pot.amount, 0)).toBe(cap);
+    expect(state.players.reduce((sum, p) => sum + p.stack, 0)).toBe(cap);
+    expect(state.players.every((p) => p.totalCommitted === 0)).toBe(true);
+    expect(addPlayer(state, { id: 'c', name: 'C', stack: 0 }).players).toHaveLength(3);
   });
 
   it('allows adding a player between hands', () => {

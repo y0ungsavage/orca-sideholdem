@@ -26,6 +26,8 @@ export const DEFAULT_TABLE_CONFIG: TableConfig = {
   rebuyAmount: 1000,
 };
 
+const MAX_TOTAL_TABLE_POINTS = Number.MAX_SAFE_INTEGER; // CHANGED
+
 const DEFAULT_BOT_STYLES: readonly BotStyle[] = [
   'tight-aggressive',
   'loose-passive',
@@ -114,6 +116,18 @@ function createPlayerState(input: SeatSetupInput, seatIndex: number, defaultStac
   };
 }
 
+// CHANGED: Reserve each amount before adding it to the table total.
+function assertTablePointsWithinCap(players: readonly PlayerState[], addedPoints = 0): void {
+  let remaining = MAX_TOTAL_TABLE_POINTS - addedPoints;
+  for (const { stack, totalCommitted } of players) {
+    if (stack > remaining || totalCommitted > remaining - stack) {
+      throw new Error('Total table points cannot exceed the maximum safe integer');
+    }
+    remaining -= stack;
+    remaining -= totalCommitted;
+  }
+}
+
 /**
  * Creates a new 5-9 seat Texas Hold'em table in the 'waiting' phase.
  */
@@ -178,6 +192,7 @@ export function createTable(options: CreateTableOptions = {}): GameState {
     }
   }
 
+  assertTablePointsWithinCap(players); // CHANGED
   players.sort((a, b) => a.seatIndex - b.seatIndex);
 
   return {
@@ -226,7 +241,9 @@ export function addPlayer(state: GameState, input: SeatSetupInput): GameState {
   if (occupied.has(seatIndex)) {
     throw new Error(`Seat ${seatIndex} is already occupied`);
   }
-  next.players.push(createPlayerState(input, seatIndex, next.config.startingStack));
+  const player = createPlayerState(input, seatIndex, next.config.startingStack); // CHANGED
+  assertTablePointsWithinCap(next.players, player.stack);
+  next.players.push(player);
   next.players.sort((a, b) => a.seatIndex - b.seatIndex);
   return next;
 }
@@ -251,6 +268,7 @@ export function rebuyPlayer(state: GameState, playerId: string, amount?: number)
   if (!Number.isSafeInteger(rebuyChips) || rebuyChips <= 0) {
     throw new Error('Rebuy amount must be a positive safe integer');
   }
+  assertTablePointsWithinCap(next.players, rebuyChips); // CHANGED
   player.stack = rebuyChips;
   player.status = 'active';
   player.rebuyCount += 1;
@@ -316,6 +334,7 @@ function resolveShowdown(state: GameState): void {
     soleWinner.stack += totalPayouts[soleWinner.id] ?? 0;
 
     for (const p of state.players) {
+      p.totalCommitted = 0; // CHANGED: The payout has returned these points to stacks.
       if (p.stack === 0) p.status = 'busted';
     }
 
@@ -384,6 +403,7 @@ function resolveShowdown(state: GameState): void {
     if (won > 0) {
       player.stack += won;
     }
+    player.totalCommitted = 0; // CHANGED: Keep settled pot amounts in the showdown records.
     if (player.stack === 0) {
       player.status = 'busted';
     }
@@ -654,7 +674,7 @@ export function getLegalActions(state: GameState, playerId: string): LegalAction
     player.stack > toCall &&
     player.canReopenBetting;
   const minRaiseTo = canRaise
-    ? Math.min(totalCommitAvailable, state.currentHighestBet + state.minRaiseIncrement)
+    ? state.currentHighestBet + Math.min(player.stack - toCall, state.minRaiseIncrement) // CHANGED
     : 0;
   const maxRaiseTo = canRaise ? totalCommitAvailable : 0;
 
@@ -687,38 +707,43 @@ export function getLegalActions(state: GameState, playerId: string): LegalAction
   };
 }
 
+// CHANGED: Short raises preserve each player's last acted bet as the reopening threshold.
 function reopenOtherActivePlayers(
   players: PlayerState[],
   actorId: string,
   fullRaise: boolean,
-  newHighestBet: number
+  newHighestBet: number,
+  minRaiseIncrement: number
 ): void {
   for (const p of players) {
     if (p.id === actorId || p.status !== 'active') continue;
     if (fullRaise) {
       p.hasActedThisRound = false;
       p.canReopenBetting = true;
-    } else if (p.currentBet < newHighestBet) {
-      const alreadyActed = p.hasActedThisRound;
-      p.hasActedThisRound = false;
-      if (alreadyActed) {
-        p.canReopenBetting = false;
-      }
+    } else if (p.hasActedThisRound) {
+      p.canReopenBetting = newHighestBet - p.currentBet >= minRaiseIncrement;
     }
   }
 }
 
+// CHANGED: Only the increase over the immediately preceding bet sets the next raise size.
 function applyBetOrRaiseUpdate(next: GameState, actorId: string, target: number): void {
-  const cumulativeRaise = target - next.lastFullBet;
-  const isFullRaise = cumulativeRaise >= next.minRaiseIncrement;
+  const previousIncrement = next.minRaiseIncrement;
+  const raiseSize = target - next.currentHighestBet;
 
   next.currentHighestBet = target;
-  if (isFullRaise) {
-    next.minRaiseIncrement = cumulativeRaise;
+  if (target - next.lastFullBet >= previousIncrement) {
+    next.minRaiseIncrement = Math.max(previousIncrement, raiseSize);
     next.lastFullBet = target;
   }
   next.lastAggressorId = actorId;
-  reopenOtherActivePlayers(next.players, actorId, isFullRaise, target);
+  reopenOtherActivePlayers(
+    next.players,
+    actorId,
+    raiseSize >= previousIncrement,
+    target,
+    previousIncrement
+  );
 }
 
 /**

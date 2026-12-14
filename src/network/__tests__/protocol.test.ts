@@ -120,6 +120,44 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     ).toBe(false);
   });
 
+  // CHANGED: Mutate valid snapshots to exercise nested validation.
+  it('rejects malformed state snapshots even when their message envelope is valid', () => {
+    const table = createTable({ fillBots: true });
+    const state = sanitizeStateForPlayer(startHand(table, createSeededRng(22)), 'bot-0');
+    const message = { type: 'STATE_SNAPSHOT', viewerPlayerId: 'bot-0', sentAt: 100 };
+    const player = state.players[0];
+    const card = { rank: 'A', suit: 'hearts' };
+    const pot = { id: 'main', amount: 30, eligiblePlayerIds: [player.id], isMain: true };
+
+    expect(isProtocolMessage({ ...message, state })).toBe(true);
+    expect(isProtocolMessage({ ...message, state: sanitizeStateForPlayer(table, 'bot-0') })).toBe(true);
+    const invalidStates = {
+      'empty state': {},
+      'negative hand number': { ...state, handNumber: -1 },
+      'unknown phase': { ...state, phase: 'between' },
+      'unsafe config': { ...state, config: { ...state.config, rebuyAmount: Number.MAX_SAFE_INTEGER + 1 } },
+      'invalid blinds': { ...state, config: { ...state.config, bigBlind: 5 } },
+      'invalid player ID': { ...state, players: [{ ...player, id: 0 }] },
+      'invalid player status': { ...state, players: [{ ...player, status: 'unknown' }] },
+      'fractional stack': { ...state, players: [{ ...player, stack: 10.5 }] },
+      'invalid action flag': { ...state, players: [{ ...player, canReopenBetting: 'yes' }] },
+      'invalid hole card': { ...state, players: [{ ...player, holeCards: [card, { ...card, suit: 'invalid' }] }] },
+      'too many community cards': { ...state, communityCards: Array(6).fill(card) },
+      'invalid community card': { ...state, communityCards: [{ ...card, rank: '1' }] },
+      'unsafe pot amount': { ...state, pots: [{ ...pot, amount: Number.MAX_SAFE_INTEGER + 1 }] },
+      'invalid pot eligibility': { ...state, pots: [{ ...pot, eligiblePlayerIds: [null] }] },
+      'negative highest bet': { ...state, currentHighestBet: -1 },
+      'fractional raise increment': { ...state, minRaiseIncrement: 10.5 },
+      'invalid active player ID': { ...state, activePlayerId: 1 },
+      'invalid last action': { ...state, lastAction: { playerId: player.id, type: 'call', amount: null } },
+      'invalid showdown result': { ...state, showdownResult: { endedByFold: true, handResults: null } },
+      'deck property': { ...state, deck: undefined },
+    };
+    for (const [reason, invalidState] of Object.entries(invalidStates)) {
+      expect.soft(isProtocolMessage({ ...message, state: invalidState }), reason).toBe(false);
+    }
+  });
+
   it('redacts opponents hole cards and deck pre-showdown while keeping viewer own cards', () => {
     let state = createTable({
       config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
@@ -189,6 +227,9 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     // - Alice (p0) and Bob (p1, even though busted!) are revealed because they reached showdown
     // - Dave (p3) and Eve (p4) folded, so their hole cards stay hidden (null)
     const snapshotForCarol = sanitizeStateForPlayer(state, 'p2');
+    expect(isProtocolMessage({
+      type: 'STATE_SNAPSHOT', viewerPlayerId: 'p2', state: snapshotForCarol, sentAt: 100,
+    })).toBe(true); // CHANGED
     const byId = new Map(snapshotForCarol.players.map((p) => [p.id, p]));
 
     expect(byId.get('p0')!.holeCards).not.toBeNull();

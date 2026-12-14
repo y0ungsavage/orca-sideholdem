@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProtocolMessage, TrysteroRoomFactory } from '../../network';
+import { createTable } from '../../engine'; // CHANGED
+import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network'; // CHANGED
 import { useTableStore } from '../useTableStore';
 
 interface SimulatedPeerNode {
@@ -228,30 +229,9 @@ describe('useTableStore', () => {
         type: 'STATE_SNAPSHOT',
         viewerPlayerId: 'local-host',
         sentAt: Date.now(),
-        state: {
-          handNumber: 0,
-          phase: 'waiting',
-          config: {
-            maxPlayers: 5,
-            smallBlind: 10,
-            bigBlind: 20,
-            startingStack: 1000,
-            rebuyAmount: 1000,
-          },
-          players: [],
-          dealerSeatIndex: 0,
-          smallBlindSeatIndex: null,
-          bigBlindSeatIndex: null,
-          activePlayerId: null,
-          communityCards: [],
-          pots: [],
-          currentHighestBet: 0,
-          minRaiseIncrement: 20,
-          lastFullBet: 0,
-          lastAggressorId: null,
-          lastAction: null,
-          showdownResult: null,
-        },
+        state: sanitizeStateForPlayer(createTable({
+          players: [{ id: 'local-host', name: 'Guest' }],
+        }), 'local-host'), // CHANGED
       },
       'guest-peer'
     );
@@ -367,6 +347,42 @@ describe('useTableStore', () => {
     );
   });
 
+  // CHANGED: Verify each pre-pin message independently through the transport.
+  it.each(['malformed snapshot', 'snapshot without guest', 'notice'])(
+    'ignores a pre-pin %s and accepts the seated snapshot from the host',
+    (kind) => {
+      const net = createSimulatedNetwork();
+      const hostRoom = net.makeFactory('real-host')({ appId: 'test' }, 'side-holdem-v1-P2N3');
+      const [hostSend] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+      const otherRoom = net.makeFactory('other-peer')({ appId: 'test' }, 'side-holdem-v1-P2N3');
+      const [otherSend] = otherRoom.makeAction<unknown>('sh-msg-v1');
+      useTableStore.getState().joinGuestRoom('P2N3', { roomFactory: net.makeFactory('guest-peer') });
+      net.connectPeers('other-peer', 'guest-peer');
+      net.connectPeers('real-host', 'guest-peer');
+
+      const table = createTable({ players: [{ id: 'local-host', name: 'Guest' }] });
+      const state = sanitizeStateForPlayer(table, 'local-host');
+      const snapshot = { type: 'STATE_SNAPSHOT', viewerPlayerId: 'local-host', sentAt: 100 } as const;
+      if (kind === 'notice') {
+        otherSend({
+          type: 'ROOM_NOTICE', level: 'error', code: 'JOIN_FAILED', message: 'Spoofed notice', timestamp: 100,
+        }, 'guest-peer');
+      } else {
+        otherSend({
+          ...snapshot,
+          state: kind === 'malformed snapshot'
+            ? { ...state, players: [null] }
+            : { ...state, players: [] },
+        }, 'guest-peer');
+      }
+
+      expect.soft(useTableStore.getState().gameState).toBeNull();
+      expect.soft(useTableStore.getState().notices).toEqual([]);
+      hostSend({ ...snapshot, state }, 'guest-peer');
+      expect(useTableStore.getState().gameState).toEqual(state);
+    }
+  );
+
   it('pins hostPeerId on Guest and ignores spoofed snapshots and notices from non-host peers', () => {
     const net = createSimulatedNetwork();
     const sentToHost: ProtocolMessage[] = [];
@@ -444,6 +460,12 @@ describe('useTableStore', () => {
     // Real host sends first valid snapshot addressed to localPlayerId -> pins hostPeerId = 'real-host'
     hostSend(makeSnapshot('guest-me', 1), 'guest-peer');
     expect(useTableStore.getState().gameState?.handNumber).toBe(1);
+
+    // CHANGED: A notice still arrives from the pinned host.
+    hostSend({
+      type: 'ROOM_NOTICE', level: 'info', code: 'WELCOME', message: 'Host notice', timestamp: 100,
+    }, 'guest-peer');
+    expect(useTableStore.getState().notices.some((n) => n.message === 'Host notice')).toBe(true);
 
     // Spoofer sends fake snapshot & fake notice -> strictly ignored
     spooferSend(makeSnapshot('guest-me', 777), 'guest-peer');
