@@ -1,16 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, LogOut } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
-import { CardView } from './CardView';
-
-const PHASE_LABELS: Record<string, string> = {
-  waiting: '等待发牌',
-  preflop: '翻牌前',
-  flop: '翻牌圈',
-  turn: '转牌圈',
-  river: '河牌圈',
-  showdown: '摊牌结算',
-};
 
 export function TableHeader() {
   const mode = useTableStore((s) => s.mode);
@@ -32,37 +22,51 @@ export function TableHeader() {
     }
   };
 
-  const totalPot = gameState
-    ? gameState.pots.reduce((sum, pot) => sum + pot.amount, 0)
-    : 0;
-  const sidePotCount = gameState ? Math.max(0, gameState.pots.length - 1) : 0;
+  const isShortDeck = gameState?.config.variant === 'short_deck';
 
   return (
-    <header className="shrink-0 border-b border-slate-800 bg-slate-900/95 px-2.5 py-2">
-      {/* Top Bar */}
+    <header className="shrink-0 border-b border-slate-800/90 bg-slate-950/95 px-2.5 py-1.5 backdrop-blur">
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1">
           {mode === 'solo' ? (
-            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-              单机局
+            <span className="shrink-0 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+              单机 · 鲨鱼AI
             </span>
           ) : (
             <button
               type="button"
               onClick={handleCopyCode}
               title="点击复制房间号"
-              className="flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-300 transition hover:bg-sky-500/25"
+              className="flex shrink-0 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-300 transition hover:bg-sky-500/25"
             >
               <span>房 {roomCode}</span>
-              {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              {copied ? (
+                <Check className="h-2.5 w-2.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-2.5 w-2.5" />
+              )}
+              <span className="font-sans font-normal text-sky-200/75">
+                · {peerCount + 1}人
+              </span>
             </button>
           )}
-          {mode !== 'solo' && (
-            <span className="text-[10px] text-slate-400">在线 {peerCount + 1}</span>
-          )}
+
           {gameState && (
-            <span className="truncate text-[11px] text-slate-400">
-              第{gameState.handNumber}手 · 盲注 {gameState.config.smallBlind}/{gameState.config.bigBlind}
+            <span
+              className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                isShortDeck
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  : 'border-slate-700 bg-slate-800/80 text-slate-300'
+              }`}
+            >
+              {isShortDeck ? '短牌 6+' : '长牌'}
+            </span>
+          )}
+
+          {gameState && (
+            <span className="min-w-0 truncate text-[10px] tabular-nums text-slate-400">
+              第{gameState.handNumber}手 · 盲注{gameState.config.smallBlind}/
+              {gameState.config.bigBlind}
             </span>
           )}
         </div>
@@ -70,44 +74,14 @@ export function TableHeader() {
         <button
           type="button"
           onClick={leaveTable}
-          className="flex shrink-0 items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+          className="flex shrink-0 items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900 px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
         >
           <LogOut className="h-3 w-3" />
           <span>退出</span>
         </button>
       </div>
 
-      {/* Felt Community Area */}
-      <div className="mt-2 rounded-xl border border-emerald-500/25 bg-emerald-950/35 px-2.5 py-2">
-        <div className="mb-1.5 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-emerald-300">
-              底池 {totalPot.toLocaleString('en-US')} 分
-            </span>
-            {sidePotCount > 0 && (
-              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                含 {sidePotCount} 边池
-              </span>
-            )}
-          </div>
-          <span className="text-[11px] font-medium text-slate-300">
-            {gameState ? PHASE_LABELS[gameState.phase] ?? gameState.phase : '连接中...'}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-center gap-1.5">
-          {[0, 1, 2, 3, 4].map((idx) => (
-            <CardView
-              key={idx}
-              card={gameState?.communityCards[idx] ?? null}
-              size="md"
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Subtle Play-Money Disclaimer */}
-      <p className="mt-1 text-center text-[10px] text-slate-500">
+      <p className="mt-0.5 text-center text-[9px] tracking-wide text-slate-500">
         纯积分娱乐，无金钱交易
       </p>
     </header>

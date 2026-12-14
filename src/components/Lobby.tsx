@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Bot, ShieldCheck, Spade, Users, Wifi } from 'lucide-react';
+import { Bot, ShieldCheck, Spade, Sparkles, Users, Wifi } from 'lucide-react';
+import type { GameVariant } from '../engine/types';
 import { ROOM_CODE_LENGTH, isValidRoomCode, normalizeRoomCode } from '../network';
 import { TABLE_PRESETS, useTableStore } from '../store/useTableStore';
 
-const SEAT_OPTIONS = [5, 6, 7, 8, 9] as const;
+const STANDARD_SEATS = [5, 6, 7, 8, 9] as const;
+const SHORT_DECK_SEATS = [3, 4, 5, 6, 7, 8, 9] as const;
 
 export function Lobby() {
   const settings = useTableStore((s) => s.settings);
@@ -14,6 +16,13 @@ export function Lobby() {
 
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
+
+  const isShortDeck = settings.variant === 'short_deck';
+  const seatOptions = isShortDeck ? SHORT_DECK_SEATS : STANDARD_SEATS;
+
+  const handleVariantChange = (variant: GameVariant) => {
+    updateSettings({ variant });
+  };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,11 +36,11 @@ export function Lobby() {
   };
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-[420px] flex-col gap-3 px-3 py-4 text-slate-100">
+    <div className="mx-auto flex min-h-full w-full max-w-[420px] flex-col gap-2.5 bg-gradient-to-b from-emerald-950/30 via-slate-950 to-slate-950 px-3 py-3.5 text-slate-100">
       {/* Header */}
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-gradient-to-br from-emerald-600/30 to-emerald-950/80 text-emerald-300 shadow-inner">
             <Spade className="h-5 w-5" />
           </div>
           <div>
@@ -42,14 +51,56 @@ export function Lobby() {
       </header>
 
       {/* Prominent Play-Money Compliance Badge */}
-      <div className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/50 px-3 py-1.5 text-xs font-medium text-emerald-300">
+      <div className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-emerald-300 shadow-sm">
         <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
         <span>纯积分娱乐，无金钱交易</span>
       </div>
 
       {/* Table Settings */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-3 shadow-sm">
+      <section className="rounded-xl border border-emerald-900/50 bg-slate-900/85 p-3 shadow-sm">
         <div className="space-y-3">
+          {/* Variant Mode Switcher */}
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-slate-300">玩法模式</span>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-1">
+              <button
+                type="button"
+                onClick={() => handleVariantChange('standard')}
+                className={`rounded-lg px-2 py-2 text-left transition ${
+                  !isShortDeck
+                    ? 'border border-emerald-500/50 bg-emerald-500/20 text-emerald-200 shadow-sm'
+                    : 'border border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="text-xs font-bold">标准长牌</div>
+                <div className="mt-0.5 text-[10px] opacity-80">52张 · 5-9人</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleVariantChange('short_deck')}
+                className={`rounded-lg px-2 py-2 text-left transition ${
+                  isShortDeck
+                    ? 'border border-amber-500/50 bg-amber-500/20 text-amber-200 shadow-sm'
+                    : 'border border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-1 text-xs font-bold">
+                  <span>短牌 6+</span>
+                  <Sparkles className="h-3 w-3 text-amber-400" />
+                </div>
+                <div className="mt-0.5 text-[10px] opacity-80">36张 · 3人开局 · 同花&gt;葫芦</div>
+              </button>
+            </div>
+
+            {isShortDeck && (
+              <div className="mt-1.5 rounded-lg border border-amber-500/25 bg-amber-950/30 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
+                6+ 短牌规则：移除 2–5 共 16 张牌，A 可组成 A-6-7-8-9 顺子，且同花大于葫芦。
+              </div>
+            )}
+          </div>
+
+          {/* Nickname */}
           <div>
             <label htmlFor="nickname-input" className="mb-1 block text-xs font-medium text-slate-300">
               玩家昵称
@@ -61,33 +112,41 @@ export function Lobby() {
               value={settings.nickname}
               onChange={(e) => updateSettings({ nickname: e.target.value })}
               placeholder="输入昵称"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-emerald-500"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-emerald-500"
             />
           </div>
 
+          {/* Dynamic Seat Count Selector */}
           <div>
-            <span className="mb-1.5 block text-xs font-medium text-slate-300">牌桌人数</span>
-            <div className="grid grid-cols-5 gap-1.5">
-              {SEAT_OPTIONS.map((count) => {
+            <span className="mb-1.5 block text-xs font-medium text-slate-300">
+              牌桌人数（{isShortDeck ? '3-9人' : '5-9人'}）
+            </span>
+            <div
+              className={`grid gap-1 ${isShortDeck ? 'grid-cols-7' : 'grid-cols-5'}`}
+            >
+              {seatOptions.map((count) => {
                 const active = settings.maxPlayers === count;
                 return (
                   <button
                     key={count}
                     type="button"
                     onClick={() => updateSettings({ maxPlayers: count })}
-                    className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-lg border py-1.5 text-[11px] font-semibold transition ${
                       active
-                        ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                        ? isShortDeck
+                          ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                          : 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
                         : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                     }`}
                   >
-                    {count} 人
+                    {count}人
                   </button>
                 );
               })}
             </div>
           </div>
 
+          {/* Blinds & Stack Presets */}
           <div>
             <span className="mb-1.5 block text-xs font-medium text-slate-300">盲注与初始积分</span>
             <div className="grid grid-cols-3 gap-1.5">
@@ -113,15 +172,15 @@ export function Lobby() {
         </div>
       </section>
 
-      {/* Mode 1: Solo */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
+      {/* Mode 1: Solo (Always Shark AI) */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900/85 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-100">
               <Bot className="h-4 w-4 text-emerald-400" />
-              单机开桌
+              <span>单机开桌 · 鲨鱼AI</span>
             </h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">本地离线对局，不同风格 AI 陪练</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">本地离线对局，满级鲨鱼 AI 陪练</p>
           </div>
           <button
             type="button"
@@ -134,12 +193,12 @@ export function Lobby() {
       </section>
 
       {/* Mode 2: P2P Host */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/85 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-100">
               <Wifi className="h-4 w-4 text-sky-400" />
-              创建好友房
+              <span>创建好友房</span>
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-400">房主权威发牌，生成 4 位房间号</p>
           </div>
@@ -152,7 +211,7 @@ export function Lobby() {
           </button>
         </div>
         <label className="mt-2.5 flex cursor-pointer items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300">
-          <span>空位由人机补齐</span>
+          <span>空位由鲨鱼 AI 补齐</span>
           <input
             type="checkbox"
             checked={settings.fillBotsInHost}
@@ -163,10 +222,10 @@ export function Lobby() {
       </section>
 
       {/* Mode 3: P2P Guest */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
+      <section className="rounded-xl border border-slate-800 bg-slate-900/85 p-3">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-100">
           <Users className="h-4 w-4 text-amber-400" />
-          加入好友房
+          <span>加入好友房</span>
         </h2>
         <form onSubmit={handleJoinSubmit} className="mt-2 flex gap-2">
           <input
@@ -179,7 +238,7 @@ export function Lobby() {
             }}
             placeholder="输入 4 位房间号"
             aria-label="房间号"
-            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-slate-100 uppercase placeholder-slate-500 outline-none focus:border-amber-500"
+            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center font-mono text-sm font-bold uppercase tracking-widest text-slate-100 placeholder-slate-500 outline-none focus:border-amber-500"
           />
           <button
             type="submit"

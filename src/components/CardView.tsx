@@ -1,12 +1,13 @@
 import type { Card, Suit } from '../engine/types';
 
-export type CardSize = 'sm' | 'md' | 'lg';
+export type CardSize = 'xs' | 'sm' | 'md' | 'lg';
 
 interface CardViewProps {
   card?: Card | null;
   hidden?: boolean;
   size?: CardSize;
   highlighted?: boolean;
+  dimmed?: boolean;
 }
 
 const SUIT_SYMBOLS: Record<Suit, string> = {
@@ -16,21 +17,33 @@ const SUIT_SYMBOLS: Record<Suit, string> = {
   clubs: '♣',
 };
 
-const SIZE_CLASSES: Record<CardSize, { box: string; rank: string; suit: string }> = {
+const SIZE_CLASSES: Record<
+  CardSize,
+  { box: string; rank: string; suit: string; centerSuit: string }
+> = {
+  xs: {
+    box: 'h-6 w-[18px] rounded-[3px]',
+    rank: 'text-[8px] leading-none',
+    suit: 'text-[9px] leading-none',
+    centerSuit: 'text-[10px] leading-none',
+  },
   sm: {
-    box: 'h-9 w-6 rounded',
+    box: 'h-[46px] w-[32px] rounded-[5px]',
     rank: 'text-[10px] leading-none',
-    suit: 'text-[11px] leading-none',
+    suit: 'text-[10px] leading-none',
+    centerSuit: 'text-sm leading-none',
   },
   md: {
-    box: 'h-16 w-11 rounded-md',
-    rank: 'text-xs leading-none',
-    suit: 'text-base leading-none',
+    box: 'h-14 w-10 rounded-md',
+    rank: 'text-[11px] leading-none',
+    suit: 'text-[11px] leading-none',
+    centerSuit: 'text-base leading-none',
   },
   lg: {
     box: 'h-[68px] w-12 rounded-md',
-    rank: 'text-sm leading-none',
-    suit: 'text-lg leading-none',
+    rank: 'text-xs leading-none',
+    suit: 'text-xs leading-none',
+    centerSuit: 'text-xl leading-none',
   },
 };
 
@@ -38,16 +51,29 @@ function formatRank(rank: Card['rank']): string {
   return rank === 'T' ? '10' : rank;
 }
 
-export function CardView({ card, hidden = false, size = 'md', highlighted = false }: CardViewProps) {
+export function CardView({
+  card,
+  hidden = false,
+  size = 'md',
+  highlighted = false,
+  dimmed = false,
+}: CardViewProps) {
   const s = SIZE_CLASSES[size];
+  const dimClass = dimmed ? 'opacity-45 grayscale-[35%]' : '';
 
   if (hidden) {
     return (
       <div
         aria-label="暗牌"
-        className={`${s.box} relative flex shrink-0 items-center justify-center overflow-hidden border border-slate-600 bg-slate-800 shadow-sm`}
+        className={`${s.box} ${dimClass} relative flex shrink-0 items-center justify-center overflow-hidden border border-amber-300/35 bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 shadow-[0_2px_4px_rgba(0,0,0,0.5)]`}
       >
-        <div className="h-[78%] w-[74%] rounded-[2px] border border-emerald-500/30 bg-slate-900/80" />
+        <div
+          className="h-[80%] w-[76%] rounded-[2px] border border-amber-400/35 bg-emerald-950/90"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(45deg, rgba(16,185,129,0.14) 0px, rgba(16,185,129,0.14) 2px, transparent 2px, transparent 4px)',
+          }}
+        />
       </div>
     );
   }
@@ -56,22 +82,43 @@ export function CardView({ card, hidden = false, size = 'md', highlighted = fals
     return (
       <div
         aria-hidden="true"
-        className={`${s.box} shrink-0 border border-dashed border-slate-700/80 bg-slate-900/40`}
+        className={`${s.box} shrink-0 border border-emerald-200/15 bg-emerald-950/35 shadow-[inset_0_1px_3px_rgba(0,0,0,0.45)]`}
       />
     );
   }
 
   const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
-  const colorClass = isRed ? 'text-rose-600' : 'text-slate-900';
-  const ringClass = highlighted ? 'ring-2 ring-emerald-400 shadow-emerald-500/20' : '';
+  const colorClass = isRed ? 'text-rose-600' : 'text-slate-950';
+  const ringClass = highlighted
+    ? 'ring-2 ring-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+    : 'shadow-[0_2px_5px_rgba(0,0,0,0.45)]';
+
+  if (size === 'xs') {
+    return (
+      <div
+        aria-label={`${SUIT_SYMBOLS[card.suit]}${formatRank(card.rank)}`}
+        className={`${s.box} ${ringClass} ${dimClass} flex shrink-0 flex-col items-center justify-center border border-slate-300 bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
+      >
+        <span className={`${s.rank} ${colorClass}`}>{formatRank(card.rank)}</span>
+        <span className={`${s.suit} ${colorClass}`}>{SUIT_SYMBOLS[card.suit]}</span>
+      </div>
+    );
+  }
 
   return (
     <div
       aria-label={`${SUIT_SYMBOLS[card.suit]}${formatRank(card.rank)}`}
-      className={`${s.box} ${ringClass} flex shrink-0 flex-col items-center justify-center gap-0.5 border border-slate-300 bg-slate-100 font-bold shadow-sm select-none`}
+      className={`${s.box} ${ringClass} ${dimClass} relative flex shrink-0 flex-col justify-between border border-slate-300/90 bg-gradient-to-br from-white via-slate-50 to-slate-200 p-1 font-extrabold select-none`}
     >
-      <span className={`${s.rank} ${colorClass}`}>{formatRank(card.rank)}</span>
-      <span className={`${s.suit} ${colorClass}`}>{SUIT_SYMBOLS[card.suit]}</span>
+      <div className={`flex flex-col items-center self-start leading-none ${colorClass}`}>
+        <span className={s.rank}>{formatRank(card.rank)}</span>
+        <span className={s.suit}>{SUIT_SYMBOLS[card.suit]}</span>
+      </div>
+      <span
+        className={`${s.centerSuit} ${colorClass} pointer-events-none self-center pb-0.5`}
+      >
+        {SUIT_SYMBOLS[card.suit]}
+      </span>
     </div>
   );
 }

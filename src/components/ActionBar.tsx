@@ -30,7 +30,7 @@ export function ActionBar() {
 
   if (!gameState) {
     return hostOffline ? (
-      <footer className="shrink-0 border-t border-slate-800 bg-slate-900 px-3 py-3">
+      <footer className="shrink-0 border-t border-slate-800 bg-slate-950/95 px-3 py-3 backdrop-blur">
         <button
           type="button"
           onClick={leaveTable}
@@ -92,11 +92,11 @@ export function ActionBar() {
             : '等待中...';
 
   return (
-    <footer className="shrink-0 border-t border-slate-800 bg-slate-900/95 px-2.5 py-2.5">
+    <footer className="shrink-0 border-t border-emerald-900/40 bg-slate-950/95 px-2.5 py-2 backdrop-blur-md">
       {/* Top Strip: Own Hole Cards + Status + Between-hand Actions */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1">
             {me?.holeCards ? (
               <>
                 <CardView card={me.holeCards[0]} size="lg" />
@@ -110,10 +110,19 @@ export function ActionBar() {
             )}
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-100">{statusText}</p>
+            <p
+              className={`truncate text-xs font-semibold ${
+                legal ? 'text-emerald-300' : 'text-slate-100'
+              }`}
+            >
+              {statusText}
+            </p>
             {me && (
-              <p className="mt-0.5 font-mono text-[11px] text-slate-400">
-                你的积分: <span className="text-slate-200">{me.stack.toLocaleString('en-US')}</span>
+              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-400">
+                你的积分:{' '}
+                <span className="font-semibold text-amber-300">
+                  {me.stack.toLocaleString('en-US')}
+                </span>
               </p>
             )}
           </div>
@@ -124,7 +133,7 @@ export function ActionBar() {
             <button
               type="button"
               onClick={requestRebuy}
-              className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-500"
+              className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>补充积分</span>
@@ -134,7 +143,7 @@ export function ActionBar() {
             <button
               type="button"
               onClick={startNextHand}
-              className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+              className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
             >
               <Play className="h-3.5 w-3.5" />
               <span>{gameState.handNumber === 0 ? '开始发牌' : '下一手'}</span>
@@ -154,14 +163,14 @@ export function ActionBar() {
 
       {/* Turn Action Controls */}
       {legal && !hostOffline && (
-        <div className="mt-2.5 space-y-2 border-t border-slate-800 pt-2">
+        <div className="mt-2 space-y-1.5 border-t border-slate-800/90 pt-2">
           {/* Primary Row: Fold / Check or Call / Submit Bet-Raise */}
           <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               disabled={!legal.canFold}
               onClick={() => performAction({ type: 'fold' })}
-              className="rounded-lg border border-rose-500/40 bg-rose-950/50 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60 disabled:opacity-40"
+              className="rounded-lg border border-rose-500/40 bg-rose-950/50 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60 active:scale-[0.98] disabled:opacity-40"
             >
               弃牌
             </button>
@@ -170,7 +179,7 @@ export function ActionBar() {
               <button
                 type="button"
                 onClick={() => performAction({ type: 'check' })}
-                className="rounded-lg border border-sky-500/40 bg-sky-950/50 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60"
+                className="rounded-lg border border-sky-500/40 bg-sky-950/50 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98]"
               >
                 过牌
               </button>
@@ -179,7 +188,7 @@ export function ActionBar() {
                 type="button"
                 disabled={!legal.canCall}
                 onClick={() => performAction({ type: 'call' })}
-                className="rounded-lg border border-sky-500/40 bg-sky-950/50 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 disabled:opacity-40"
+                className="truncate rounded-lg border border-sky-500/40 bg-sky-950/50 px-1 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98] disabled:opacity-40"
               >
                 跟注 {legal.callAmount}
               </button>
@@ -189,7 +198,7 @@ export function ActionBar() {
               <button
                 type="button"
                 onClick={handleSubmitBetOrRaise}
-                className="rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                className="truncate rounded-lg bg-emerald-600 px-1 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
               >
                 {legal.canBet ? `下注 ${betTarget}` : `加注至 ${betTarget}`}
               </button>
@@ -198,7 +207,7 @@ export function ActionBar() {
                 type="button"
                 disabled={!legal.canAllIn}
                 onClick={() => performAction({ type: 'all_in' })}
-                className="rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white transition hover:bg-amber-500 disabled:opacity-40"
+                className="rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98] disabled:opacity-40"
               >
                 All-in
               </button>
@@ -212,7 +221,7 @@ export function ActionBar() {
                 <button
                   type="button"
                   onClick={() => setBetTarget(minSlider)}
-                  className="rounded border border-slate-700 bg-slate-800 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
                 >
                   最小
                 </button>
@@ -220,10 +229,13 @@ export function ActionBar() {
                   type="button"
                   onClick={() =>
                     setBetTarget(
-                      clampTarget((gameState.currentHighestBet || 0) + Math.max(step, Math.round(totalPot * 0.5)))
+                      clampTarget(
+                        (gameState.currentHighestBet || 0) +
+                          Math.max(step, Math.round(totalPot * 0.5))
+                      )
                     )
                   }
-                  className="rounded border border-slate-700 bg-slate-800 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
                 >
                   1/2池
                 </button>
@@ -231,10 +243,12 @@ export function ActionBar() {
                   type="button"
                   onClick={() =>
                     setBetTarget(
-                      clampTarget((gameState.currentHighestBet || 0) + Math.max(step, totalPot))
+                      clampTarget(
+                        (gameState.currentHighestBet || 0) + Math.max(step, totalPot)
+                      )
                     )
                   }
-                  className="rounded border border-slate-700 bg-slate-800 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
                 >
                   底池
                 </button>
@@ -259,7 +273,7 @@ export function ActionBar() {
                     aria-label="加注金额"
                     className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-500"
                   />
-                  <span className="w-14 shrink-0 text-right font-mono text-[11px] font-semibold text-emerald-300">
+                  <span className="w-14 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums text-emerald-300">
                     {betTarget}
                   </span>
                 </div>
