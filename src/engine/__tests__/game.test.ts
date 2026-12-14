@@ -411,12 +411,173 @@ describe('Texas Holdem Core Engine', () => {
     state = applyAction(state, 'p2', { type: 'fold' });
 
     // Now action is back on p3, who already acted at 40 before short's incomplete +10 raise.
-    // p3 must be able to call 10 or fold, NOT re-raise!
+    // p3 must be able to call 10 or fold, NOT re-raise or raise via all_in!
     expect(state.activePlayerId).toBe('p3');
     const legalP3 = getLegalActions(state, 'p3');
     expect(legalP3.canCall).toBe(true);
     expect(legalP3.callAmount).toBe(10);
     expect(legalP3.canRaise).toBe(false);
+    expect(legalP3.canAllIn).toBe(false);
+    expect(legalP3.allowedActions).not.toContain('all_in');
+    expect(() => applyAction(state, 'p3', { type: 'all_in' })).toThrow();
+  });
+
+  it('reopens betting when cumulative short all-ins reach a full minRaiseIncrement (Poker TDA Rule 47)', () => {
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      players: [
+        { id: 'p0', name: 'P0', seatIndex: 0, stack: 1000 },
+        { id: 'p1', name: 'P1', seatIndex: 1, stack: 1000 },
+        { id: 'p2', name: 'P2', seatIndex: 2, stack: 1000 },
+        { id: 'short1', name: 'Short1', seatIndex: 3, stack: 50 },
+        { id: 'short2', name: 'Short2', seatIndex: 4, stack: 60 },
+      ],
+    });
+    state = startHand(state, createSeededRng(56));
+    // Seat 0=D, 1=SB(10), 2=BB(20), 3=UTG(short1, 50), 4=CO(short2, 60)
+    // short1 calls 20, short2 calls 20, p0 raises to 40 (lastFullBet=40, minRaiseIncrement=20),
+    // wait: let's have p1/p2 fold, or let's make p0 bet/raise on flop or preflop:
+    // Better: put short1 at seat 4 and short2 at seat 0, and p3 at seat 3 raises to 40!
+    state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      players: [
+        { id: 'short2', name: 'Short2', seatIndex: 0, stack: 60 },
+        { id: 'p1', name: 'P1', seatIndex: 1, stack: 1000 },
+        { id: 'p2', name: 'P2', seatIndex: 2, stack: 1000 },
+        { id: 'p3', name: 'P3', seatIndex: 3, stack: 1000 },
+        { id: 'short1', name: 'Short1', seatIndex: 4, stack: 50 },
+      ],
+    });
+    state = startHand(state, createSeededRng(57));
+
+    // p3 (UTG) raises to 40 (full raise: lastFullBet=40, minRaiseIncrement=20)
+    expect(state.activePlayerId).toBe('p3');
+    state = applyAction(state, 'p3', { type: 'raise', amount: 40 });
+    expect(state.lastFullBet).toBe(40);
+    expect(state.minRaiseIncrement).toBe(20);
+
+    // short1 (CO) goes all-in for 50 (+10, incomplete)
+    expect(state.activePlayerId).toBe('short1');
+    state = applyAction(state, 'short1', { type: 'all_in' });
+    expect(state.currentHighestBet).toBe(50);
+    expect(state.lastFullBet).toBe(40);
+    expect(state.players.find((p) => p.id === 'p3')!.canReopenBetting).toBe(false);
+
+    // short2 (BTN, has not acted yet) goes all-in for 60 (+10 more; cumulative 60 - 40 = 20 >= 20!)
+    expect(state.activePlayerId).toBe('short2');
+    state = applyAction(state, 'short2', { type: 'all_in' });
+    expect(state.currentHighestBet).toBe(60);
+    expect(state.lastFullBet).toBe(60);
+    expect(state.minRaiseIncrement).toBe(20);
+
+    // p1 and p2 fold
+    state = applyAction(state, 'p1', { type: 'fold' });
+    state = applyAction(state, 'p2', { type: 'fold' });
+
+    // Action returns to p3: cumulative short all-ins (50 then 60) totaled +20 >= minRaiseIncrement,
+    // so p3's betting rights MUST be reopened!
+    expect(state.activePlayerId).toBe('p3');
+    const legalP3 = getLegalActions(state, 'p3');
+    expect(legalP3.canCall).toBe(true);
+    expect(legalP3.callAmount).toBe(20);
+    expect(legalP3.canRaise).toBe(true);
+    expect(legalP3.minRaiseTo).toBe(80);
+  });
+
+  it('keeps preflop bring-in at bigBlind even when BB is short all-in (stacks 100/100/5, blinds 10/20)', () => {
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 100 },
+      players: [
+        { id: 'btn', name: 'BTN', seatIndex: 0, stack: 100 },
+        { id: 'sb', name: 'SB', seatIndex: 1, stack: 100 },
+        { id: 'bb', name: 'BB', seatIndex: 2, stack: 5 },
+        { id: 'empty1', name: 'Empty1', seatIndex: 3, stack: 0 },
+        { id: 'empty2', name: 'Empty2', seatIndex: 4, stack: 0 },
+      ],
+    });
+    state = startHand(state, createSeededRng(77));
+
+    expect(state.currentHighestBet).toBe(20);
+    expect(state.minRaiseIncrement).toBe(20);
+    expect(state.lastFullBet).toBe(20);
+    expect(state.activePlayerId).toBe('btn');
+
+    const legalBtn = getLegalActions(state, 'btn');
+    expect(legalBtn.canCall).toBe(true);
+    expect(legalBtn.callAmount).toBe(20);
+    expect(legalBtn.canRaise).toBe(true);
+    expect(legalBtn.minRaiseTo).toBe(40);
+  });
+
+  it('rejects fractional wagers, configs, stacks, and payouts to preserve integer chip conservation', () => {
+    expect(() =>
+      createTable({ config: { maxPlayers: 5, smallBlind: 10.5, bigBlind: 20 } })
+    ).toThrow();
+    expect(() =>
+      createTable({
+        config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20 },
+        players: [{ id: 'p0', name: 'P0', stack: 100.5 }],
+      })
+    ).toThrow();
+    expect(() =>
+      distributePotPayout(200.5, ['a', 'b'], [
+        {
+          id: 'a',
+          name: 'A',
+          seatIndex: 0,
+          isBot: false,
+          stack: 0,
+          currentBet: 0,
+          totalCommitted: 100,
+          status: 'all_in',
+          holeCards: null,
+          holeCardCount: 0,
+          hasActedThisRound: true,
+          canReopenBetting: true,
+          isDealer: true,
+          isSmallBlind: false,
+          isBigBlind: false,
+          rebuyCount: 0,
+        },
+        {
+          id: 'b',
+          name: 'B',
+          seatIndex: 1,
+          isBot: false,
+          stack: 0,
+          currentBet: 0,
+          totalCommitted: 100,
+          status: 'all_in',
+          holeCards: null,
+          holeCardCount: 0,
+          hasActedThisRound: true,
+          canReopenBetting: true,
+          isDealer: false,
+          isSmallBlind: true,
+          isBigBlind: false,
+          rebuyCount: 0,
+        },
+      ], 0, 5)
+    ).toThrow();
+
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 100 },
+      players: [
+        { id: 'p0', name: 'P0', seatIndex: 0, stack: 100 },
+        { id: 'p1', name: 'P1', seatIndex: 1, stack: 100 },
+      ],
+    });
+    state = startHand(state, createSeededRng(88));
+    const actor = state.activePlayerId!;
+    expect(() => applyAction(state, actor, { type: 'raise', amount: 40.25 })).toThrow();
+
+    // Advance to flop and test fractional bet rejection
+    state = applyAction(state, actor, { type: 'call' });
+    state = applyAction(state, state.activePlayerId!, { type: 'check' });
+    expect(state.phase).toBe('flop');
+    expect(() => applyAction(state, state.activePlayerId!, { type: 'bet', amount: 20.5 })).toThrow();
+    expect(totalChipsOnTable(state)).toBe(200);
+    expect(Number.isSafeInteger(totalChipsOnTable(state))).toBe(true);
   });
 
   it('allows adding a player between hands', () => {

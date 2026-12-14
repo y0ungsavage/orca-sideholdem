@@ -43,6 +43,83 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     expect(isProtocolMessage(null)).toBe(false);
   });
 
+  it('rejects malformed payload shapes across all protocol message types', () => {
+    // Malformed JOIN_REQUEST cases
+    expect(isProtocolMessage({ type: 'JOIN_REQUEST', playerId: 'p1' })).toBe(false);
+    expect(isProtocolMessage({ type: 'JOIN_REQUEST', playerId: 'p1', playerName: 123 })).toBe(false);
+    expect(isProtocolMessage({ type: 'JOIN_REQUEST', playerId: '   ', playerName: 'Alice' })).toBe(false);
+    expect(
+      isProtocolMessage({ type: 'JOIN_REQUEST', playerId: 'p1', playerName: 'Alice', preferredSeat: -1 })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({ type: 'JOIN_REQUEST', playerId: 'p1', playerName: 'Alice', preferredSeat: 1.5 })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({ type: 'JOIN_REQUEST', playerId: 'p1', playerName: 'Alice', preferredSeat: 9 })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({ type: 'JOIN_REQUEST', playerId: 'p1', playerName: 'Alice', preferredSeat: 2 })
+    ).toBe(true);
+
+    // Malformed PLAYER_ACTION cases
+    expect(
+      isProtocolMessage({
+        type: 'PLAYER_ACTION',
+        playerId: 'p1',
+        handNumber: 1.5,
+        action: { type: 'fold' },
+      })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'PLAYER_ACTION',
+        playerId: 'p1',
+        handNumber: 1,
+        action: { type: 'raise', amount: 40.25 },
+      })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'PLAYER_ACTION',
+        playerId: 'p1',
+        handNumber: 1,
+        action: { type: 'invalid_action' },
+      })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'PLAYER_ACTION',
+        playerId: 'p1',
+        handNumber: 1,
+        action: { type: 'raise', amount: 40 },
+      })
+    ).toBe(true);
+
+    // Malformed REBUY_REQUEST / START_HAND / STATE_SNAPSHOT / ROOM_NOTICE
+    expect(isProtocolMessage({ type: 'REBUY_REQUEST', playerId: '' })).toBe(false);
+    expect(isProtocolMessage({ type: 'START_HAND', requestedBy: 42 })).toBe(false);
+    expect(
+      isProtocolMessage({ type: 'STATE_SNAPSHOT', viewerPlayerId: 'p1', state: null, sentAt: 100 })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'p1',
+        state: {},
+        sentAt: Number.NaN,
+      })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'ROOM_NOTICE',
+        level: 'debug',
+        code: 'C',
+        message: 'M',
+        timestamp: 100,
+      })
+    ).toBe(false);
+  });
+
   it('redacts opponents hole cards and deck pre-showdown while keeping viewer own cards', () => {
     let state = createTable({
       config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },

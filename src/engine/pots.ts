@@ -75,7 +75,10 @@ export function distributePotPayout(
   dealerSeatIndex: number,
   maxPlayers: number
 ): Record<string, number> {
-  if (potAmount <= 0 || winnerIds.length === 0) {
+  if (!Number.isSafeInteger(potAmount) || potAmount < 0) {
+    throw new Error(`potAmount must be a non-negative safe integer (got ${potAmount})`);
+  }
+  if (potAmount === 0 || winnerIds.length === 0) {
     return {};
   }
 

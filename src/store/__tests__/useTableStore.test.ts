@@ -247,6 +247,7 @@ describe('useTableStore', () => {
           pots: [],
           currentHighestBet: 0,
           minRaiseIncrement: 20,
+          lastFullBet: 0,
           lastAggressorId: null,
           lastAction: null,
           showdownResult: null,
@@ -263,5 +264,365 @@ describe('useTableStore', () => {
     expect(
       useTableStore.getState().notices.some((n) => n.message.includes('房主已离线'))
     ).toBe(true);
+  });
+
+  it('enforces strict 1-to-1 peerId <-> playerId binding across queued joins and never rebinds an existing player', () => {
+    const net = createSimulatedNetwork();
+    const sentToPeerA: ProtocolMessage[] = [];
+    const sentToPeerB: ProtocolMessage[] = [];
+
+    useTableStore.getState().createHostRoom({
+      roomCode: 'B1N9',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const peerAFactory = net.makeFactory('peer-a');
+    const peerARoom = peerAFactory({ appId: 'test' }, 'side-holdem-v1-B1N9');
+    const [sendA, recvA] = peerARoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvA((m) => sentToPeerA.push(m));
+
+    const peerBFactory = net.makeFactory('peer-b');
+    const peerBRoom = peerBFactory({ appId: 'test' }, 'side-holdem-v1-B1N9');
+    const [sendB, recvB] = peerBRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvB((m) => sentToPeerB.push(m));
+
+    net.connectPeers('host-peer', 'peer-a');
+    net.connectPeers('host-peer', 'peer-b');
+
+    // Seat peer-a as guest-1, then add another player peer-c so hand can start? Wait: host + peer-a = 2 players!
+    sendA({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Alice' }, 'host-peer');
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).toEqual([
+      'local-host',
+      'guest-1',
+    ]);
+
+    // Start hand so we are mid-hand
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+
+    // peer-b tries to hijack seated guest-1 mid-hand -> rejected immediately
+    sendB({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Spoof' }, 'host-peer');
+    expect(
+      sentToPeerB.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'DUPLICATE_PLAYER')
+    ).toBe(true);
+
+    // peer-b queues legitimately as guest-2 mid-hand
+    sendB({ type: 'JOIN_REQUEST', playerId: 'guest-2', playerName: 'Bob' }, 'host-peer');
+    expect(
+      sentToPeerB.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'QUEUED_FOR_NEXT_HAND')
+    ).toBe(true);
+
+    // peer-c tries to queue with the same pending playerId 'guest-2' -> rejected immediately!
+    const sentToPeerC: ProtocolMessage[] = [];
+    const peerCFactory = net.makeFactory('peer-c');
+    const peerCRoom = peerCFactory({ appId: 'test' }, 'side-holdem-v1-B1N9');
+    const [sendC, recvC] = peerCRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvC((m) => sentToPeerC.push(m));
+    net.connectPeers('host-peer', 'peer-c');
+
+    sendC({ type: 'JOIN_REQUEST', playerId: 'guest-2', playerName: 'Hijacker' }, 'host-peer');
+    expect(
+      sentToPeerC.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'DUPLICATE_PLAYER')
+    ).toBe(true);
+    expect(sentToPeerC.some((m) => m.type === 'STATE_SNAPSHOT')).toBe(false);
+
+    // Finish hand by folding active player
+    const active = useTableStore.getState().gameState!.activePlayerId!;
+    if (active === 'local-host') {
+      useTableStore.getState().performAction({ type: 'fold' });
+    } else {
+      sendA(
+        {
+          type: 'PLAYER_ACTION',
+          playerId: 'guest-1',
+          handNumber: 1,
+          action: { type: 'fold' },
+        },
+        'host-peer'
+      );
+    }
+
+    // Hand settles -> only peer-b is seated as guest-2; peer-c remains rejected & receives no snapshots
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).toEqual([
+      'local-host',
+      'guest-1',
+      'guest-2',
+    ]);
+    expect(sentToPeerC.some((m) => m.type === 'STATE_SNAPSHOT')).toBe(false);
+
+    // Spoofed PLAYER_ACTION from peer-c for guest-2 is rejected
+    sendC(
+      {
+        type: 'PLAYER_ACTION',
+        playerId: 'guest-2',
+        handNumber: 1,
+        action: { type: 'fold' },
+      },
+      'host-peer'
+    );
+    expect(sentToPeerC.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'UNAUTHORIZED')).toBe(
+      true
+    );
+  });
+
+  it('pins hostPeerId on Guest and ignores spoofed snapshots and notices from non-host peers', () => {
+    const net = createSimulatedNetwork();
+    const sentToHost: ProtocolMessage[] = [];
+    const sentToSpoofer: ProtocolMessage[] = [];
+
+    const hostRoom = net.makeFactory('real-host')({ appId: 'test' }, 'side-holdem-v1-P2N3');
+    const [hostSend, hostRecv] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    hostRecv((m) => sentToHost.push(m));
+
+    const spooferRoom = net.makeFactory('spoofer-peer')({ appId: 'test' }, 'side-holdem-v1-P2N3');
+    const [spooferSend, spooferRecv] = spooferRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    spooferRecv((m) => sentToSpoofer.push(m));
+
+    useTableStore.setState({ localPlayerId: 'guest-me' });
+    useTableStore.getState().joinGuestRoom('P2N3', {
+      roomFactory: net.makeFactory('guest-peer'),
+    });
+
+    net.connectPeers('real-host', 'guest-peer');
+    net.connectPeers('spoofer-peer', 'guest-peer');
+
+    const makeSnapshot = (viewerPlayerId: string, handNumber: number): ProtocolMessage => ({
+      type: 'STATE_SNAPSHOT',
+      viewerPlayerId,
+      sentAt: Date.now(),
+      state: {
+        handNumber,
+        phase: 'waiting',
+        config: {
+          maxPlayers: 5,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 1000,
+          rebuyAmount: 1000,
+        },
+        players: [
+          {
+            id: 'guest-me',
+            name: 'Me',
+            seatIndex: 0,
+            isBot: false,
+            stack: 0,
+            currentBet: 0,
+            totalCommitted: 0,
+            status: 'busted',
+            holeCards: null,
+            holeCardCount: 0,
+            hasActedThisRound: false,
+            canReopenBetting: true,
+            isDealer: false,
+            isSmallBlind: false,
+            isBigBlind: false,
+            rebuyCount: 0,
+          },
+        ],
+        dealerSeatIndex: 0,
+        smallBlindSeatIndex: null,
+        bigBlindSeatIndex: null,
+        activePlayerId: null,
+        communityCards: [],
+        pots: [],
+        currentHighestBet: 0,
+        minRaiseIncrement: 20,
+        lastFullBet: 0,
+        lastAggressorId: null,
+        lastAction: null,
+        showdownResult: null,
+      },
+    });
+
+    // Snapshot for a different viewerPlayerId before pinning does NOT pin hostPeerId
+    spooferSend(makeSnapshot('other-player', 99), 'guest-peer');
+    expect(useTableStore.getState().gameState).toBeNull();
+
+    // Real host sends first valid snapshot addressed to localPlayerId -> pins hostPeerId = 'real-host'
+    hostSend(makeSnapshot('guest-me', 1), 'guest-peer');
+    expect(useTableStore.getState().gameState?.handNumber).toBe(1);
+
+    // Spoofer sends fake snapshot & fake notice -> strictly ignored
+    spooferSend(makeSnapshot('guest-me', 777), 'guest-peer');
+    spooferSend(
+      {
+        type: 'ROOM_NOTICE',
+        level: 'error',
+        code: 'SPOOF',
+        message: '恶意提示',
+        timestamp: Date.now(),
+      },
+      'guest-peer'
+    );
+    expect(useTableStore.getState().gameState?.handNumber).toBe(1);
+    expect(useTableStore.getState().notices.some((n) => n.message === '恶意提示')).toBe(false);
+
+    // Actions and rebuy requests only go to pinned real-host, never spoofer
+    useTableStore.getState().performAction({ type: 'fold' });
+    useTableStore.getState().requestRebuy();
+    expect(sentToHost.some((m) => m.type === 'PLAYER_ACTION')).toBe(true);
+    expect(sentToHost.some((m) => m.type === 'REBUY_REQUEST')).toBe(true);
+    expect(sentToSpoofer.some((m) => m.type === 'PLAYER_ACTION')).toBe(false);
+    expect(sentToSpoofer.some((m) => m.type === 'REBUY_REQUEST')).toBe(false);
+  });
+
+  it('drops malformed JOIN_REQUEST and prevents failed queued joins from jamming end-of-hand transitions', () => {
+    const net = createSimulatedNetwork();
+    const sentToBadPeer: ProtocolMessage[] = [];
+
+    useTableStore.getState().createHostRoom({
+      roomCode: 'Q9M4',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    // Seat guest-1 so we can start a hand
+    const g1Room = net.makeFactory('peer-1')({ appId: 'test' }, 'side-holdem-v1-Q9M4');
+    const [sendG1] = g1Room.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'peer-1');
+    sendG1({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'G1' }, 'host-peer');
+
+    // Malformed peer sends non-protocol JOIN_REQUEST (missing playerName) + occupied preferredSeat=0 mid-hand
+    const badRoom = net.makeFactory('bad-peer')({ appId: 'test' }, 'side-holdem-v1-Q9M4');
+    const [sendBad, recvBad] = badRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvBad((m) => sentToBadPeer.push(m));
+    net.connectPeers('host-peer', 'bad-peer');
+
+    // Start hand
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+
+    // Missing playerName is dropped by protocol guard without crashing
+    sendBad({ type: 'JOIN_REQUEST', playerId: 'bad-1' } as unknown as ProtocolMessage, 'host-peer');
+    expect(sentToBadPeer).toHaveLength(0);
+
+    // Valid protocol shape but preferredSeat=0 (occupied by host) gets queued mid-hand
+    sendBad(
+      { type: 'JOIN_REQUEST', playerId: 'bad-1', playerName: 'BadSeat', preferredSeat: 0 },
+      'host-peer'
+    );
+    expect(
+      sentToBadPeer.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'QUEUED_FOR_NEXT_HAND')
+    ).toBe(true);
+
+    // Finish the hand: failed seat 0 join must NOT abort showdown or snapshot publishing!
+    const active = useTableStore.getState().gameState!.activePlayerId!;
+    if (active === 'local-host') {
+      useTableStore.getState().performAction({ type: 'fold' });
+    } else {
+      sendG1(
+        {
+          type: 'PLAYER_ACTION',
+          playerId: 'guest-1',
+          handNumber: 1,
+          action: { type: 'fold' },
+        },
+        'host-peer'
+      );
+    }
+
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(sentToBadPeer.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'JOIN_FAILED')).toBe(
+      true
+    );
+
+    // Bad peer can now cleanly re-request without preferredSeat and get seated (queue wasn't stuck!)
+    sendBad({ type: 'JOIN_REQUEST', playerId: 'bad-1', playerName: 'FixedSeat' }, 'host-peer');
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).toContain('bad-1');
+  });
+
+  it('frees human seat capacity on between-hands disconnect so a new peer can join and play', () => {
+    const net = createSimulatedNetwork();
+
+    useTableStore.getState().createHostRoom({
+      roomCode: 'D7C2',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    // Connect 4 guests to fill all 5 seats (1 host + 4 guests)
+    const guestIds = ['p1', 'p2', 'p3', 'p4'];
+    const guestSenders: Record<string, (msg: ProtocolMessage, target: string) => void> = {};
+    for (const id of guestIds) {
+      const room = net.makeFactory(`peer-${id}`)({ appId: 'test' }, 'side-holdem-v1-D7C2');
+      const [send] = room.makeAction<ProtocolMessage>('sh-msg-v1');
+      guestSenders[id] = send as (msg: ProtocolMessage, target: string) => void;
+      net.connectPeers('host-peer', `peer-${id}`);
+      send({ type: 'JOIN_REQUEST', playerId: id, playerName: `Player-${id}` }, 'host-peer');
+    }
+
+    expect(useTableStore.getState().gameState?.players).toHaveLength(5);
+
+    // p4 disconnects between hands (in 'waiting' phase)
+    net.disconnectPeer('peer-p4', 'host-peer');
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).toEqual([
+      'local-host',
+      'p1',
+      'p2',
+      'p3',
+    ]);
+
+    // A new peer p5 joins and takes the freed seat
+    const p5Messages: ProtocolMessage[] = [];
+    const p5Room = net.makeFactory('peer-p5')({ appId: 'test' }, 'side-holdem-v1-D7C2');
+    const [sendP5, recvP5] = p5Room.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvP5((m) => p5Messages.push(m));
+    net.connectPeers('host-peer', 'peer-p5');
+    sendP5({ type: 'JOIN_REQUEST', playerId: 'p5', playerName: 'Player-p5' }, 'host-peer');
+
+    expect(useTableStore.getState().gameState?.players).toHaveLength(5);
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).toContain('p5');
+    expect(p5Messages.some((m) => m.type === 'STATE_SNAPSHOT')).toBe(true);
+
+    // Start hand with p5 seated and playing
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+    expect(
+      useTableStore.getState().gameState?.players.find((p) => p.id === 'p5')?.holeCardCount
+    ).toBe(2);
+
+    // Mid-hand disconnect of p3: hand completes without deadlock and p3's stand-in seat is reclaimed
+    net.disconnectPeer('peer-p3', 'host-peer');
+    while (
+      useTableStore.getState().gameState?.phase !== 'showdown' &&
+      useTableStore.getState().gameState?.activePlayerId
+    ) {
+      const current = useTableStore.getState().gameState!;
+      const actor = current.activePlayerId!;
+      if (actor === 'local-host') {
+        useTableStore.getState().performAction({ type: 'fold' });
+      } else if (actor === 'p5') {
+        sendP5(
+          {
+            type: 'PLAYER_ACTION',
+            playerId: 'p5',
+            handNumber: current.handNumber,
+            action: { type: 'fold' },
+          },
+          'host-peer'
+        );
+      } else {
+        guestSenders[actor](
+          {
+            type: 'PLAYER_ACTION',
+            playerId: actor,
+            handNumber: current.handNumber,
+            action: { type: 'fold' },
+          },
+          'host-peer'
+        );
+      }
+      vi.advanceTimersByTime(20);
+    }
+
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).not.toContain('p3');
+
+    // Also verify between-hands disconnect during 'showdown' removes seat cleanly
+    net.disconnectPeer('peer-p2', 'host-peer');
+    expect(useTableStore.getState().gameState?.players.map((p) => p.id)).not.toContain('p2');
   });
 });

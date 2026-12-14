@@ -188,6 +188,7 @@ interface RuntimeContext {
   peerToPlayerId: Map<string, string>;
   playerIdToPeer: Map<string, string>;
   pendingJoins: Map<string, PendingJoinPeer>;
+  disconnectedMidHandIds: Set<string>;
   hostPeerId: string | null;
   unsubscribers: Array<() => void>;
 }
@@ -201,6 +202,7 @@ const runtime: RuntimeContext = {
   peerToPlayerId: new Map(),
   playerIdToPeer: new Map(),
   pendingJoins: new Map(),
+  disconnectedMidHandIds: new Set(),
   hostPeerId: null,
   unsubscribers: [],
 };
@@ -242,6 +244,7 @@ function cleanupRuntime(): void {
   runtime.peerToPlayerId.clear();
   runtime.playerIdToPeer.clear();
   runtime.pendingJoins.clear();
+  runtime.disconnectedMidHandIds.clear();
   runtime.hostPeerId = null;
 }
 
@@ -293,6 +296,14 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
   };
 }
 
+function sanitizePlayerName(rawName: unknown, peerId: string): string {
+  if (typeof rawName !== 'string') {
+    return `玩家-${peerId.slice(0, 4)}`;
+  }
+  const cleaned = rawName.replace(/[\r\n\t]/g, ' ').trim().slice(0, 16);
+  return cleaned || `玩家-${peerId.slice(0, 4)}`;
+}
+
 export const useTableStore = create<TableStoreState>((set, get) => {
   const pushNotice = (level: RoomNoticeLevel, message: string) => {
     set((s) => ({
@@ -333,55 +344,110 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     }
   };
 
+  const reclaimDisconnectedSeats = (state: GameState): GameState => {
+    if (state.phase !== 'waiting' && state.phase !== 'showdown') {
+      return state;
+    }
+    const localId = get().localPlayerId;
+    const toRemove = new Set<string>();
+    for (const p of state.players) {
+      if (p.id === localId) continue;
+      if (p.status === 'sitting_out' || runtime.disconnectedMidHandIds.has(p.id)) {
+        toRemove.add(p.id);
+      }
+    }
+    if (toRemove.size === 0) {
+      return state;
+    }
+    for (const id of toRemove) {
+      runtime.disconnectedMidHandIds.delete(id);
+    }
+    return {
+      ...state,
+      players: state.players.filter((p) => !toRemove.has(p.id)),
+    };
+  };
+
   const seatPendingPeersIfPossible = (state: GameState): GameState => {
     if (state.phase !== 'waiting' && state.phase !== 'showdown') {
       return state;
     }
+    let updated = reclaimDisconnectedSeats(state);
     if (runtime.pendingJoins.size === 0) {
-      return state;
+      return updated;
     }
 
-    let updated = state;
     for (const [peerId, pending] of Array.from(runtime.pendingJoins.entries())) {
-      const existing = updated.players.find((p) => p.id === pending.playerId);
-      if (existing) {
-        runtime.peerToPlayerId.set(peerId, existing.id);
-        runtime.playerIdToPeer.set(existing.id, peerId);
-        runtime.pendingJoins.delete(peerId);
+      runtime.pendingJoins.delete(peerId);
+
+      const existingPlayer = updated.players.find((p) => p.id === pending.playerId);
+      const boundPeer = runtime.playerIdToPeer.get(pending.playerId);
+      const existingPeerPlayer = runtime.peerToPlayerId.get(peerId);
+      if (
+        existingPlayer ||
+        (boundPeer !== undefined && boundPeer !== peerId) ||
+        (existingPeerPlayer !== undefined && existingPeerPlayer !== pending.playerId)
+      ) {
+        sendRoomNotice(peerId, 'error', 'DUPLICATE_PLAYER', '玩家标识冲突，无法入座');
         continue;
       }
 
-      if (updated.players.length < updated.config.maxPlayers) {
-        updated = addPlayer(updated, {
-          id: pending.playerId,
-          name: pending.playerName,
-          seatIndex: pending.preferredSeat,
-          isBot: false,
-        });
-        runtime.peerToPlayerId.set(peerId, pending.playerId);
-        runtime.playerIdToPeer.set(pending.playerId, peerId);
-        runtime.pendingJoins.delete(peerId);
+      if (
+        pending.preferredSeat !== undefined &&
+        (!Number.isSafeInteger(pending.preferredSeat) ||
+          pending.preferredSeat < 0 ||
+          pending.preferredSeat >= updated.config.maxPlayers)
+      ) {
+        sendRoomNotice(peerId, 'error', 'INVALID_SEAT', '无效的座位号');
         continue;
       }
 
-      // Replace an AI bot seat if table is filled with bots
-      const botToReplace = updated.players.find((p) => p.isBot);
-      if (botToReplace) {
-        const replacedSeat = botToReplace.seatIndex;
-        const filteredPlayers = updated.players.filter((p) => p.id !== botToReplace.id);
-        const withoutBot: GameState = { ...updated, players: filteredPlayers };
-        updated = addPlayer(withoutBot, {
-          id: pending.playerId,
-          name: pending.playerName,
-          seatIndex: replacedSeat,
-          isBot: false,
-        });
-        runtime.peerToPlayerId.set(peerId, pending.playerId);
-        runtime.playerIdToPeer.set(pending.playerId, peerId);
-        runtime.pendingJoins.delete(peerId);
-      } else {
-        runtime.pendingJoins.delete(peerId);
-        sendRoomNotice(peerId, 'warning', 'ROOM_FULL', '房间已满，无法加入');
+      try {
+        if (updated.players.length < updated.config.maxPlayers) {
+          updated = addPlayer(updated, {
+            id: pending.playerId,
+            name: pending.playerName,
+            seatIndex: pending.preferredSeat,
+            isBot: false,
+          });
+          runtime.peerToPlayerId.set(peerId, pending.playerId);
+          runtime.playerIdToPeer.set(pending.playerId, peerId);
+        } else {
+          // Replace an AI bot seat if table is filled with bots
+          const botToReplace =
+            pending.preferredSeat !== undefined
+              ? updated.players.find((p) => p.isBot && p.seatIndex === pending.preferredSeat)
+              : updated.players.find((p) => p.isBot);
+          if (botToReplace) {
+            const replacedSeat = botToReplace.seatIndex;
+            const withoutBot: GameState = {
+              ...updated,
+              players: updated.players.filter((p) => p.id !== botToReplace.id),
+            };
+            updated = addPlayer(withoutBot, {
+              id: pending.playerId,
+              name: pending.playerName,
+              seatIndex: replacedSeat,
+              isBot: false,
+            });
+            runtime.peerToPlayerId.set(peerId, pending.playerId);
+            runtime.playerIdToPeer.set(pending.playerId, peerId);
+          } else if (
+            pending.preferredSeat !== undefined &&
+            updated.players.some((p) => p.seatIndex === pending.preferredSeat && !p.isBot)
+          ) {
+            sendRoomNotice(peerId, 'error', 'SEAT_OCCUPIED', '目标座位已被占用');
+          } else {
+            sendRoomNotice(peerId, 'warning', 'ROOM_FULL', '房间已满，无法加入');
+          }
+        }
+      } catch (err) {
+        sendRoomNotice(
+          peerId,
+          'error',
+          'JOIN_FAILED',
+          err instanceof Error ? err.message : '加入房间失败'
+        );
       }
     }
     return updated;
@@ -432,11 +498,25 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     if (!authState) return;
 
     if (msg.type === 'JOIN_REQUEST') {
-      const cleanName = msg.playerName.trim().slice(0, 16) || `玩家-${peerId.slice(0, 4)}`;
+      if (
+        typeof msg.playerId !== 'string' ||
+        !msg.playerId.trim() ||
+        typeof msg.playerName !== 'string'
+      ) {
+        sendRoomNotice(peerId, 'error', 'INVALID_JOIN', '加入请求格式无效');
+        return;
+      }
+
+      const assignedPlayerId = msg.playerId.trim();
+      const cleanName = sanitizePlayerName(msg.playerName, peerId);
       const mappedPlayerId = runtime.peerToPlayerId.get(peerId);
 
-      // Re-sync if already seated
+      // Re-sync if already seated with the same bound playerId
       if (mappedPlayerId) {
+        if (assignedPlayerId !== mappedPlayerId) {
+          sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家标识与当前连接不匹配');
+          return;
+        }
         const snapshot = sanitizeStateForPlayer(authState, mappedPlayerId);
         void runtime.transport?.sendToPeer(peerId, {
           type: 'STATE_SNAPSHOT',
@@ -447,20 +527,35 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         return;
       }
 
-      const assignedPlayerId = msg.playerId || `peer-${peerId}`;
-      if (authState.players.some((p) => p.id === assignedPlayerId)) {
+      const baseState =
+        authState.phase === 'waiting' || authState.phase === 'showdown'
+          ? reclaimDisconnectedSeats(authState)
+          : authState;
+
+      const boundPeer = runtime.playerIdToPeer.get(assignedPlayerId);
+      const seatedConflict = baseState.players.some((p) => p.id === assignedPlayerId);
+      const pendingByOther = Array.from(runtime.pendingJoins.values()).some(
+        (p) => p.playerId === assignedPlayerId && p.peerId !== peerId
+      );
+      const existingPendingForPeer = runtime.pendingJoins.get(peerId);
+
+      if (
+        (boundPeer !== undefined && boundPeer !== peerId) ||
+        seatedConflict ||
+        pendingByOther ||
+        (existingPendingForPeer && existingPendingForPeer.playerId !== assignedPlayerId)
+      ) {
         sendRoomNotice(peerId, 'error', 'DUPLICATE_PLAYER', '玩家标识冲突，请重试');
         return;
       }
 
-      if (authState.phase !== 'waiting' && authState.phase !== 'showdown') {
-        runtime.pendingJoins.set(peerId, {
-          peerId,
-          playerId: assignedPlayerId,
-          playerName: cleanName,
-          preferredSeat: msg.preferredSeat,
-        });
-        sendRoomNotice(peerId, 'info', 'QUEUED_FOR_NEXT_HAND', '牌局进行中，本手结束后将自动入座');
+      if (
+        msg.preferredSeat !== undefined &&
+        (!Number.isSafeInteger(msg.preferredSeat) ||
+          msg.preferredSeat < 0 ||
+          msg.preferredSeat >= baseState.config.maxPlayers)
+      ) {
+        sendRoomNotice(peerId, 'error', 'INVALID_SEAT', '无效的座位号');
         return;
       }
 
@@ -471,10 +566,17 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preferredSeat: msg.preferredSeat,
       });
 
-      const next = seatPendingPeersIfPossible(authState);
+      if (baseState.phase !== 'waiting' && baseState.phase !== 'showdown') {
+        sendRoomNotice(peerId, 'info', 'QUEUED_FOR_NEXT_HAND', '牌局进行中，本手结束后将自动入座');
+        return;
+      }
+
+      const next = seatPendingPeersIfPossible(baseState);
       if (runtime.peerToPlayerId.has(peerId)) {
         syncAuthoritativeState(next);
         pushNotice('info', `${cleanName} 加入了房间`);
+      } else if (next !== authState) {
+        syncAuthoritativeState(next);
       }
       return;
     }
@@ -563,6 +665,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     pushNotice('warning', `${leavingPlayer.name} 已离线`);
 
     if (authState.phase !== 'waiting' && authState.phase !== 'showdown') {
+      runtime.disconnectedMidHandIds.add(playerId);
       // Convert disconnected peer into AI-managed seat for the rest of the hand so game never deadlocks
       let next: GameState = {
         ...authState,
@@ -590,11 +693,10 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       syncAuthoritativeState(next);
       scheduleBotTurnIfNeeded();
     } else {
+      runtime.disconnectedMidHandIds.delete(playerId);
       const next: GameState = {
         ...authState,
-        players: authState.players.map((p) =>
-          p.id === playerId ? { ...p, status: 'sitting_out' } : p
-        ),
+        players: authState.players.filter((p) => p.id !== playerId),
       };
       syncAuthoritativeState(next);
     }
@@ -811,13 +913,23 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         }),
         transport.onMessage((msg, peerId) => {
           if (msg.type === 'STATE_SNAPSHOT') {
+            if (msg.viewerPlayerId !== get().localPlayerId) {
+              return;
+            }
+            if (runtime.hostPeerId === null) {
+              runtime.hostPeerId = peerId;
+            } else if (peerId !== runtime.hostPeerId) {
+              return;
+            }
             clearGuestTimeout();
-            runtime.hostPeerId = peerId;
             set({
               gameState: msg.state,
               hostOffline: false,
             });
           } else if (msg.type === 'ROOM_NOTICE') {
+            if (runtime.hostPeerId !== null && peerId !== runtime.hostPeerId) {
+              return;
+            }
             pushNotice(msg.level, msg.message);
           }
         })

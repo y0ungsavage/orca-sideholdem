@@ -71,26 +71,26 @@ function cloneState(state: GameState): GameState {
 }
 
 function validateConfig(config: TableConfig): void {
-  if (!Number.isInteger(config.maxPlayers) || config.maxPlayers < 5 || config.maxPlayers > 9) {
+  if (!Number.isSafeInteger(config.maxPlayers) || config.maxPlayers < 5 || config.maxPlayers > 9) {
     throw new Error(`maxPlayers must be an integer between 5 and 9 (got ${config.maxPlayers})`);
   }
-  if (!Number.isFinite(config.smallBlind) || config.smallBlind <= 0) {
-    throw new Error('smallBlind must be > 0');
+  if (!Number.isSafeInteger(config.smallBlind) || config.smallBlind <= 0) {
+    throw new Error('smallBlind must be a positive safe integer');
   }
-  if (!Number.isFinite(config.bigBlind) || config.bigBlind < config.smallBlind) {
-    throw new Error('bigBlind must be >= smallBlind');
+  if (!Number.isSafeInteger(config.bigBlind) || config.bigBlind < config.smallBlind) {
+    throw new Error('bigBlind must be a safe integer >= smallBlind');
   }
-  if (!Number.isFinite(config.startingStack) || config.startingStack <= 0) {
-    throw new Error('startingStack must be > 0');
+  if (!Number.isSafeInteger(config.startingStack) || config.startingStack <= 0) {
+    throw new Error('startingStack must be a positive safe integer');
   }
-  if (!Number.isFinite(config.rebuyAmount) || config.rebuyAmount <= 0) {
-    throw new Error('rebuyAmount must be > 0');
+  if (!Number.isSafeInteger(config.rebuyAmount) || config.rebuyAmount <= 0) {
+    throw new Error('rebuyAmount must be a positive safe integer');
   }
 }
 
 function createPlayerState(input: SeatSetupInput, seatIndex: number, defaultStack: number): PlayerState {
   const stack = input.stack ?? defaultStack;
-  if (!Number.isFinite(stack) || stack < 0) {
+  if (!Number.isSafeInteger(stack) || stack < 0) {
     throw new Error(`Invalid stack for player ${input.id}`);
   }
   return {
@@ -194,6 +194,7 @@ export function createTable(options: CreateTableOptions = {}): GameState {
     pots: [],
     currentHighestBet: 0,
     minRaiseIncrement: config.bigBlind,
+    lastFullBet: 0,
     lastAggressorId: null,
     lastAction: null,
     showdownResult: null,
@@ -247,8 +248,8 @@ export function rebuyPlayer(state: GameState, playerId: string, amount?: number)
     throw new Error(`Player ${playerId} still has chips (${player.stack}) and cannot rebuy`);
   }
   const rebuyChips = amount ?? next.config.rebuyAmount;
-  if (!Number.isFinite(rebuyChips) || rebuyChips <= 0) {
-    throw new Error('Rebuy amount must be > 0');
+  if (!Number.isSafeInteger(rebuyChips) || rebuyChips <= 0) {
+    throw new Error('Rebuy amount must be a positive safe integer');
   }
   player.stack = rebuyChips;
   player.status = 'active';
@@ -414,6 +415,7 @@ function advanceStreetOrShowdown(state: GameState): void {
   }
   state.currentHighestBet = 0;
   state.minRaiseIncrement = state.config.bigBlind;
+  state.lastFullBet = 0;
   state.lastAggressorId = null;
 
   const activePlayers = state.players.filter((p) => p.status === 'active');
@@ -542,8 +544,8 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   next.smallBlindSeatIndex = sbPlayer.seatIndex;
   next.bigBlindSeatIndex = bbPlayer.seatIndex;
 
-  const sbPosted = postForcedChip(sbPlayer, next.config.smallBlind);
-  const bbPosted = postForcedChip(bbPlayer, next.config.bigBlind);
+  postForcedChip(sbPlayer, next.config.smallBlind);
+  postForcedChip(bbPlayer, next.config.bigBlind);
 
   const deck = shuffleDeck(createDeck(), rng);
   // Deal 2 hole cards to each player starting clockwise from SB
@@ -570,17 +572,21 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   next.phase = 'preflop';
   next.communityCards = [];
   next.deck = deck;
-  next.currentHighestBet = Math.max(sbPosted, bbPosted);
+  next.currentHighestBet = next.config.bigBlind;
   next.minRaiseIncrement = next.config.bigBlind;
+  next.lastFullBet = next.config.bigBlind;
   next.lastAggressorId = null;
   next.lastAction = null;
   next.showdownResult = null;
   next.pots = calculatePots(next.players);
 
   const activePlayers = next.players.filter((p) => p.status === 'active');
+  const maxAllInBet = next.players
+    .filter((p) => p.status === 'all_in')
+    .reduce((max, p) => Math.max(max, p.currentBet), 0);
   if (
     activePlayers.length === 0 ||
-    (activePlayers.length === 1 && activePlayers[0].currentBet >= next.currentHighestBet)
+    (activePlayers.length === 1 && activePlayers[0].currentBet >= maxAllInBet)
   ) {
     // Blinds put everyone (or all but one covering player) all-in -> run out board
     dealCommunityCards(next, 5);
@@ -652,8 +658,9 @@ export function getLegalActions(state: GameState, playerId: string): LegalAction
     : 0;
   const maxRaiseTo = canRaise ? totalCommitAvailable : 0;
 
-  const canAllIn = player.stack > 0;
-  const allInAmount = totalCommitAvailable;
+  const canAllIn =
+    player.stack > 0 && (player.canReopenBetting || player.stack <= toCall);
+  const allInAmount = canAllIn ? totalCommitAvailable : 0;
 
   const allowedActions: ActionType[] = [];
   if (canFold) allowedActions.push('fold');
@@ -699,6 +706,19 @@ function reopenOtherActivePlayers(
       }
     }
   }
+}
+
+function applyBetOrRaiseUpdate(next: GameState, actorId: string, target: number): void {
+  const cumulativeRaise = target - next.lastFullBet;
+  const isFullRaise = cumulativeRaise >= next.minRaiseIncrement;
+
+  next.currentHighestBet = target;
+  if (isFullRaise) {
+    next.minRaiseIncrement = cumulativeRaise;
+    next.lastFullBet = target;
+  }
+  next.lastAggressorId = actorId;
+  reopenOtherActivePlayers(next.players, actorId, isFullRaise, target);
 }
 
 /**
@@ -751,8 +771,8 @@ export function applyAction(
     }
     case 'bet': {
       const target = input.amount;
-      if (target === undefined || !Number.isFinite(target)) {
-        throw new Error('Bet action requires a numeric target amount');
+      if (target === undefined || !Number.isSafeInteger(target)) {
+        throw new Error('Bet action requires a safe integer target amount');
       }
       if (target < legal.minBet || target > legal.maxBet) {
         throw new Error(`Bet amount ${target} outside [${legal.minBet}, ${legal.maxBet}]`);
@@ -765,25 +785,19 @@ export function applyAction(
       if (player.stack === 0) {
         player.status = 'all_in';
       }
-      next.currentHighestBet = target;
-      next.minRaiseIncrement = Math.max(next.config.bigBlind, target);
-      next.lastAggressorId = player.id;
-      reopenOtherActivePlayers(next.players, player.id, true, target);
+      applyBetOrRaiseUpdate(next, player.id, target);
       recordedAmount = target;
       break;
     }
     case 'raise': {
       const target = input.amount;
-      if (target === undefined || !Number.isFinite(target)) {
-        throw new Error('Raise action requires a numeric target amount');
+      if (target === undefined || !Number.isSafeInteger(target)) {
+        throw new Error('Raise action requires a safe integer target amount');
       }
       if (target < legal.minRaiseTo || target > legal.maxRaiseTo) {
         throw new Error(`Raise amount ${target} outside [${legal.minRaiseTo}, ${legal.maxRaiseTo}]`);
       }
-      const prevHighest = next.currentHighestBet;
       const added = target - player.currentBet;
-      const raiseDelta = target - prevHighest;
-      const isFullRaise = raiseDelta >= next.minRaiseIncrement;
 
       player.stack -= added;
       player.currentBet = target;
@@ -793,12 +807,7 @@ export function applyAction(
         player.status = 'all_in';
       }
 
-      next.currentHighestBet = target;
-      if (isFullRaise) {
-        next.minRaiseIncrement = raiseDelta;
-      }
-      next.lastAggressorId = player.id;
-      reopenOtherActivePlayers(next.players, player.id, isFullRaise, target);
+      applyBetOrRaiseUpdate(next, player.id, target);
       recordedAmount = target;
       break;
     }
@@ -806,6 +815,9 @@ export function applyAction(
       const prevHighest = next.currentHighestBet;
       const added = player.stack;
       const target = player.currentBet + added;
+      if (!player.canReopenBetting && target > prevHighest) {
+        throw new Error(`Player ${playerId} cannot reopen betting with an all-in raise`);
+      }
       player.stack = 0;
       player.currentBet = target;
       player.totalCommitted += added;
@@ -813,15 +825,7 @@ export function applyAction(
       player.hasActedThisRound = true;
 
       if (target > prevHighest) {
-        const raiseDelta = target - prevHighest;
-        const isFullRaise =
-          prevHighest === 0 ? target >= next.config.bigBlind : raiseDelta >= next.minRaiseIncrement;
-        next.currentHighestBet = target;
-        if (isFullRaise) {
-          next.minRaiseIncrement = prevHighest === 0 ? target : raiseDelta;
-        }
-        next.lastAggressorId = player.id;
-        reopenOtherActivePlayers(next.players, player.id, isFullRaise, target);
+        applyBetOrRaiseUpdate(next, player.id, target);
       }
       recordedAmount = target;
       break;

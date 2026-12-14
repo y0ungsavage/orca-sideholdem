@@ -144,6 +144,7 @@ export interface GameState {
   pots: Pot[];
   currentHighestBet: number;
   minRaiseIncrement: number;
+  lastFullBet: number;
   lastAggressorId: string | null;
   lastAction: LastActionRecord | null;
   showdownResult: ShowdownResult | null;

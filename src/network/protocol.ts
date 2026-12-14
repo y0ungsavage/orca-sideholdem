@@ -1,4 +1,5 @@
 import type {
+  ActionType,
   GameState,
   PlayerActionInput,
   PlayerState,
@@ -163,18 +164,80 @@ export function sanitizeStateForPlayer(
   };
 }
 
-const VALID_TYPES = new Set<ProtocolMessageType>([
-  'JOIN_REQUEST',
-  'PLAYER_ACTION',
-  'REBUY_REQUEST',
-  'START_HAND',
-  'STATE_SNAPSHOT',
-  'ROOM_NOTICE',
+const VALID_ACTION_TYPES = new Set<ActionType>([
+  'fold',
+  'check',
+  'call',
+  'bet',
+  'raise',
+  'all_in',
 ]);
 
+const VALID_NOTICE_LEVELS = new Set<RoomNoticeLevel>(['info', 'warning', 'error']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 export function isProtocolMessage(value: unknown): value is ProtocolMessage {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  if (typeof candidate.type !== 'string') return false;
-  return VALID_TYPES.has(candidate.type as ProtocolMessageType);
+  if (!isRecord(value) || typeof value.type !== 'string') return false;
+
+  switch (value.type) {
+    case 'JOIN_REQUEST':
+      return (
+        isNonEmptyString(value.playerId) &&
+        typeof value.playerName === 'string' &&
+        (value.preferredSeat === undefined ||
+          (typeof value.preferredSeat === 'number' &&
+            Number.isSafeInteger(value.preferredSeat) &&
+            value.preferredSeat >= 0 &&
+            value.preferredSeat < 9))
+      );
+
+    case 'PLAYER_ACTION':
+      return (
+        isNonEmptyString(value.playerId) &&
+        typeof value.handNumber === 'number' &&
+        Number.isSafeInteger(value.handNumber) &&
+        value.handNumber >= 0 &&
+        isRecord(value.action) &&
+        typeof value.action.type === 'string' &&
+        VALID_ACTION_TYPES.has(value.action.type as ActionType) &&
+        (value.action.amount === undefined ||
+          (typeof value.action.amount === 'number' &&
+            Number.isSafeInteger(value.action.amount) &&
+            value.action.amount >= 0))
+      );
+
+    case 'REBUY_REQUEST':
+      return isNonEmptyString(value.playerId);
+
+    case 'START_HAND':
+      return value.requestedBy === undefined || typeof value.requestedBy === 'string';
+
+    case 'STATE_SNAPSHOT':
+      return (
+        isNonEmptyString(value.viewerPlayerId) &&
+        isRecord(value.state) &&
+        typeof value.sentAt === 'number' &&
+        Number.isFinite(value.sentAt)
+      );
+
+    case 'ROOM_NOTICE':
+      return (
+        typeof value.level === 'string' &&
+        VALID_NOTICE_LEVELS.has(value.level as RoomNoticeLevel) &&
+        typeof value.code === 'string' &&
+        typeof value.message === 'string' &&
+        typeof value.timestamp === 'number' &&
+        Number.isFinite(value.timestamp)
+      );
+
+    default:
+      return false;
+  }
 }
