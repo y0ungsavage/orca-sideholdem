@@ -10,24 +10,28 @@
 > 本项目**不提供任何充值、提现、兑换、支付渠道**，积分不具备任何现实货币价值，也不得用于任何形式的赌博或金钱交易。
 > 请仅将本项目用于技术学习、编程交流与休闲娱乐。
 
+<p align="center">
+  <img src="./docs/demo.gif" alt="SideHoldem Demo" width="320" />
+</p>
+
 ---
 
 ## 核心特性
 
-- **零服务器 WebRTC P2P**
-  基于 `trystero/nostr` 完成信令交换，牌局数据经 WebRTC DataChannel 在浏览器之间点对点传输，无需自建后端服务器。
-- **5–9 人牌桌 + AI 人机补齐**
-  支持 5、6、7、8、9 人桌；单机模式或好友房空位可由本地 AI 自动补齐。AI 提供 `tight-aggressive`、`loose-passive`、`balanced` 三种风格，并带有拟人化思考延时。
-- **房主权威 + 防透视架构**
-  只有房主持有完整牌局状态与剩余牌堆；每位访客收到的快照都经 `sanitizeStateForPlayer` 按视角脱敏，未摊牌前看不到任何对手底牌，也看不到剩余牌堆。
-- **最小权限 MV3 扩展**
-  `manifest.json` 仅申请 `sidePanel` 与 `storage` 两项权限；无内联脚本、无远程 JS、无内容脚本、无后台统计、无 `tabs` / `all_urls` 等敏感权限。
-- **360px–420px 深色极简侧边栏 UI**
-  专为 Chrome / Edge Side Panel 设计的窄屏深色界面，操作区紧贴底部，适配侧边栏宽度；**没有任何“办公伪装 / 老板键 / 一键隐藏”功能**，界面始终保持真实的扑克牌桌形态。
-- **纯 TypeScript 解耦引擎**
-  `src/engine/` 为零 React / DOM / Chrome / 网络依赖的纯 TypeScript 不可变状态机，支持 5–9 人、多人边池（Side Pot）、TDA Rule 47/49 短码 All-in 重新开放下注与最小加注规则、安全整数积分守恒、Rebuy 补充积分。
-- **完整自动化测试**
-  使用 Vitest 覆盖引擎规则、AI 决策、协议校验与脱敏、P2P 传输封装以及 Zustand 状态仓库。
+- **深绿绒面竖版真实牌桌 + 3D SVG 赌场粘土筹码**
+  专为 `360px–420px` 侧边栏打造的经典暗绿绒面椭圆牌桌、环绕式座位、经典花边粘土筹码与立体 `D`/`SB`/`BB` 标牌；操作区紧贴底部，**没有任何“办公伪装 / 老板键 / 一键隐藏”功能**，界面始终保持真实的扑克牌桌形态。
+- **双模式（标准长牌 & 短牌 6+）**
+  支持标准 52 张长牌（5–9 人）与短牌 6+ 36 张去 2–5（**3 人即可开局**，严格遵循 `A-6-7-8-9` 成顺、`同花 > 葫芦`）。
+- **深筹码锦标赛（每 10 手升盲）+ 自由积分桌**
+  默认 200–250BB 深筹码淘汰制锦标赛，每 10 手平滑升盲，淘汰全部对手触发**冠军跳桌举杯 + 浅绿美刀彩带雨全屏结算动画**；大厅可随时切换自由补码桌。
+- **8 位传奇牌手 + 鲨鱼级纯前端 AI**
+  内置 `Phil Ivey`、`Tom Dwan`、`Daniel Negreanu`、`Phil Hellmuth`、`Doyle Brunson`、`Patrik Antonius`、`Fedor Holz`、`Stu Ungar` 八位传奇牌手，结合位置感知、169 起手牌强度、翻后轻量蒙特卡洛胜率（单步 `< 1.5ms`）、听牌与底池赔率、C-Bet / 半诈唬 / 短码全下，零偷看底牌与牌堆。
+- **零服务器 WebRTC P2P 联机（`trystero/nostr`）**
+  4 位房间号、房主权威制、逐客机底牌防偷看裁剪（`sanitizeStateForPlayer`）、1-to-1 节点绑定与房主锁定，牌局数据经 WebRTC DataChannel 点对点传输。
+- **MV3 最小权限**
+  `manifest.json` 仅申请 `sidePanel` 与 `storage` 两项权限；零后端、零追踪、零内联脚本、零远程 JS。
+- **纯 TypeScript 解耦引擎 & 完整测试验证**
+  `src/engine/` 为零 React / DOM / Chrome / 网络依赖的纯 TypeScript 不可变状态机，支持多人边池、Poker TDA Rule 47/49 短码 All-in 规则与安全整数积分守恒；Vitest 全部 59/59 测试通过。
 
 ---
 
@@ -78,11 +82,12 @@ npm run build
 
 **牌桌设置**
 
-- **人数**：5 / 6 / 7 / 8 / 9 人。
-- **盲注与初始积分预设**：
-  - `10/20 · 1000分`（初始 1000，Rebuy 1000）
-  - `25/50 · 2500分`（初始 2500，Rebuy 2500）
-  - `50/100 · 5000分`（初始 5000，Rebuy 5000）
+- **赛制模式**：**锦标赛**（深筹码 · 每 10 手升盲 · 淘汰决冠） / **自由积分桌**（不升盲 · 归零可补码）。
+- **玩法模式**：**标准长牌**（52 张 · 5–9 人） / **短牌 6+**（36 张去 2–5 · 3–9 人 · `A-6-7-8-9` 成顺 · 同花 > 葫芦）。
+- **盲注与深筹码初始积分预设**：
+  - `10/20 · 5,000分`（250BB 深筹码，自由积分桌 Rebuy 5,000）
+  - `25/50 · 10,000分`（200BB 深筹码，自由积分桌 Rebuy 10,000）
+  - `50/100 · 25,000分`（250BB 深筹码，自由积分桌 Rebuy 25,000）
 
 **房间号规则**
 
@@ -104,6 +109,8 @@ npm run build
 
 ```text
 side-holdem/
+├── docs/
+│   └── demo.gif               # 360x720 侧边栏实机演示动图
 ├── public/
 │   ├── manifest.json          # MV3 扩展清单（仅 sidePanel + storage 权限）
 │   ├── background.js          # 极简 Service Worker：点击图标即打开侧边栏
@@ -116,10 +123,10 @@ side-holdem/
 │   │   ├── __tests__/
 │   │   │   ├── bot.test.ts
 │   │   │   └── game.test.ts
-│   │   ├── bot.ts             # 三种风格 AI 决策与思考延时
-│   │   ├── deck.ts            # 牌点 / 花色与牌组洗牌
-│   │   ├── evaluator.ts       # 基于 pokersolver 的牌型评估与胜率估算
-│   │   ├── game.ts            # 不可变状态机：开局、行动、街、摊牌、Rebuy
+│   │   ├── bot.ts             # 8 位传奇牌手与鲨鱼级 AI 决策（蒙特卡洛胜率 + 赔率 + C-Bet/半诈唬）
+│   │   ├── deck.ts            # 标准 52 张 / 短牌 6+ 36 张牌组与洗牌
+│   │   ├── evaluator.ts       # 纯 TypeScript 牌型评估（标准长牌 & 短牌 6+）与胜率估算
+│   │   ├── game.ts            # 不可变状态机：开局、行动、街、摊牌、每 10 手升盲、Rebuy
 │   │   ├── index.ts           # 引擎统一导出入口
 │   │   ├── pokersolver.d.ts   # pokersolver 类型声明
 │   │   ├── pots.ts            # 主池与多人边池计算及派彩
@@ -134,14 +141,16 @@ side-holdem/
 │   ├── store/
 │   │   ├── __tests__/
 │   │   │   └── useTableStore.test.ts
-│   │   └── useTableStore.ts   # Zustand 状态仓库：模式切换、P2P 房间、AI 调度
+│   │   └── useTableStore.ts   # Zustand 状态仓库：赛制/玩法切换、P2P 房间、AI 调度
 │   ├── components/
 │   │   ├── ActionBar.tsx      # 底部操作栏：手牌、积分、下注 / 加注滑块
 │   │   ├── CardView.tsx       # 扑克牌与牌背渲染
-│   │   ├── Lobby.tsx          # 大厅：昵称、人数、盲注预设与三种模式入口
-│   │   ├── PlayerList.tsx     # 座位与玩家状态列表
-│   │   └── TableHeader.tsx    # 顶部栏：房间号复制、盲注、底池与公共牌
-│   ├── App.tsx                # 应用外壳：大厅 / 牌桌切换与全局提示
+│   │   ├── ChampionOverlay.tsx # 锦标赛夺冠全屏结算动画（跳桌举杯 + 浅绿美刀彩带雨）
+│   │   ├── ChipStack.tsx      # 3D SVG 赌场粘土筹码与底池/下注筹码堆渲染
+│   │   ├── Lobby.tsx          # 大厅：赛制、玩法、昵称、人数、深筹码预设与模式入口
+│   │   ├── PlayerList.tsx     # 深绿绒面椭圆牌桌与环绕式座位渲染
+│   │   └── TableHeader.tsx    # 顶部栏：房间号复制、盲注等级、手数进度与退出
+│   ├── App.tsx                # 应用外壳：大厅 / 牌桌切换、冠军结算与全局提示
 │   ├── index.css
 │   └── main.tsx
 ├── index.html                 # 侧边栏入口页面（仅加载打包后的 ES Module）
@@ -269,14 +278,13 @@ npm run build      # 构建生产扩展到 dist/
 npm run preview    # 本地预览生产构建结果
 ```
 
-**说明**
-
-- 开发调试完整扩展能力（`chrome.sidePanel`、`chrome.storage.local` 等）时，请先执行 `npm run build`，再在 `chrome://extensions` 或 `edge://extensions` 中加载 `dist/` 并刷新扩展；直接运行 `npm run dev` 时浏览器扩展 API 不可用，设置存储会自动回退到 `localStorage`。
-- 测试文件位于：
-  - `src/engine/__tests__/game.test.ts`、`src/engine/__tests__/bot.test.ts`：引擎规则、边池、短码 All-in、积分守恒、AI 决策。
-  - `src/network/__tests__/protocol.test.ts`、`src/network/__tests__/p2p.test.ts`：协议校验、视角脱敏、房间号与传输封装。
-  - `src/store/__tests__/useTableStore.test.ts`：状态仓库与房间流程。
-- 提交代码前请至少通过 `npm run typecheck` 与 `npm test`，并确认 `git diff --name-only` 中不包含构建产物。
+- **说明**
+  - 开发调试完整扩展能力（`chrome.sidePanel`、`chrome.storage.local` 等）时，请先执行 `npm run build`，再在 `chrome://extensions` 或 `edge://extensions` 中加载 `dist/` 并刷新扩展；直接运行 `npm run dev` 时浏览器扩展 API 不可用，设置存储会自动回退到 `localStorage`。
+  - **测试与验证**：当前 `npm test` 全部 **59/59 Vitest 单元测试通过**（覆盖 Poker TDA Rule 47/49 短码 All-in 重新开放下注规则、短牌 6+ 规则、锦标赛每 10 手升盲与夺冠结算、鲨鱼 AI 决策以及防透视协议校验与脱敏）：
+    - `src/engine/__tests__/game.test.ts`（31 tests）、`src/engine/__tests__/bot.test.ts`（6 tests）：引擎规则、边池、短码 All-in、短牌 6+、每 10 手升盲、积分守恒、AI 决策。
+    - `src/network/__tests__/protocol.test.ts`（7 tests）、`src/network/__tests__/p2p.test.ts`（2 tests）：协议校验、视角脱敏、房间号与传输封装。
+    - `src/store/__tests__/useTableStore.test.ts`（13 tests）：状态仓库与房间流程。
+  - 提交代码前请至少通过 `npm run typecheck` 与 `npm test`，并确认 `git diff --name-only` 中不包含构建产物。
 
 ---
 
