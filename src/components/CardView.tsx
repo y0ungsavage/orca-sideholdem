@@ -1,6 +1,6 @@
 import type { Card, Suit } from '../engine/types';
 
-export type CardSize = 'xs' | 'sm' | 'md' | 'lg';
+export type CardSize = 'xs' | 'mini' | 'rank' | 'sm' | 'md' | 'lg';
 
 interface CardViewProps {
   card?: Card | null;
@@ -26,6 +26,18 @@ const SIZE_CLASSES: Record<
     rank: 'text-[8px] leading-none',
     suit: 'text-[9px] leading-none',
     centerSuit: 'text-[10px] leading-none',
+  },
+  mini: {
+    box: 'h-[36px] w-[26px] rounded-[4px]',
+    rank: 'text-[9px] leading-none',
+    suit: 'text-[8px] leading-none',
+    centerSuit: 'text-[11px] leading-none',
+  },
+  rank: {
+    box: 'h-[38px] w-[28px] rounded-[4px]',
+    rank: 'text-[9.5px] leading-none',
+    suit: 'text-[8.5px] leading-none',
+    centerSuit: 'text-[12px] leading-none',
   },
   sm: {
     box: 'h-[46px] w-[32px] rounded-[5px]',
@@ -105,10 +117,12 @@ export function CardView({
     );
   }
 
+  const padClass = size === 'mini' || size === 'rank' ? 'p-[2.5px]' : 'p-1';
+
   return (
     <div
       aria-label={`${SUIT_SYMBOLS[card.suit]}${formatRank(card.rank)}`}
-      className={`${s.box} ${ringClass} ${dimClass} relative flex shrink-0 flex-col justify-between border border-slate-300/90 bg-gradient-to-br from-white via-slate-50 to-slate-200 p-1 font-extrabold select-none`}
+      className={`${s.box} ${ringClass} ${dimClass} ${padClass} relative flex shrink-0 flex-col justify-between border border-slate-300/90 bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
     >
       <div className={`flex flex-col items-center self-start leading-none ${colorClass}`}>
         <span className={s.rank}>{formatRank(card.rank)}</span>

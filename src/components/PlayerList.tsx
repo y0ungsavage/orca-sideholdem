@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { PlayerState } from '../engine/types';
 import { useTableStore } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
@@ -384,7 +385,22 @@ export function PlayerList() {
                   }}
                   className="pointer-events-none absolute left-1/2 top-1/2 z-30"
                 >
-                  <ChipStack amount={player.currentBet} variant="bet" />
+                  <div
+                    key={`${gameState.handNumber}-${gameState.phase}-${player.id}-${player.currentBet}`}
+                    style={
+                      {
+                        '--push-from-x': `${-pos.betOffsetX}px`,
+                        '--push-from-y': `${-pos.betOffsetY}px`,
+                      } as CSSProperties
+                    }
+                    className="animate-chip-push-out relative"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="animate-chip-push-ring pointer-events-none absolute -inset-0.5 rounded-full border border-amber-300/60 shadow-[0_0_8px_rgba(16,185,129,0.45)]"
+                    />
+                    <ChipStack amount={player.currentBet} variant="bet" />
+                  </div>
                 </div>
               )}
             </div>
@@ -397,7 +413,22 @@ export function PlayerList() {
             {/* Hero's In-Table Bet Chip pushed onto lower felt */}
             {hero.currentBet > 0 && (
               <div className="pointer-events-none absolute -top-6 left-1/2 z-30 -translate-x-1/2">
-                <ChipStack amount={hero.currentBet} variant="bet" />
+                <div
+                  key={`${gameState.handNumber}-${gameState.phase}-${hero.id}-${hero.currentBet}`}
+                  style={
+                    {
+                      '--push-from-x': '0px',
+                      '--push-from-y': '34px',
+                    } as CSSProperties
+                  }
+                  className="animate-chip-push-out relative"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="animate-chip-push-ring pointer-events-none absolute -inset-0.5 rounded-full border border-amber-300/60 shadow-[0_0_8px_rgba(16,185,129,0.45)]"
+                  />
+                  <ChipStack amount={hero.currentBet} variant="bet" />
+                </div>
               </div>
             )}
 

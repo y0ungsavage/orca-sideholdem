@@ -1,207 +1,238 @@
-interface PixelChipTier {
+import { useId } from 'react';
+
+interface ClayChipTier {
   body: string;
-  side: string;
-  notch: string;
-  highlight: string;
-  inlay: string;
-  inlayCore: string;
+  lip: string;
+  spot: string;
+  ring: string;
+  inlayText: string;
+  label: string;
 }
 
-const PIXEL_CHIP_TIERS: readonly { min: number; tier: PixelChipTier }[] = [
+const CLAY_TIERS: { min: number; tier: Omit<ClayChipTier, 'label'> }[] = [
   {
-    // 5,000+: Apple Obsidian (#1e293b) + Amber Gold (#fbbf24)
     min: 5000,
     tier: {
-      body: '#1e293b',
-      side: '#0f172a',
-      notch: '#fbbf24',
-      highlight: '#475569',
-      inlay: '#fef3c7',
-      inlayCore: '#f59e0b',
+      body: '#18181b',
+      lip: '#09090b',
+      spot: '#f59e0b',
+      ring: '#fbbf24',
+      inlayText: '#18181b',
     },
   },
   {
-    // 1,000–4,999: Apple Emerald (#10b981) + Gold (#fde047)
     min: 1000,
     tier: {
-      body: '#10b981',
-      side: '#047857',
-      notch: '#fde047',
-      highlight: '#6ee7b7',
-      inlay: '#ecfdf5',
-      inlayCore: '#fde047',
+      body: '#059669',
+      lip: '#064e3b',
+      spot: '#fde047',
+      ring: '#fef08a',
+      inlayText: '#065f46',
     },
   },
   {
-    // 250–999: Apple Cobalt Blue (#3b82f6) + Ice (#e0f2fe)
     min: 250,
     tier: {
-      body: '#3b82f6',
-      side: '#1d4ed8',
-      notch: '#e0f2fe',
-      highlight: '#93c5fd',
-      inlay: '#eff6ff',
-      inlayCore: '#60a5fa',
+      body: '#1d4ed8',
+      lip: '#1e3a8a',
+      spot: '#bae6fd',
+      ring: '#e0f2fe',
+      inlayText: '#1e3a8a',
     },
   },
   {
-    // 50–249: Apple Coral Red (#f43f5e) + Warm Cream (#fef3c7)
     min: 50,
     tier: {
-      body: '#f43f5e',
-      side: '#be123c',
-      notch: '#fef3c7',
-      highlight: '#fda4af',
-      inlay: '#fff1f2',
-      inlayCore: '#fbbf24',
+      body: '#dc2626',
+      lip: '#7f1d1d',
+      spot: '#fef3c7',
+      ring: '#fde68a',
+      inlayText: '#991b1b',
     },
   },
   {
-    // 10–49: Ivory White (#f8fafc) + Apple Sky (#38bdf8)
     min: 0,
     tier: {
       body: '#f8fafc',
-      side: '#94a3b8',
-      notch: '#38bdf8',
-      highlight: '#ffffff',
-      inlay: '#e0f2fe',
-      inlayCore: '#0284c7',
+      lip: '#94a3b8',
+      spot: '#2563eb',
+      ring: '#3b82f6',
+      inlayText: '#1e293b',
     },
   },
 ];
 
-function getPixelChipTier(amount: number): PixelChipTier {
-  for (const entry of PIXEL_CHIP_TIERS) {
-    if (amount >= entry.min) {
-      return entry.tier;
-    }
-  }
-  return PIXEL_CHIP_TIERS[PIXEL_CHIP_TIERS.length - 1].tier;
+function getDenomLabel(amount: number): string {
+  if (amount >= 5000) return '5K';
+  if (amount >= 1000) return '1K';
+  if (amount >= 500) return '500';
+  if (amount >= 100) return '100';
+  if (amount >= 25) return '25';
+  return '10';
 }
 
-interface PixelChipStackSvgProps {
-  tiers: PixelChipTier[];
+function getClayChipTier(amount: number): ClayChipTier {
+  const label = getDenomLabel(amount);
+  for (const entry of CLAY_TIERS) {
+    if (amount >= entry.min) {
+      return { ...entry.tier, label };
+    }
+  }
+  return { ...CLAY_TIERS[CLAY_TIERS.length - 1].tier, label };
+}
+
+interface ClayChipStackSvgProps {
+  tiers: ClayChipTier[];
   size: 'pot' | 'bet';
+  showDenomOnTop?: boolean;
 }
 
 /**
- * Renders an 8-bit micro-pixel stacked poker chip column as crisp inline SVG.
- * Uses integer pixel coordinates with shapeRendering="crispEdges".
+ * Renders a 3D stacked column of molded casino clay chips as pure inline SVG.
+ * Each chip has a cylindrical 3D lip with edge-stripe notches, 8 alternating
+ * radial rim spots, an inner dashed ring, and a recessed ivory center inlay.
  */
-function PixelChipStackSvg({ tiers, size }: PixelChipStackSvgProps) {
+function ClayChipStackSvg({ tiers, size, showDenomOnTop = true }: ClayChipStackSvgProps) {
+  const uid = useId().replace(/:/g, '');
   const chipCount = Math.max(1, tiers.length);
 
-  if (size === 'bet') {
-    const w = 12;
-    const stepY = 2;
-    const topFaceH = 5;
-    const sideH = 2;
-    const h = (chipCount - 1) * stepY + topFaceH + sideH + 1;
-    const bottomSideY = (chipCount - 1) * stepY + topFaceH;
+  // Dimensions tuned so 'bet' stays <= 20px tall (zero overlap on 360px felt)
+  const w = size === 'pot' ? 24 : 18;
+  const rx = size === 'pot' ? 10.5 : 8;
+  const ry = size === 'pot' ? 5.6 : 4.2;
+  const thickness = size === 'pot' ? 3.2 : 2.3;
+  const stepY = size === 'pot' ? 3.4 : 2.5;
+  const cx = w / 2;
+  const topPad = ry + 1.5;
+  const h = Math.ceil(topPad + (chipCount - 1) * stepY + ry + thickness + 2);
 
-    return (
-      <svg
-        width={w}
-        height={h}
-        viewBox={`0 0 ${w} ${h}`}
-        shapeRendering="crispEdges"
-        aria-hidden="true"
-        className="block shrink-0"
-      >
-        {/* Crisp pixel shadow under bottom disc */}
-        <rect x={2} y={bottomSideY + sideH} width={8} height={1} fill="rgba(0,0,0,0.5)" />
-
-        {tiers.map((tier, idx) => {
-          const isTop = idx === chipCount - 1;
-          const baseY = (chipCount - 1 - idx) * stepY;
-          const sideY = baseY + topFaceH - 1;
-
-          return (
-            <g key={idx}>
-              {/* 2px stepped side lip */}
-              <rect x={1} y={sideY} width={10} height={2} fill={tier.side} />
-              <rect x={3} y={sideY + 2} width={6} height={1} fill={tier.side} />
-              <rect x={2} y={sideY + 1} width={2} height={1} fill={tier.notch} />
-              <rect x={8} y={sideY + 1} width={2} height={1} fill={tier.notch} />
-
-              {/* 12x5 stepped octagonal top face */}
-              <rect x={3} y={baseY} width={6} height={5} fill={tier.body} />
-              <rect x={1} y={baseY + 1} width={10} height={3} fill={tier.body} />
-              {/* Inner highlight facet */}
-              <rect x={3} y={baseY} width={6} height={1} fill={tier.highlight} />
-              {/* Pixel notches */}
-              <rect x={1} y={baseY + 2} width={2} height={1} fill={tier.notch} />
-              <rect x={9} y={baseY + 2} width={2} height={1} fill={tier.notch} />
-              <rect x={5} y={baseY} width={2} height={1} fill={tier.notch} />
-
-              {isTop && (
-                <rect x={4} y={baseY + 2} width={4} height={1} fill={tier.inlay} />
-              )}
-            </g>
-          );
-        })}
-      </svg>
-    );
-  }
-
-  // Pot size: 16px wide discs, 7px octagonal top face + 3px shaded pixel lip
-  const w = 16;
-  const stepY = 3;
-  const topFaceH = 7;
-  const sideH = 3;
-  const h = (chipCount - 1) * stepY + topFaceH + sideH + 1;
-  const bottomBaseY = (chipCount - 1) * stepY;
+  // 8 classic radial edge spot angles (in degrees)
+  const spotAngles = [0, 45, 90, 135, 180, 225, 270, 315];
 
   return (
     <svg
       width={w}
       height={h}
       viewBox={`0 0 ${w} ${h}`}
-      shapeRendering="crispEdges"
+      fill="none"
       aria-hidden="true"
-      className="block shrink-0"
+      className="shrink-0 overflow-visible"
     >
-      {/* Crisp felt pixel shadow */}
-      <rect x={2} y={bottomBaseY + topFaceH + sideH - 1} width={12} height={1} fill="rgba(0,0,0,0.5)" />
-      <rect x={4} y={bottomBaseY + topFaceH + sideH} width={8} height={1} fill="rgba(0,0,0,0.4)" />
+      {/* Soft felt drop shadow under the bottom chip */}
+      <ellipse
+        cx={cx}
+        cy={topPad + (chipCount - 1) * stepY + thickness + 1}
+        rx={rx + 0.5}
+        ry={ry + 0.4}
+        fill="rgba(0,0,0,0.55)"
+      />
 
+      {/* Render from bottom chip (index 0) to top chip */}
       {tiers.map((tier, idx) => {
         const isTop = idx === chipCount - 1;
-        const baseY = (chipCount - 1 - idx) * stepY;
-        const sideY = baseY + topFaceH - 1;
+        const cy = topPad + (chipCount - 1 - idx) * stepY;
+        const clipId = `${uid}-c-${idx}`;
 
         return (
           <g key={idx}>
-            {/* 3px stepped cylindrical pixel lip */}
-            <rect x={1} y={sideY} width={14} height={2} fill={tier.side} />
-            <rect x={2} y={sideY + 2} width={12} height={1} fill={tier.side} />
-            <rect x={4} y={sideY + 2} width={8} height={1} fill="rgba(0,0,0,0.28)" />
-            {/* Side stripe pixel notches */}
-            <rect x={3} y={sideY + 1} width={2} height={2} fill={tier.notch} />
-            <rect x={7} y={sideY + 1} width={2} height={2} fill={tier.notch} />
-            <rect x={11} y={sideY + 1} width={2} height={2} fill={tier.notch} />
+            <defs>
+              <clipPath id={clipId}>
+                <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />
+              </clipPath>
+            </defs>
 
-            {/* 16x7 stepped octagonal top face */}
-            <rect x={4} y={baseY} width={8} height={7} fill={tier.body} />
-            <rect x={2} y={baseY + 1} width={12} height={5} fill={tier.body} />
-            <rect x={1} y={baseY + 2} width={14} height={3} fill={tier.body} />
+            {/* 3D Cylindrical Side Lip */}
+            <path
+              d={`M ${cx - rx} ${cy} L ${cx - rx} ${cy + thickness} A ${rx} ${ry} 0 0 0 ${cx + rx} ${cy + thickness} L ${cx + rx} ${cy} Z`}
+              fill={tier.lip}
+            />
+            {/* Front edge-stripe notches on the 3D lip */}
+            {[0.22, 0.5, 0.78].map((t, nIdx) => {
+              const angle = Math.PI * t;
+              const nx = cx - Math.cos(angle) * rx;
+              const ny = cy + Math.sin(angle) * ry;
+              return (
+                <rect
+                  key={nIdx}
+                  x={nx - 1.1}
+                  y={ny - 0.3}
+                  width={2.2}
+                  height={thickness}
+                  rx={0.4}
+                  fill={tier.spot}
+                  opacity={0.9}
+                />
+              );
+            })}
 
-            {/* Inner pixel highlight facet */}
-            <rect x={4} y={baseY} width={8} height={1} fill={tier.highlight} />
-            <rect x={2} y={baseY + 1} width={2} height={1} fill={tier.highlight} />
-            <rect x={12} y={baseY + 1} width={2} height={1} fill={tier.highlight} />
+            {/* Top Molded Clay Face */}
+            <ellipse
+              cx={cx}
+              cy={cy}
+              rx={rx}
+              ry={ry}
+              fill={tier.body}
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth={0.5}
+            />
 
-            {/* Cardinal rim pixel notches */}
-            <rect x={1} y={baseY + 3} width={2} height={1} fill={tier.notch} />
-            <rect x={13} y={baseY + 3} width={2} height={1} fill={tier.notch} />
-            <rect x={7} y={baseY} width={2} height={1} fill={tier.notch} />
-            <rect x={7} y={baseY + 6} width={2} height={1} fill={tier.notch} />
+            {/* 8 Alternating Rim Edge Spots clipped to top face */}
+            <g clipPath={`url(#${clipId})`}>
+              {spotAngles.map((deg) => {
+                const rad = (deg * Math.PI) / 180;
+                const sx = cx + Math.cos(rad) * (rx * 0.88);
+                const sy = cy + Math.sin(rad) * (ry * 0.88);
+                return (
+                  <ellipse
+                    key={deg}
+                    cx={sx}
+                    cy={sy}
+                    rx={size === 'pot' ? 2.1 : 1.5}
+                    ry={size === 'pot' ? 1.25 : 0.9}
+                    transform={`rotate(${deg} ${sx} ${sy})`}
+                    fill={tier.spot}
+                  />
+                );
+              })}
+            </g>
 
-            {/* Recessed pixel center inlay on top disc */}
+            {/* Inner Dashed Decorative Ring */}
+            <ellipse
+              cx={cx}
+              cy={cy}
+              rx={rx * 0.68}
+              ry={ry * 0.68}
+              stroke={tier.ring}
+              strokeWidth={0.65}
+              strokeDasharray={size === 'pot' ? '1.8 1.4' : '1.4 1.1'}
+              opacity={0.85}
+            />
+
+            {/* Recessed Light Ivory Center Inlay (full detail on top chip) */}
             {isTop && (
               <>
-                <rect x={5} y={baseY + 2} width={6} height={3} fill={tier.inlay} />
-                <rect x={6} y={baseY + 3} width={4} height={1} fill={tier.inlayCore} />
+                <ellipse
+                  cx={cx}
+                  cy={cy}
+                  rx={rx * 0.48}
+                  ry={ry * 0.48}
+                  fill="#fefce8"
+                  stroke="rgba(15,23,42,0.28)"
+                  strokeWidth={0.5}
+                />
+                {showDenomOnTop && size === 'pot' && (
+                  <text
+                    x={cx}
+                    y={cy + 1.4}
+                    textAnchor="middle"
+                    fill={tier.inlayText}
+                    fontSize={tier.label.length >= 3 ? '3.8' : '4.3'}
+                    fontWeight="800"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                  >
+                    {tier.label}
+                  </text>
+                )}
               </>
             )}
           </g>
@@ -211,38 +242,38 @@ function PixelChipStackSvg({ tiers, size }: PixelChipStackSvgProps) {
   );
 }
 
-function buildStackColumns(amount: number, variant: 'pot' | 'bet'): PixelChipTier[][] {
+function buildStackColumns(amount: number, variant: 'pot' | 'bet'): ClayChipTier[][] {
   if (amount <= 0) {
-    return [[getPixelChipTier(10)]];
+    return [[getClayChipTier(10)]];
   }
 
-  const primary = getPixelChipTier(amount);
-  const mid = getPixelChipTier(Math.max(10, Math.floor(amount / 4)));
-  const low = getPixelChipTier(Math.max(10, Math.floor(amount / 12)));
+  const primary = getClayChipTier(amount);
+  const mid = getClayChipTier(Math.max(10, Math.floor(amount / 4)));
+  const low = getClayChipTier(Math.max(10, Math.floor(amount / 12)));
 
   if (variant === 'bet') {
     const count = amount >= 1000 ? 3 : amount >= 100 ? 2 : 1;
-    const stack: PixelChipTier[] = [];
+    const stack: ClayChipTier[] = [];
     for (let i = 0; i < count; i++) {
       stack.push(i % 2 === 0 ? primary : mid);
     }
     return [stack];
   }
 
-  // Pot variant: 1–3 tidy micro-pixel stacks
+  // Pot variant: 1-3 staggered stacks
   if (amount < 100) {
-    return [[low, primary]];
+    return [[primary, low]];
   }
   if (amount < 1000) {
     return [
-      [low, mid],
-      [mid, primary, primary],
+      [mid, low],
+      [primary, mid, primary],
     ];
   }
   return [
     [low, mid],
-    [mid, primary, mid, primary],
-    [low, primary, mid],
+    [primary, mid, primary, primary],
+    [mid, primary, mid],
   ];
 }
 
@@ -260,11 +291,11 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
 
   if (variant === 'pot') {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 px-2.5 py-0.5 shadow-md backdrop-blur-md">
-        <div className="flex items-end -space-x-1.5" aria-hidden="true">
+      <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-slate-950/80 px-2.5 py-0.5 shadow-md backdrop-blur-sm">
+        <div className="flex items-end -space-x-2" aria-hidden="true">
           {columns.map((col, idx) => (
             <div key={idx} className={idx === 1 ? 'z-10' : 'z-0'}>
-              <PixelChipStackSvg tiers={col} size="pot" />
+              <ClayChipStackSvg tiers={col} size="pot" />
             </div>
           ))}
         </div>
@@ -276,11 +307,11 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
   }
 
   return (
-    <div className="inline-flex h-[18px] items-center gap-1 rounded-full border border-white/15 bg-slate-950/80 px-1.5 shadow-sm backdrop-blur-sm">
+    <div className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-slate-950/85 px-1.5 py-[1px] shadow-sm">
       <div className="flex items-end" aria-hidden="true">
-        <PixelChipStackSvg tiers={columns[0]} size="bet" />
+        <ClayChipStackSvg tiers={columns[0]} size="bet" showDenomOnTop={false} />
       </div>
-      <span className="font-mono text-[10px] font-bold leading-none tabular-nums text-amber-300">
+      <span className="font-mono text-[10px] font-bold tabular-nums text-amber-300">
         {formatted}
       </span>
     </div>
@@ -289,129 +320,52 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
 
 export type TableRoleType = 'D' | 'SB' | 'BB';
 
-const ROLE_BITMAPS: Record<'D' | 'S' | 'B', readonly string[]> = {
-  D: [
-    '111100',
-    '110010',
-    '110011',
-    '110011',
-    '110011',
-    '110011',
-    '110010',
-    '111100',
-  ],
-  S: [
-    '0111',
-    '1000',
-    '1000',
-    '0110',
-    '0001',
-    '0001',
-    '1110',
-  ],
-  B: [
-    '1110',
-    '1001',
-    '1001',
-    '1110',
-    '1001',
-    '1001',
-    '1110',
-  ],
-};
-
-function renderPixelGlyph(
-  rows: readonly string[],
-  offsetX: number,
-  offsetY: number,
-  fill: string
-) {
-  const rects: JSX.Element[] = [];
-  for (let y = 0; y < rows.length; y++) {
-    const row = rows[y];
-    for (let x = 0; x < row.length; x++) {
-      if (row[x] === '1') {
-        rects.push(
-          <rect
-            key={`${offsetX}-${offsetY}-${x}-${y}`}
-            x={offsetX + x}
-            y={offsetY + y}
-            width={1}
-            height={1}
-            fill={fill}
-          />
-        );
-      }
-    }
-  }
-  return rects;
-}
-
-const ROLE_PIXEL_PALETTE: Record<
+const ROLE_PUCK_STYLES: Record<
   TableRoleType,
-  { border: string; body: string; highlight: string; text: string }
+  { outer: string; inner: string; ring: string; text: string }
 > = {
   D: {
-    border: '#f59e0b',
-    body: '#fefce8',
-    highlight: '#fde047',
+    outer: '#f59e0b',
+    inner: '#fefce8',
+    ring: '#d97706',
     text: '#78350f',
   },
   SB: {
-    border: '#38bdf8',
-    body: '#0284c7',
-    highlight: '#7dd3fc',
-    text: '#f0f9ff',
+    outer: '#0284c7',
+    inner: '#e0f2fe',
+    ring: '#0369a1',
+    text: '#0c4a6e',
   },
   BB: {
-    border: '#fde047',
-    body: '#d97706',
-    highlight: '#fbbf24',
-    text: '#fefce8',
+    outer: '#d97706',
+    inner: '#fef3c7',
+    ring: '#b45309',
+    text: '#78350f',
   },
 };
 
 export function TableRoleChip({ role }: { role: TableRoleType }) {
-  const palette = ROLE_PIXEL_PALETTE[role];
+  const palette = ROLE_PUCK_STYLES[role];
+  const label = role;
   return (
     <span
-      className="inline-flex h-[17px] w-[17px] shrink-0 items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+      className="inline-flex h-[17px] w-[17px] shrink-0 items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
       title={role === 'D' ? '庄家 (D)' : role === 'SB' ? '小盲 (SB)' : '大盲 (BB)'}
     >
-      <svg
-        width="17"
-        height="17"
-        viewBox="0 0 16 16"
-        shapeRendering="crispEdges"
-        aria-label={role}
-      >
-        {/* Stepped 16x16 pixel octagon border */}
-        <rect x={4} y={0} width={8} height={16} fill={palette.border} />
-        <rect x={2} y={1} width={12} height={14} fill={palette.border} />
-        <rect x={1} y={2} width={14} height={12} fill={palette.border} />
-        <rect x={0} y={4} width={16} height={8} fill={palette.border} />
-
-        {/* Inner pixel body */}
-        <rect x={4} y={1} width={8} height={14} fill={palette.body} />
-        <rect x={2} y={2} width={12} height={12} fill={palette.body} />
-        <rect x={1} y={4} width={14} height={8} fill={palette.body} />
-
-        {/* Subtle top-edge pixel highlight */}
-        <rect x={4} y={1} width={8} height={1} fill={palette.highlight} fillOpacity={0.75} />
-
-        {role === 'D' ? (
-          renderPixelGlyph(ROLE_BITMAPS.D, 5, 4, palette.text)
-        ) : role === 'SB' ? (
-          <>
-            {renderPixelGlyph(ROLE_BITMAPS.S, 3, 5, palette.text)}
-            {renderPixelGlyph(ROLE_BITMAPS.B, 9, 5, palette.text)}
-          </>
-        ) : (
-          <>
-            {renderPixelGlyph(ROLE_BITMAPS.B, 3, 5, palette.text)}
-            {renderPixelGlyph(ROLE_BITMAPS.B, 9, 5, palette.text)}
-          </>
-        )}
+      <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-label={role}>
+        <circle cx="9" cy="9" r="8.5" fill={palette.outer} stroke="rgba(255,255,255,0.45)" strokeWidth="0.7" />
+        <circle cx="9" cy="9" r="6.4" fill={palette.inner} stroke={palette.ring} strokeWidth="0.7" strokeDasharray="1.8 1.2" />
+        <text
+          x="9"
+          y={role === 'D' ? '11.4' : '11.1'}
+          textAnchor="middle"
+          fill={palette.text}
+          fontSize={role === 'D' ? '7.5' : '6.1'}
+          fontWeight="900"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+        >
+          {label}
+        </text>
       </svg>
     </span>
   );

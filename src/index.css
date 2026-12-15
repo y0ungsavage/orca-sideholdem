@@ -287,3 +287,47 @@ body,
 .animate-seat-allin-pulse {
   animation: seat-allin-pulse 1.5s ease-in-out infinite;
 }
+
+@keyframes chip-push-out {
+  0% {
+    transform: translate(var(--push-from-x, 0px), var(--push-from-y, 0px)) scale(0.68);
+    opacity: 0.25;
+    filter: drop-shadow(0 0 0 rgba(251, 191, 36, 0));
+  }
+  70% {
+    transform: translate(0px, 0px) scale(1.03);
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(251, 191, 36, 0.55));
+  }
+  100% {
+    transform: translate(0px, 0px) scale(1);
+    opacity: 1;
+    filter: drop-shadow(0 0 0 rgba(16, 185, 129, 0));
+  }
+}
+
+.animate-chip-push-out {
+  animation: chip-push-out 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes chip-push-ring {
+  0%,
+  45% {
+    transform: scale(0.72);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.06);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.animate-chip-push-ring {
+  animation: chip-push-ring 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}

@@ -1,233 +1,5 @@
-import type { Card, GameVariant, Rank, Suit } from '../engine/types';
-
-const RANK_BITMAPS: Record<Rank, readonly string[]> = {
-  A: [
-    '01110',
-    '10001',
-    '11111',
-    '10001',
-    '10001',
-    '10001',
-  ],
-  K: [
-    '10001',
-    '10010',
-    '11100',
-    '10010',
-    '10001',
-    '10001',
-  ],
-  Q: [
-    '01110',
-    '10001',
-    '10001',
-    '10101',
-    '10010',
-    '01101',
-  ],
-  J: [
-    '0011',
-    '0001',
-    '0001',
-    '1001',
-    '1001',
-    '0110',
-  ],
-  T: [
-    '01000110',
-    '11001001',
-    '01001001',
-    '01001001',
-    '01001001',
-    '11100110',
-  ],
-  '9': [
-    '0110',
-    '1001',
-    '1001',
-    '0111',
-    '0001',
-    '0110',
-  ],
-  '8': [
-    '0110',
-    '1001',
-    '0110',
-    '1001',
-    '1001',
-    '0110',
-  ],
-  '7': [
-    '1111',
-    '0001',
-    '0010',
-    '0100',
-    '0100',
-    '0100',
-  ],
-  '6': [
-    '0110',
-    '1000',
-    '1110',
-    '1001',
-    '1001',
-    '0110',
-  ],
-  '5': [
-    '1111',
-    '1000',
-    '1110',
-    '0001',
-    '0001',
-    '1110',
-  ],
-  '4': [
-    '1001',
-    '1001',
-    '1111',
-    '0001',
-    '0001',
-    '0001',
-  ],
-  '3': [
-    '1110',
-    '0001',
-    '0110',
-    '0001',
-    '0001',
-    '1110',
-  ],
-  '2': [
-    '0110',
-    '1001',
-    '0010',
-    '0100',
-    '1000',
-    '1111',
-  ],
-};
-
-const SUIT_BITMAPS: Record<Suit, readonly string[]> = {
-  spades: [
-    '0001000',
-    '0011100',
-    '0111110',
-    '1111111',
-    '1101011',
-    '0001000',
-    '0011100',
-  ],
-  hearts: [
-    '0110110',
-    '1111111',
-    '1111111',
-    '0111110',
-    '0011100',
-    '0001000',
-    '0000000',
-  ],
-  diamonds: [
-    '0001000',
-    '0011100',
-    '0111110',
-    '1111111',
-    '0111110',
-    '0011100',
-    '0001000',
-  ],
-  clubs: [
-    '0011100',
-    '0011100',
-    '1101011',
-    '1111111',
-    '1101011',
-    '0001000',
-    '0011100',
-  ],
-};
-
-const SUIT_SYMBOLS: Record<Suit, string> = {
-  spades: '♠',
-  hearts: '♥',
-  diamonds: '♦',
-  clubs: '♣',
-};
-
-function renderBitmap(
-  rows: readonly string[],
-  offsetX: number,
-  offsetY: number,
-  fill: string
-) {
-  const rects: JSX.Element[] = [];
-  for (let y = 0; y < rows.length; y++) {
-    const row = rows[y];
-    for (let x = 0; x < row.length; x++) {
-      if (row[x] === '1') {
-        rects.push(
-          <rect
-            key={`${offsetX}-${offsetY}-${x}-${y}`}
-            x={offsetX + x}
-            y={offsetY + y}
-            width={1}
-            height={1}
-            fill={fill}
-          />
-        );
-      }
-    }
-  }
-  return rects;
-}
-
-export interface PixelMiniCardProps {
-  card: Card;
-  compact?: boolean;
-  highlighted?: boolean;
-}
-
-/**
- * Tiny Apple + micro-pixel playing card (~20x28 normal, ~16x22 compact)
- * rendered with crisp stepped pixel corners and bitmap rank/suit icons.
- */
-export function PixelMiniCard({
-  card,
-  compact = false,
-  highlighted = false,
-}: PixelMiniCardProps) {
-  const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
-  const ink = isRed ? '#e11d48' : '#0f172a';
-  const borderColor = highlighted ? '#fbbf24' : '#cbd5e1';
-  const w = compact ? 16 : 20;
-  const h = compact ? 22 : 28;
-  const label = `${SUIT_SYMBOLS[card.suit]}${card.rank === 'T' ? '10' : card.rank}`;
-
-  return (
-    <svg
-      width={w}
-      height={h}
-      viewBox="0 0 19 27"
-      shapeRendering="crispEdges"
-      aria-label={label}
-      className={`block shrink-0 ${
-        highlighted ? 'drop-shadow-[0_0_4px_rgba(251,191,36,0.55)]' : 'drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]'
-      }`}
-    >
-      {/* Stepped pixel card frame */}
-      <rect x={1} y={0} width={17} height={27} fill={borderColor} />
-      <rect x={0} y={1} width={19} height={25} fill={borderColor} />
-      {/* High-contrast ivory face */}
-      <rect x={1} y={1} width={17} height={25} fill="#f8fafc" />
-      <rect x={2} y={2} width={15} height={23} fill="#ffffff" />
-      {/* Top-left crisp pixel rank */}
-      {renderBitmap(RANK_BITMAPS[card.rank], 3, 3, ink)}
-      {/* Centered pixel suit icon */}
-      {renderBitmap(SUIT_BITMAPS[card.suit], 6, 13, ink)}
-      {/* Bottom-right mini corner pip */}
-      <rect x={14} y={22} width={2} height={2} fill={ink} fillOpacity={0.7} />
-    </svg>
-  );
-}
+import type { Card, GameVariant } from '../engine/types';
+import { CardView } from './CardView';
 
 interface HandRankingEntry {
   rank: number;
@@ -512,30 +284,30 @@ export function HandRankings({ variant, compact = false }: HandRankingsProps) {
                 item.rank <= 3
                   ? 'bg-amber-400/25 text-amber-200'
                   : 'bg-emerald-500/20 text-emerald-300'
-              } ${compact ? 'h-4 w-4 text-[9px]' : 'h-[18px] w-[18px] text-[10px]'}`}
+              } ${compact ? 'h-5 w-5 text-[10px]' : 'h-[22px] w-[22px] text-[11px]'}`}
             >
               {item.rank}
             </span>
             <span
               className={`truncate font-bold text-white ${
-                compact ? 'text-[11px]' : 'text-xs'
+                compact ? 'text-xs' : 'text-[13px]'
               }`}
             >
               {item.name}
             </span>
             {item.badge && (
-              <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-1.5 py-[1px] text-[8px] font-bold leading-tight text-amber-200">
+              <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-1.5 py-[1px] text-[9px] font-bold leading-tight text-amber-200">
                 {item.badge}
               </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-[2.5px]">
+          <div className="flex shrink-0 items-center gap-[3px]">
             {item.cards.map((card, cIdx) => (
-              <PixelMiniCard
+              <CardView
                 key={`${item.rank}-${cIdx}`}
                 card={card}
-                compact={compact}
+                size={compact ? 'mini' : 'rank'}
                 highlighted={item.highlightIndices?.includes(cIdx) ?? false}
               />
             ))}

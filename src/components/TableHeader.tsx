@@ -64,14 +64,14 @@ export function TableHeader() {
             </button>
 
             {peekOpen && (
-              <div className="fixed left-2 right-2 top-7 z-40 mx-auto max-w-[344px] pt-3">
+              <div className="fixed left-1 right-1 top-7 z-40 mx-auto max-w-[352px] pt-3">
                 <div
                   role="dialog"
                   aria-label="牌型大小速览"
                   className="rounded-2xl border border-white/15 bg-slate-950/60 p-2.5 shadow-2xl backdrop-blur-md"
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                    <span className="text-[11px] font-bold tracking-tight text-white">
+                    <span className="text-xs font-bold tracking-tight text-white">
                       {isShortDeck ? '短牌 6+ 牌型大小' : '标准长牌 牌型大小'}
                     </span>
                     <button
