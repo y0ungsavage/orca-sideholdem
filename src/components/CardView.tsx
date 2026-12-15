@@ -102,7 +102,7 @@ export function CardView({
   const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
   const colorClass = isRed ? 'text-rose-600' : 'text-slate-950';
   const ringClass = highlighted
-    ? 'ring-2 ring-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+    ? 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.65)]'
     : 'shadow-[0_2px_5px_rgba(0,0,0,0.45)]';
 
   if (size === 'xs') {
