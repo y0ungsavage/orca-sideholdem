@@ -145,7 +145,7 @@ side-holdem/
 ```
 
 ### Pure TypeScript Engine
-`src/engine/` is deliberately decoupled: it imports only sibling engine modules and `pokersolver` — never React, DOM, Chrome APIs, Zustand, or network code. That keeps it runnable in Node, the browser, and tests alike.
+`src/engine/` is deliberately decoupled: it imports only sibling engine modules — never React, DOM, Chrome APIs, Zustand, or network code. That keeps it runnable in Node, the browser, and tests alike.
 
 - **Immutable state machine** — actions return fresh state, never mutate inputs, and treat all points as safe non-negative integers with conservation checks.
 - **Side pots & short-stack all-ins** — main and side pots are computed from each player's total commitment, with TDA Rule 47/49-style handling so an incomplete all-in doesn't reopen betting unless a full raise occurred.

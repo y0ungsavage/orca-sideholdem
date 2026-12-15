@@ -14,7 +14,6 @@ import type {
   TableMode,
 } from '../engine/types';
 
-export const PROTOCOL_VERSION = 'v1' as const;
 export const ROOM_NAMESPACE_PREFIX = 'side-holdem-v1-' as const;
 
 export const EMOTE_IDS = ['nice', 'fire', 'sweat', 'bluff', 'clap', 'cool'] as const;
@@ -78,17 +77,6 @@ export interface RoomNoticeMessage {
   timestamp: number;
 }
 
-export type ClientToHostMessage =
-  | JoinRequestMessage
-  | PlayerActionMessage
-  | RebuyRequestMessage
-  | StartHandMessage
-  | ShowCardsRequestMessage
-  | RabbitHuntRequestMessage
-  | TableEmoteMessage;
-
-export type HostToClientMessage = StateSnapshotMessage | RoomNoticeMessage | TableEmoteMessage;
-
 export type ProtocolMessage =
   | JoinRequestMessage
   | PlayerActionMessage
@@ -100,7 +88,6 @@ export type ProtocolMessage =
   | StateSnapshotMessage
   | RoomNoticeMessage;
 
-export type ProtocolMessageType = ProtocolMessage['type'];
 
 /**
  * Converts a user-facing room code into a deterministic Trystero room namespace.

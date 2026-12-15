@@ -444,6 +444,10 @@ function updateTournamentWinner(state: GameState): void {
   state.tournamentWinnerId = survivors.length === 1 ? survivors[0].id : null;
 }
 
+export function isSquidAlivePlayer(player: Pick<PlayerState, 'stack' | 'status'>): boolean {
+  return player.stack > 0 && player.status !== 'busted' && player.status !== 'sitting_out';
+}
+
 function resolveSquidGame(state: GameState): void {
   if (!state.config.squidGameEnabled || !state.showdownResult) {
     return;
@@ -472,9 +476,7 @@ function resolveSquidGame(state: GameState): void {
   }
 
   // 2. Check Squid Round completion among active non-sitting-out players with chips
-  const alive = state.players.filter(
-    (p) => p.stack > 0 && p.status !== 'sitting_out'
-  );
+  const alive = state.players.filter(isSquidAlivePlayer);
   const zeroSquidPlayers = alive.filter((p) => p.squidCount === 0);
   const safePlayers = alive.filter((p) => p.squidCount > 0);
 

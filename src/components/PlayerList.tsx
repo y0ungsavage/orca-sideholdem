@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react';
+import { isSquidAlivePlayer } from '../engine/game';
 import type { PlayerState, ShowdownResult } from '../engine/types';
+import { PHASE_LABELS } from '../lib/phaseLabels';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
@@ -71,15 +73,6 @@ const OPPONENT_LAYOUTS: Record<number, SeatPosition[]> = {
     { left: 89, top: 48, betOffsetX: -10, betOffsetY: -42 },
     { left: 85, top: 74, betOffsetX: -40, betOffsetY: -20 },
   ],
-};
-
-const PHASE_LABELS: Record<string, string> = {
-  waiting: '等待',
-  preflop: '翻前',
-  flop: '翻牌',
-  turn: '转牌',
-  river: '河牌',
-  showdown: '摊牌',
 };
 
 function getCompactStatus(player: PlayerState): { label: string; className: string } | null {
@@ -185,13 +178,7 @@ export function PlayerList() {
   const isShortDeck = gameState.config.variant === 'short_deck';
   const squidEnabled = gameState.config.squidGameEnabled;
   const zeroSquidCount = squidEnabled
-    ? gameState.players.filter(
-        (p) =>
-          p.stack > 0 &&
-          p.status !== 'busted' &&
-          p.status !== 'sitting_out' &&
-          p.squidCount === 0
-      ).length
+    ? gameState.players.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length
     : 0;
   const squidSettlement = squidEnabled ? gameState.lastSquidSettlement : null;
 

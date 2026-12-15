@@ -59,6 +59,58 @@ function PixelSpadeBadge() {
   );
 }
 
+interface NicknameFieldProps {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function NicknameField({ id, value, onChange }: NicknameFieldProps) {
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-200">
+        昵称
+      </label>
+      <input
+        id={id}
+        type="text"
+        maxLength={16}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="输入昵称"
+        className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
+      />
+    </div>
+  );
+}
+
+interface PillSwitchProps {
+  checked: boolean;
+  ariaLabel: string;
+  onToggle: () => void;
+}
+
+function PillSwitch({ checked, ariaLabel, onToggle }: PillSwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={onToggle}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+        checked ? 'border-emerald-400 bg-emerald-500' : 'border-white/15 bg-slate-700'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+          checked ? 'translate-x-6' : 'translate-x-1'
+        }`}
+      />
+    </button>
+  );
+}
+
 interface GameConfigFieldsProps {
   idPrefix: string;
 }
@@ -77,24 +129,11 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
 
   return (
     <div className="space-y-3">
-      {/* Nickname */}
-      <div>
-        <label
-          htmlFor={`${idPrefix}-nickname`}
-          className="mb-1 block text-xs font-medium text-slate-200"
-        >
-          昵称
-        </label>
-        <input
-          id={`${idPrefix}-nickname`}
-          type="text"
-          maxLength={16}
-          value={settings.nickname}
-          onChange={(e) => updateSettings({ nickname: e.target.value })}
-          placeholder="输入昵称"
-          className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
-        />
-      </div>
+      <NicknameField
+        id={`${idPrefix}-nickname`}
+        value={settings.nickname}
+        onChange={(nickname) => updateSettings({ nickname })}
+      />
 
       {/* Variant */}
       <div>
@@ -268,24 +307,11 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
             赢主池获 🦑，最后未得者向每位安全玩家赔付 2×大盲
           </p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={settings.squidGameEnabled}
-          aria-label="鱿鱼游戏开关"
-          onClick={() => updateSettings({ squidGameEnabled: !settings.squidGameEnabled })}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-            settings.squidGameEnabled
-              ? 'border-emerald-400 bg-emerald-500'
-              : 'border-white/15 bg-slate-700'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-              settings.squidGameEnabled ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+        <PillSwitch
+          checked={settings.squidGameEnabled}
+          ariaLabel="鱿鱼游戏开关"
+          onToggle={() => updateSettings({ squidGameEnabled: !settings.squidGameEnabled })}
+        />
       </div>
 
       {/* Run It Twice iOS Pill Toggle */}
@@ -296,24 +322,11 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
             全下跑牌发两套公共牌，底池对半结算
           </p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={settings.runItTwiceEnabled}
-          aria-label="All-in 发两次开关"
-          onClick={() => updateSettings({ runItTwiceEnabled: !settings.runItTwiceEnabled })}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-            settings.runItTwiceEnabled
-              ? 'border-emerald-400 bg-emerald-500'
-              : 'border-white/15 bg-slate-700'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-              settings.runItTwiceEnabled ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+        <PillSwitch
+          checked={settings.runItTwiceEnabled}
+          ariaLabel="All-in 发两次开关"
+          onToggle={() => updateSettings({ runItTwiceEnabled: !settings.runItTwiceEnabled })}
+        />
       </div>
     </div>
   );
@@ -434,24 +447,11 @@ export function Lobby() {
 
               <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2">
                 <span className="text-xs font-medium text-slate-200">空位由鲨鱼 AI 补齐</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.fillBotsInHost}
-                  aria-label="空位由鲨鱼 AI 补齐"
-                  onClick={() => updateSettings({ fillBotsInHost: !settings.fillBotsInHost })}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
-                    settings.fillBotsInHost
-                      ? 'border-emerald-400 bg-emerald-500'
-                      : 'border-white/15 bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                      settings.fillBotsInHost ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
+                <PillSwitch
+                  checked={settings.fillBotsInHost}
+                  ariaLabel="空位由鲨鱼 AI 补齐"
+                  onToggle={() => updateSettings({ fillBotsInHost: !settings.fillBotsInHost })}
+                />
               </div>
             </section>
 
@@ -468,23 +468,11 @@ export function Lobby() {
         ) : (
           <section className="rounded-2xl border border-white/15 bg-white/[0.06] p-4 shadow-xl backdrop-blur-md">
             <form onSubmit={handleJoinSubmit} className="space-y-3">
-              <div>
-                <label
-                  htmlFor="p2p-join-nickname"
-                  className="mb-1 block text-xs font-medium text-slate-200"
-                >
-                  昵称
-                </label>
-                <input
-                  id="p2p-join-nickname"
-                  type="text"
-                  maxLength={16}
-                  value={settings.nickname}
-                  onChange={(e) => updateSettings({ nickname: e.target.value })}
-                  placeholder="输入昵称"
-                  className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
-                />
-              </div>
+              <NicknameField
+                id="p2p-join-nickname"
+                value={settings.nickname}
+                onChange={(nickname) => updateSettings({ nickname })}
+              />
 
               <div>
                 <label

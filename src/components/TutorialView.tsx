@@ -19,6 +19,7 @@ import {
   type GameVariant,
   type PlayerActionInput,
 } from '../engine';
+import { PHASE_LABELS } from '../lib/phaseLabels';
 import { AllInHoverSparks, AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
@@ -56,14 +57,6 @@ export function createScriptedPracticeState(): GameState {
 export function getCoachGuidance(state: GameState): LessonCoachGuidance | null {
   return getLessonConfig(3).getGuidance(state);
 }
-
-const PHASE_LABELS: Record<string, string> = {
-  preflop: '翻前',
-  flop: '翻牌',
-  turn: '转牌',
-  river: '河牌',
-  showdown: '摊牌',
-};
 
 const PRACTICE_OPPONENT_COORDS = [
   { left: 22, top: 18, betOffsetX: 20, betOffsetY: 30 },
