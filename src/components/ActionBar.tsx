@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Home, Play, RotateCcw } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
 import { CardView } from './CardView';
+import { AllInHoverSparks } from './AllInVfx';
 
 export function ActionBar() {
   const mode = useTableStore((s) => s.mode);
@@ -25,9 +26,11 @@ export function ActionBar() {
   const step = gameState?.config.smallBlind ?? 10;
 
   const [betTarget, setBetTarget] = useState<number>(minSlider);
+  const [allInHovered, setAllInHovered] = useState(false);
 
   useEffect(() => {
     setBetTarget(minSlider);
+    setAllInHovered(false);
   }, [minSlider, gameState?.handNumber, gameState?.phase, gameState?.activePlayerId]);
 
   if (!gameState) {
@@ -109,6 +112,11 @@ export function ActionBar() {
             ? `等待 ${activePlayer.name} 行动...`
             : '等待中...';
 
+  const isAllInChargeActive = allInHovered && Boolean(legal?.canAllIn);
+  const holeAuraClass = isAllInChargeActive
+    ? 'rounded-md ring-2 ring-amber-400/90 shadow-[0_0_16px_rgba(251,191,36,0.55)] transition-all duration-200'
+    : 'rounded-md transition-all duration-200';
+
   return (
     <footer className="shrink-0 border-t border-emerald-900/40 bg-slate-950/95 px-2.5 py-2 backdrop-blur-md">
       {/* Top Strip: Own Hole Cards + Status + Between-hand Actions */}
@@ -117,8 +125,12 @@ export function ActionBar() {
           <div className="flex shrink-0 items-center gap-1">
             {me?.holeCards ? (
               <>
-                <CardView card={me.holeCards[0]} size="lg" />
-                <CardView card={me.holeCards[1]} size="lg" />
+                <div className={holeAuraClass}>
+                  <CardView card={me.holeCards[0]} size="lg" />
+                </div>
+                <div className={holeAuraClass}>
+                  <CardView card={me.holeCards[1]} size="lg" />
+                </div>
               </>
             ) : (
               <>
@@ -261,9 +273,18 @@ export function ActionBar() {
                 type="button"
                 disabled={!legal.canAllIn}
                 onClick={() => performAction({ type: 'all_in' })}
-                className="rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98] disabled:opacity-40"
+                onMouseEnter={() => legal.canAllIn && setAllInHovered(true)}
+                onMouseLeave={() => setAllInHovered(false)}
+                onFocus={() => legal.canAllIn && setAllInHovered(true)}
+                onBlur={() => setAllInHovered(false)}
+                className={`relative overflow-visible rounded-lg border py-2 text-xs font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40 ${
+                  isAllInChargeActive
+                    ? 'animate-allin-btn-charge border-amber-300 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-500'
+                    : 'border-amber-400/35 bg-amber-600 hover:bg-amber-500'
+                }`}
               >
-                All-in
+                {isAllInChargeActive && <AllInHoverSparks />}
+                <span className="relative z-10">All-in</span>
               </button>
             )}
           </div>
@@ -309,9 +330,18 @@ export function ActionBar() {
                 <button
                   type="button"
                   onClick={() => setBetTarget(maxSlider)}
-                  className="rounded border border-amber-500/40 bg-amber-500/15 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"
+                  onMouseEnter={() => legal.canAllIn && setAllInHovered(true)}
+                  onMouseLeave={() => setAllInHovered(false)}
+                  onFocus={() => legal.canAllIn && setAllInHovered(true)}
+                  onBlur={() => setAllInHovered(false)}
+                  className={`relative overflow-visible rounded border py-1 text-[11px] font-semibold transition ${
+                    isAllInChargeActive
+                      ? 'animate-allin-btn-charge border-amber-300 bg-gradient-to-r from-amber-500/35 via-rose-500/35 to-amber-500/35 text-amber-100'
+                      : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                  }`}
                 >
-                  All-in
+                  {isAllInChargeActive && <AllInHoverSparks />}
+                  <span className="relative z-10">All-in</span>
                 </button>
               </div>
 

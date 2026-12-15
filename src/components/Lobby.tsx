@@ -318,7 +318,7 @@ export function Lobby() {
     return (
       <TutorialView
         onBack={() => setSubview('menu')}
-        onStartSoloSetup={() => setSubview('solo_setup')}
+        onStartGame={() => startSoloGame()}
       />
     );
   }

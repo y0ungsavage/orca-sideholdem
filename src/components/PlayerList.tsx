@@ -1,5 +1,6 @@
 import type { PlayerState } from '../engine/types';
 import { useTableStore } from '../store/useTableStore';
+import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
 
@@ -97,6 +98,7 @@ export function PlayerList() {
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const mode = useTableStore((s) => s.mode);
   const hostOffline = useTableStore((s) => s.hostOffline);
+  const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
 
   if (!gameState) {
     return (
@@ -165,13 +167,30 @@ export function PlayerList() {
   const heroPayout = hero ? (showdown?.totalPayouts[hero.id] ?? 0) : 0;
   const heroIsWinner = heroPayout > 0;
   const heroStatus = hero ? getCompactStatus(hero) : null;
+  const handActive = gameState.phase !== 'waiting' && gameState.phase !== 'showdown';
+
+  const allInActor = activeAllInVfx
+    ? gameState.players.find((p) => p.id === activeAllInVfx.playerId) ?? null
+    : null;
+  let allInOrigin = { left: 50, top: 92 };
+  if (allInActor && allInActor.id !== hero?.id) {
+    const oppIdx = opponents.findIndex((p) => p.id === allInActor.id);
+    if (oppIdx >= 0) {
+      const oppPos = positions[oppIdx] ?? positions[positions.length - 1];
+      allInOrigin = { left: oppPos.left, top: oppPos.top };
+    }
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden bg-slate-950 px-2 py-1.5">
       {/* Vertical Oval Casino Table */}
       <div className="relative h-full min-h-[300px] w-full max-w-[396px]">
         {/* Outer Leather/Mahogany Rail */}
-        <div className="h-full w-full rounded-[116px] border border-amber-900/40 bg-gradient-to-b from-stone-800 via-neutral-900 to-stone-950 p-[7px] shadow-[0_10px_28px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.12)]">
+        <div
+          className={`h-full w-full rounded-[116px] border border-amber-900/40 bg-gradient-to-b from-stone-800 via-neutral-900 to-stone-950 p-[7px] shadow-[0_10px_28px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.12)] ${
+            activeAllInVfx ? 'animate-table-rail-allin' : ''
+          }`}
+        >
           {/* Inner Golden-Emerald Trim */}
           <div className="h-full w-full rounded-[109px] border border-amber-400/25 p-[2.5px]">
             {/* Deep Emerald Casino Felt */}
@@ -261,11 +280,13 @@ export function PlayerList() {
                 className={`relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition ${
                   isWinner
                     ? 'border-amber-400 bg-amber-950/80 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
-                    : isActiveTurn
-                      ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
-                      : isDimmed
-                        ? 'border-slate-700/70 bg-slate-950/70 opacity-65'
-                        : 'border-slate-700/90 bg-slate-950/85 shadow-md'
+                    : player.status === 'all_in' && handActive
+                      ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
+                      : isActiveTurn
+                        ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                        : isDimmed
+                          ? 'border-slate-700/70 bg-slate-950/70 opacity-65'
+                          : 'border-slate-700/90 bg-slate-950/85 shadow-md'
                 }`}
               >
                 {/* Role Chip (D / SB / BB) */}
@@ -384,9 +405,11 @@ export function PlayerList() {
               className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md transition ${
                 heroIsWinner
                   ? 'border-amber-400 bg-amber-950/85 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
-                  : heroIsTurn
-                    ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
-                    : 'border-slate-700/90 bg-slate-950/90 shadow-lg'
+                  : hero.status === 'all_in' && handActive
+                    ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
+                    : heroIsTurn
+                      ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                      : 'border-slate-700/90 bg-slate-950/90 shadow-lg'
               }`}
             >
               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
@@ -439,6 +462,17 @@ export function PlayerList() {
               ) : null}
             </div>
           </div>
+        )}
+
+        {/* Non-blocking 1.4-second All-in Table VFX */}
+        {activeAllInVfx && allInActor && (
+          <AllInTableVfxOverlay
+            vfxKey={activeAllInVfx.key}
+            playerName={allInActor.name}
+            amount={activeAllInVfx.amount}
+            originLeftPct={allInOrigin.left}
+            originTopPct={allInOrigin.top}
+          />
         )}
       </div>
     </div>
