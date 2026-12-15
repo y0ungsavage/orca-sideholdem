@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Copy, LogOut, X } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
@@ -189,7 +190,9 @@ export function TableHeader() {
         纯积分娱乐，无金钱交易
       </p>
 
-      {drawerOpen && <LogLedgerDrawer onClose={() => setDrawerOpen(false)} />}
+      {drawerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(<LogLedgerDrawer onClose={() => setDrawerOpen(false)} />, document.body)}
     </header>
   );
 }

@@ -16,7 +16,7 @@ export function useTurnCountdown(turnDeadlineAt: number | null): TurnCountdownSt
     setNow(Date.now());
     const id = setInterval(() => {
       setNow(Date.now());
-    }, 200);
+    }, 100);
     return () => clearInterval(id);
   }, [turnDeadlineAt]);
 

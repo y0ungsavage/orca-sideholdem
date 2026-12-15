@@ -489,10 +489,17 @@ export function PlayerList() {
 
                 {/* Active P2P Countdown Bar */}
                 {countdown && isActiveTurn && (
-                  <div className="mt-0.5 h-[2.5px] w-full overflow-hidden rounded-full bg-slate-800/90">
+                  <div
+                    role="progressbar"
+                    aria-label={`${player.name} 行动倒计时`}
+                    aria-valuemin={0}
+                    aria-valuemax={25}
+                    aria-valuenow={countdown.remainingSec}
+                    className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-slate-800/90"
+                  >
                     <div
                       style={{ width: `${countdown.progressPct}%` }}
-                      className={`h-full transition-[width] duration-200 ease-linear ${countdown.barColorClass}`}
+                      className={`h-full transition-[width] duration-100 ease-linear ${countdown.barColorClass}`}
                     />
                   </div>
                 )}

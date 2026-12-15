@@ -163,7 +163,7 @@ export function ActionBar() {
         <div className="h-1 w-full overflow-hidden bg-slate-800/80">
           <div
             style={{ width: `${countdown.progressPct}%` }}
-            className={`h-full transition-[width] duration-200 ease-linear ${countdown.barColorClass}`}
+            className={`h-full transition-[width] duration-100 ease-linear ${countdown.barColorClass}`}
           />
         </div>
       )}
