@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Home, Play, RotateCcw } from 'lucide-react';
+import { Eye, Home, Play, RotateCcw } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
-import { CardView } from './CardView';
 import { AllInHoverSparks } from './AllInVfx';
+import { CardView } from './CardView';
+import { EMOTE_LIST } from './emotes';
+import { useTurnCountdown } from './useTurnCountdown';
 
 export function ActionBar() {
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const hostOffline = useTableStore((s) => s.hostOffline);
+  const preAction = useTableStore((s) => s.preAction);
+  const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
   const performAction = useTableStore((s) => s.performAction);
   const startNextHand = useTableStore((s) => s.startNextHand);
   const requestRebuy = useTableStore((s) => s.requestRebuy);
@@ -16,6 +20,10 @@ export function ActionBar() {
   const createHostRoom = useTableStore((s) => s.createHostRoom);
   const getMyLegalActions = useTableStore((s) => s.getMyLegalActions);
   const leaveTable = useTableStore((s) => s.leaveTable);
+  const setPreAction = useTableStore((s) => s.setPreAction);
+  const sendEmote = useTableStore((s) => s.sendEmote);
+  const requestShowCards = useTableStore((s) => s.requestShowCards);
+  const requestRabbitHunt = useTableStore((s) => s.requestRabbitHunt);
 
   const legal = getMyLegalActions();
   const me = gameState?.players.find((p) => p.id === localPlayerId) ?? null;
@@ -27,6 +35,15 @@ export function ActionBar() {
 
   const [betTarget, setBetTarget] = useState<number>(minSlider);
   const [allInHovered, setAllInHovered] = useState(false);
+  const [emoteOpen, setEmoteOpen] = useState(false);
+
+  const isHeroTurnDeadline = Boolean(
+    gameState &&
+      turnDeadlineAt !== null &&
+      gameState.activePlayerId === localPlayerId &&
+      !hostOffline
+  );
+  const countdown = useTurnCountdown(isHeroTurnDeadline ? turnDeadlineAt : null);
 
   useEffect(() => {
     setBetTarget(minSlider);
@@ -61,6 +78,28 @@ export function ActionBar() {
   ).length;
   const canStartHand =
     isBetweenHands && eligibleCount >= 2 && !hostOffline && !isTournamentEliminated;
+
+  const showPreActionBar = Boolean(
+    !isBetweenHands &&
+      me?.status === 'active' &&
+      gameState.activePlayerId !== localPlayerId &&
+      !hostOffline
+  );
+
+  const endedByFold =
+    gameState.phase === 'showdown' && gameState.showdownResult?.endedByFold === true;
+  const canShowCards = Boolean(
+    endedByFold &&
+      !hostOffline &&
+      (gameState.showdownResult?.totalPayouts[localPlayerId] ?? 0) > 0 &&
+      !gameState.revealedPlayerIds.includes(localPlayerId)
+  );
+  const canRabbitHunt = Boolean(
+    endedByFold &&
+      !hostOffline &&
+      gameState.communityCards.length < 5 &&
+      gameState.rabbitCards.length === 0
+  );
 
   const handlePlayAgain = () => {
     if (mode === 'host') {
@@ -118,254 +157,375 @@ export function ActionBar() {
     : 'rounded-md transition-all duration-200';
 
   return (
-    <footer className="shrink-0 border-t border-emerald-900/40 bg-slate-950/95 px-2.5 py-2 backdrop-blur-md">
-      {/* Top Strip: Own Hole Cards + Status + Between-hand Actions */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="flex shrink-0 items-center gap-1">
-            {me?.holeCards ? (
-              <>
-                <div className={holeAuraClass}>
-                  <CardView card={me.holeCards[0]} size="lg" />
-                </div>
-                <div className={holeAuraClass}>
-                  <CardView card={me.holeCards[1]} size="lg" />
-                </div>
-              </>
-            ) : (
-              <>
-                <CardView size="lg" />
-                <CardView size="lg" />
-              </>
-            )}
-          </div>
-          <div className="min-w-0">
-            <p
-              className={`truncate text-xs font-semibold ${
-                legal ? 'text-emerald-300' : 'text-slate-100'
-              }`}
-            >
-              {statusText}
-            </p>
-            {me && (
-              <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
-                <span>
-                  你的积分:{' '}
-                  <span className="font-semibold text-amber-300">
-                    {me.stack.toLocaleString('en-US')}
-                  </span>
-                </span>
-                {gameState.config.squidGameEnabled && (
-                  <span className="rounded border border-amber-400/35 bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-200">
-                    {me.squidCount > 0 ? `🦑×${me.squidCount}` : '未获🦑'}
+    <footer className="relative shrink-0 border-t border-emerald-900/40 bg-slate-950/95 backdrop-blur-md">
+      {/* Hero P2P Countdown Bar */}
+      {countdown && (
+        <div className="h-1 w-full overflow-hidden bg-slate-800/80">
+          <div
+            style={{ width: `${countdown.progressPct}%` }}
+            className={`h-full transition-[width] duration-200 ease-linear ${countdown.barColorClass}`}
+          />
+        </div>
+      )}
+
+      <div className="px-2.5 py-2">
+        {/* Top Strip: Own Hole Cards + Status + Emote Trigger + Between-hand Actions */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1">
+              {me?.holeCards ? (
+                <>
+                  <div className={holeAuraClass}>
+                    <CardView card={me.holeCards[0]} size="lg" />
+                  </div>
+                  <div className={holeAuraClass}>
+                    <CardView card={me.holeCards[1]} size="lg" />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <CardView size="lg" />
+                  <CardView size="lg" />
+                </>
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p
+                  className={`truncate text-xs font-semibold ${
+                    legal ? 'text-emerald-300' : 'text-slate-100'
+                  }`}
+                >
+                  {statusText}
+                </p>
+                {countdown && (
+                  <span
+                    className={`shrink-0 rounded bg-slate-900 px-1 py-0.5 font-mono text-[10px] font-bold tabular-nums ${countdown.textColorClass}`}
+                  >
+                    {countdown.remainingSec}s
                   </span>
                 )}
-              </p>
-            )}
+              </div>
+              {me && (
+                <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
+                  <span>
+                    你的积分:{' '}
+                    <span className="font-semibold text-amber-300">
+                      {me.stack.toLocaleString('en-US')}
+                    </span>
+                  </span>
+                  {gameState.config.squidGameEnabled && (
+                    <span className="rounded border border-amber-400/35 bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-200">
+                      {me.squidCount > 0 ? `🦑×${me.squidCount}` : '未获🦑'}
+                    </span>
+                  )}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="flex shrink-0 flex-col gap-1.5">
-          {isTournamentEliminated ? (
-            <div className="flex flex-col items-end gap-1.5">
-              <span className="rounded-md border border-rose-500/40 bg-rose-950/60 px-2 py-0.5 text-[11px] font-bold text-rose-200">
-                已淘汰 · 第 {eliminationRank} 名
-              </span>
-              <div className="flex items-center gap-1.5">
-                {mode !== 'guest' && (
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <div className="flex items-center gap-1">
+              {/* Quick Emote Picker Trigger & Popover */}
+              {!hostOffline && (
+                <div className="relative">
                   <button
                     type="button"
-                    onClick={handlePlayAgain}
-                    className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
+                    onClick={() => setEmoteOpen((v) => !v)}
+                    aria-expanded={emoteOpen}
+                    aria-label="发送快捷表情"
+                    title="发送表情"
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg border text-sm transition active:scale-95 ${
+                      emoteOpen
+                        ? 'border-amber-400/60 bg-amber-500/20'
+                        : 'border-white/15 bg-white/5 hover:bg-white/10'
+                    }`}
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>再来一局</span>
+                    <span aria-hidden="true">😊</span>
                   </button>
-                )}
+
+                  {emoteOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="快捷表情"
+                      className="absolute bottom-9 right-0 z-50 grid w-[228px] grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-slate-950/90 p-1.5 shadow-2xl backdrop-blur-md"
+                    >
+                      {EMOTE_LIST.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            sendEmote(item.id);
+                            setEmoteOpen(false);
+                          }}
+                          className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] px-1 py-1.5 text-[10px] font-medium text-slate-100 transition hover:border-amber-400/40 hover:bg-white/10 active:scale-95"
+                        >
+                          <span className="text-sm leading-none">{item.emoji}</span>
+                          <span className="truncate text-[9px] text-slate-300">{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {canShowCards && (
                 <button
                   type="button"
-                  onClick={leaveTable}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 active:scale-[0.98]"
+                  onClick={requestShowCards}
+                  className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 active:scale-[0.98]"
                 >
-                  <Home className="h-3.5 w-3.5" />
-                  <span>返回大厅</span>
+                  <Eye className="h-3 w-3" />
+                  <span>亮牌</span>
                 </button>
-              </div>
+              )}
+
+              {canRabbitHunt && (
+                <button
+                  type="button"
+                  onClick={requestRabbitHunt}
+                  className="flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25 active:scale-[0.98]"
+                >
+                  <span>🐰 猎兔</span>
+                </button>
+              )}
+
+              {canStartHand && (mode !== 'guest' || gameState.phase === 'waiting') && (
+                <button
+                  type="button"
+                  onClick={startNextHand}
+                  className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>{gameState.handNumber === 0 ? '开始发牌' : '下一手'}</span>
+                </button>
+              )}
             </div>
-          ) : (
-            isBusted &&
-            !isTournament && (
-              <button
-                type="button"
-                onClick={requestRebuy}
-                className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>补充积分</span>
-              </button>
-            )
-          )}
-          {canStartHand && (mode !== 'guest' || gameState.phase === 'waiting') && (
-            <button
-              type="button"
-              onClick={startNextHand}
-              className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>{gameState.handNumber === 0 ? '开始发牌' : '下一手'}</span>
-            </button>
-          )}
-          {hostOffline && (
-            <button
-              type="button"
-              onClick={leaveTable}
-              className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-600"
-            >
-              返回大厅
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Turn Action Controls */}
-      {legal && !hostOffline && (
-        <div className="mt-2 space-y-1.5 border-t border-slate-800/90 pt-2">
-          {/* Primary Row: Fold / Check or Call / Submit Bet-Raise */}
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              disabled={!legal.canFold}
-              onClick={() => performAction({ type: 'fold' })}
-              className="rounded-lg border border-rose-500/40 bg-rose-950/50 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60 active:scale-[0.98] disabled:opacity-40"
-            >
-              弃牌
-            </button>
-
-            {legal.canCheck ? (
-              <button
-                type="button"
-                onClick={() => performAction({ type: 'check' })}
-                className="rounded-lg border border-sky-500/40 bg-sky-950/50 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98]"
-              >
-                过牌
-              </button>
+            {isTournamentEliminated ? (
+              <div className="flex flex-col items-end gap-1.5">
+                <span className="rounded-md border border-rose-500/40 bg-rose-950/60 px-2 py-0.5 text-[11px] font-bold text-rose-200">
+                  已淘汰 · 第 {eliminationRank} 名
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {mode !== 'guest' && (
+                    <button
+                      type="button"
+                      onClick={handlePlayAgain}
+                      className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>再来一局</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={leaveTable}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 active:scale-[0.98]"
+                  >
+                    <Home className="h-3.5 w-3.5" />
+                    <span>返回大厅</span>
+                  </button>
+                </div>
+              </div>
             ) : (
-              <button
-                type="button"
-                disabled={!legal.canCall}
-                onClick={() => performAction({ type: 'call' })}
-                className="truncate rounded-lg border border-sky-500/40 bg-sky-950/50 px-1 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98] disabled:opacity-40"
-              >
-                跟注 {legal.callAmount}
-              </button>
+              isBusted &&
+              !isTournament && (
+                <button
+                  type="button"
+                  onClick={requestRebuy}
+                  className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>补充积分</span>
+                </button>
+              )
             )}
 
-            {canBetOrRaise ? (
+            {hostOffline && (
               <button
                 type="button"
-                onClick={handleSubmitBetOrRaise}
-                className="truncate rounded-lg bg-emerald-600 px-1 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
+                onClick={leaveTable}
+                className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-600"
               >
-                {legal.canBet ? `下注 ${betTarget}` : `加注至 ${betTarget}`}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!legal.canAllIn}
-                onClick={() => performAction({ type: 'all_in' })}
-                onMouseEnter={() => legal.canAllIn && setAllInHovered(true)}
-                onMouseLeave={() => setAllInHovered(false)}
-                onFocus={() => legal.canAllIn && setAllInHovered(true)}
-                onBlur={() => setAllInHovered(false)}
-                className={`relative overflow-visible rounded-lg border py-2 text-xs font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40 ${
-                  isAllInChargeActive
-                    ? 'animate-allin-btn-charge border-amber-300 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-500'
-                    : 'border-amber-400/35 bg-amber-600 hover:bg-amber-500'
-                }`}
-              >
-                {isAllInChargeActive && <AllInHoverSparks />}
-                <span className="relative z-10">All-in</span>
+                返回大厅
               </button>
             )}
           </div>
+        </div>
 
-          {/* Quick Raise Presets & Slider */}
-          {canBetOrRaise && (
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-4 gap-1">
+        {/* Pre-Action Toggle Pills (waiting for turn while active) */}
+        {showPreActionBar && (
+          <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-800/80 pt-2">
+            <button
+              type="button"
+              aria-pressed={preAction === 'check_fold'}
+              onClick={() =>
+                setPreAction(preAction === 'check_fold' ? null : 'check_fold')
+              }
+              className={`rounded-full border py-1.5 text-[11px] font-semibold transition active:scale-[0.98] ${
+                preAction === 'check_fold'
+                  ? 'border-rose-400/70 bg-rose-500/20 text-rose-200 shadow-sm'
+                  : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              {preAction === 'check_fold' ? '✓ 自动过/弃' : '自动过/弃'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={preAction === 'call_any'}
+              onClick={() => setPreAction(preAction === 'call_any' ? null : 'call_any')}
+              className={`rounded-full border py-1.5 text-[11px] font-semibold transition active:scale-[0.98] ${
+                preAction === 'call_any'
+                  ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 shadow-sm'
+                  : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              {preAction === 'call_any' ? '✓ 自动跟注' : '自动跟注'}
+            </button>
+          </div>
+        )}
+
+        {/* Turn Action Controls */}
+        {legal && !hostOffline && (
+          <div className="mt-2 space-y-1.5 border-t border-slate-800/90 pt-2">
+            {/* Primary Row: Fold / Check or Call / Submit Bet-Raise */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={!legal.canFold}
+                onClick={() => performAction({ type: 'fold' })}
+                className="rounded-lg border border-rose-500/40 bg-rose-950/50 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60 active:scale-[0.98] disabled:opacity-40"
+              >
+                弃牌
+              </button>
+
+              {legal.canCheck ? (
                 <button
                   type="button"
-                  onClick={() => setBetTarget(minSlider)}
-                  className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  onClick={() => performAction({ type: 'check' })}
+                  className="rounded-lg border border-sky-500/40 bg-sky-950/50 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98]"
                 >
-                  最小
+                  过牌
                 </button>
+              ) : (
                 <button
                   type="button"
-                  onClick={() =>
-                    setBetTarget(
-                      clampTarget(
-                        (gameState.currentHighestBet || 0) +
-                          Math.max(step, Math.round(totalPot * 0.5))
-                      )
-                    )
-                  }
-                  className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  disabled={!legal.canCall}
+                  onClick={() => performAction({ type: 'call' })}
+                  className="truncate rounded-lg border border-sky-500/40 bg-sky-950/50 px-1 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98] disabled:opacity-40"
                 >
-                  1/2池
+                  跟注 {legal.callAmount}
                 </button>
+              )}
+
+              {canBetOrRaise ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    setBetTarget(
-                      clampTarget(
-                        (gameState.currentHighestBet || 0) + Math.max(step, totalPot)
-                      )
-                    )
-                  }
-                  className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  onClick={handleSubmitBetOrRaise}
+                  className="truncate rounded-lg bg-emerald-600 px-1 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                 >
-                  底池
+                  {legal.canBet ? `下注 ${betTarget}` : `加注至 ${betTarget}`}
                 </button>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setBetTarget(maxSlider)}
+                  disabled={!legal.canAllIn}
+                  onClick={() => performAction({ type: 'all_in' })}
                   onMouseEnter={() => legal.canAllIn && setAllInHovered(true)}
                   onMouseLeave={() => setAllInHovered(false)}
                   onFocus={() => legal.canAllIn && setAllInHovered(true)}
                   onBlur={() => setAllInHovered(false)}
-                  className={`relative overflow-visible rounded border py-1 text-[11px] font-semibold transition ${
+                  className={`relative overflow-visible rounded-lg border py-2 text-xs font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40 ${
                     isAllInChargeActive
-                      ? 'animate-allin-btn-charge border-amber-300 bg-gradient-to-r from-amber-500/35 via-rose-500/35 to-amber-500/35 text-amber-100'
-                      : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                      ? 'animate-allin-btn-charge border-amber-300 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-500'
+                      : 'border-amber-400/35 bg-amber-600 hover:bg-amber-500'
                   }`}
                 >
                   {isAllInChargeActive && <AllInHoverSparks />}
                   <span className="relative z-10">All-in</span>
                 </button>
-              </div>
-
-              {maxSlider > minSlider && (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={minSlider}
-                    max={maxSlider}
-                    step={Math.max(1, Math.min(step, maxSlider - minSlider))}
-                    value={betTarget}
-                    onChange={(e) => setBetTarget(Number(e.target.value))}
-                    aria-label="加注金额"
-                    className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-500"
-                  />
-                  <span className="w-14 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums text-emerald-300">
-                    {betTarget}
-                  </span>
-                </div>
               )}
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Quick Raise Presets & Slider */}
+            {canBetOrRaise && (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-4 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setBetTarget(minSlider)}
+                    className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  >
+                    最小
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBetTarget(
+                        clampTarget(
+                          (gameState.currentHighestBet || 0) +
+                            Math.max(step, Math.round(totalPot * 0.5))
+                        )
+                      )
+                    }
+                    className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  >
+                    1/2池
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBetTarget(
+                        clampTarget(
+                          (gameState.currentHighestBet || 0) + Math.max(step, totalPot)
+                        )
+                      )
+                    }
+                    className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  >
+                    底池
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBetTarget(maxSlider)}
+                    onMouseEnter={() => legal.canAllIn && setAllInHovered(true)}
+                    onMouseLeave={() => setAllInHovered(false)}
+                    onFocus={() => legal.canAllIn && setAllInHovered(true)}
+                    onBlur={() => setAllInHovered(false)}
+                    className={`relative overflow-visible rounded border py-1 text-[11px] font-semibold transition ${
+                      isAllInChargeActive
+                        ? 'animate-allin-btn-charge border-amber-300 bg-gradient-to-r from-amber-500/35 via-rose-500/35 to-amber-500/35 text-amber-100'
+                        : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    }`}
+                  >
+                    {isAllInChargeActive && <AllInHoverSparks />}
+                    <span className="relative z-10">All-in</span>
+                  </button>
+                </div>
+
+                {maxSlider > minSlider && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={minSlider}
+                      max={maxSlider}
+                      step={Math.max(1, Math.min(step, maxSlider - minSlider))}
+                      value={betTarget}
+                      onChange={(e) => setBetTarget(Number(e.target.value))}
+                      aria-label="加注金额"
+                      className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-500"
+                    />
+                    <span className="w-14 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums text-emerald-300">
+                      {betTarget}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </footer>
   );
 }

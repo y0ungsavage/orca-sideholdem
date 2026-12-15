@@ -1,9 +1,11 @@
 import type { CSSProperties } from 'react';
-import type { PlayerState } from '../engine/types';
-import { useTableStore } from '../store/useTableStore';
+import type { PlayerState, ShowdownResult } from '../engine/types';
+import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
+import { EMOTE_META_MAP } from './emotes';
+import { useTurnCountdown } from './useTurnCountdown';
 
 interface SeatPosition {
   left: number;
@@ -94,11 +96,55 @@ function getCompactStatus(player: PlayerState): { label: string; className: stri
   }
 }
 
+function buildWinnerSummary(
+  result: ShowdownResult | null,
+  players: PlayerState[]
+): { names: string; handName: string | null; amount: number } | null {
+  if (!result) return null;
+  const entries = Object.entries(result.totalPayouts).filter(([, amt]) => amt > 0);
+  if (entries.length === 0) return null;
+  const winnerNames = entries
+    .map(([pid]) => players.find((p) => p.id === pid)?.name ?? '玩家')
+    .join(' & ');
+  const topAmount = Math.max(...entries.map(([, amt]) => amt));
+  const topPid = entries.find(([, amt]) => amt === topAmount)?.[0];
+  const topHand = result.handResults.find((hr) => hr.playerId === topPid);
+  return {
+    names: winnerNames,
+    handName: topHand?.handName ?? null,
+    amount: topAmount,
+  };
+}
+
+function EmoteBubble({
+  playerId,
+  emote,
+}: {
+  playerId: string;
+  emote: ActiveEmote | undefined;
+}) {
+  if (!emote || emote.expiresAt <= Date.now()) return null;
+  const meta = EMOTE_META_MAP[emote.emoteId];
+  if (!meta) return null;
+  return (
+    <div
+      key={`${playerId}-${emote.expiresAt}`}
+      className="pointer-events-none absolute -top-7 left-1/2 z-40 animate-emote-pop-float whitespace-nowrap rounded-full border border-white/20 bg-slate-950/85 px-2 py-0.5 text-[10px] font-semibold text-white shadow-lg backdrop-blur-md"
+    >
+      <span className="mr-0.5">{meta.emoji}</span>
+      <span>{meta.label}</span>
+    </div>
+  );
+}
+
 export function PlayerList() {
   const gameState = useTableStore((s) => s.gameState);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const mode = useTableStore((s) => s.mode);
   const hostOffline = useTableStore((s) => s.hostOffline);
+  const activeEmotes = useTableStore((s) => s.activeEmotes);
+  const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
+  const countdown = useTurnCountdown(turnDeadlineAt);
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
 
   if (!gameState) {
@@ -132,6 +178,9 @@ export function PlayerList() {
   const totalPot = gameState.pots.reduce((sum, pot) => sum + pot.amount, 0);
   const sidePotCount = Math.max(0, gameState.pots.length - 1);
   const showdown = gameState.showdownResult;
+  const secondShowdown = gameState.secondShowdownResult;
+  const isRunItTwice = gameState.secondBoard !== null;
+  const hasRabbitCards = !isRunItTwice && gameState.rabbitCards.length > 0;
   const isShortDeck = gameState.config.variant === 'short_deck';
   const squidEnabled = gameState.config.squidGameEnabled;
   const zeroSquidCount = squidEnabled
@@ -146,26 +195,15 @@ export function PlayerList() {
   const squidSettlement = squidEnabled ? gameState.lastSquidSettlement : null;
 
   // Build compact winner summary for the center banner at showdown
-  let winnerBanner: { names: string; handName: string | null; amount: number } | null = null;
-  if (gameState.phase === 'showdown' && showdown) {
-    const entries = Object.entries(showdown.totalPayouts).filter(([, amt]) => amt > 0);
-    if (entries.length > 0) {
-      const winnerNames = entries
-        .map(([pid]) => gameState.players.find((p) => p.id === pid)?.name ?? '玩家')
-        .join(' & ');
-      const topAmount = Math.max(...entries.map(([, amt]) => amt));
-      const topPid = entries.find(([, amt]) => amt === topAmount)?.[0];
-      const topHand = showdown.handResults.find((hr) => hr.playerId === topPid);
-      winnerBanner = {
-        names: winnerNames,
-        handName: topHand?.handName ?? null,
-        amount: topAmount,
-      };
-    }
-  }
+  const winnerBanner =
+    gameState.phase === 'showdown' ? buildWinnerSummary(showdown, gameState.players) : null;
+  const secondWinnerBanner =
+    gameState.phase === 'showdown' ? buildWinnerSummary(secondShowdown, gameState.players) : null;
 
   const heroIsTurn = Boolean(hero && gameState.activePlayerId === hero.id);
-  const heroPayout = hero ? (showdown?.totalPayouts[hero.id] ?? 0) : 0;
+  const heroPayout = hero
+    ? (showdown?.totalPayouts[hero.id] ?? 0) + (secondShowdown?.totalPayouts[hero.id] ?? 0)
+    : 0;
   const heroIsWinner = heroPayout > 0;
   const heroStatus = hero ? getCompactStatus(hero) : null;
   const handActive = gameState.phase !== 'waiting' && gameState.phase !== 'showdown';
@@ -226,25 +264,94 @@ export function PlayerList() {
                   )}
                 </div>
 
-                {/* 5 Community Cards */}
-                <div className="flex items-center justify-center gap-[3px]">
-                  {[0, 1, 2, 3, 4].map((idx) => (
-                    <CardView
-                      key={idx}
-                      card={gameState.communityCards[idx] ?? null}
-                      size="sm"
-                    />
-                  ))}
-                </div>
+                {/* Community Cards: Single Board (+ Rabbit Hunt) or Run It Twice Dual Board */}
+                {isRunItTwice ? (
+                  <div className="flex flex-col items-center gap-1">
+                    <div className="flex flex-col items-center gap-0.5">
+                      <span className="text-[7px] font-semibold tracking-wider text-emerald-200/75">
+                        第 1 组
+                      </span>
+                      <div className="flex items-center justify-center gap-[2.5px]">
+                        {[0, 1, 2, 3, 4].map((idx) => (
+                          <CardView
+                            key={`b1-${idx}`}
+                            card={gameState.communityCards[idx] ?? null}
+                            size="mini"
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-center gap-0.5">
+                      <span className="text-[7px] font-semibold tracking-wider text-amber-200/80">
+                        第 2 组
+                      </span>
+                      <div className="flex items-center justify-center gap-[2.5px]">
+                        {[0, 1, 2, 3, 4].map((idx) => (
+                          <CardView
+                            key={`b2-${idx}`}
+                            card={gameState.secondBoard?.[idx] ?? null}
+                            size="mini"
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-0.5">
+                    <div className="flex items-center justify-center gap-[3px]">
+                      {[0, 1, 2, 3, 4].map((idx) => {
+                        const liveCard = gameState.communityCards[idx];
+                        if (liveCard) {
+                          return <CardView key={idx} card={liveCard} size="sm" />;
+                        }
+                        const rabbitIdx = idx - gameState.communityCards.length;
+                        const rabbitCard =
+                          hasRabbitCards && rabbitIdx >= 0
+                            ? gameState.rabbitCards[rabbitIdx]
+                            : undefined;
+                        if (rabbitCard) {
+                          return (
+                            <div
+                              key={idx}
+                              className="rounded-[5px] border border-dashed border-cyan-400/70 bg-emerald-950/35 p-[1px] opacity-90"
+                            >
+                              <CardView card={rabbitCard} size="sm" />
+                            </div>
+                          );
+                        }
+                        return <CardView key={idx} card={null} size="sm" />;
+                      })}
+                    </div>
+                    {hasRabbitCards && (
+                      <span className="rounded-full border border-cyan-400/40 bg-slate-950/75 px-1.5 py-[1px] text-[8px] font-semibold text-cyan-200">
+                        🐰 猎兔
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Showdown Winner Banner */}
-                {winnerBanner && (
+                {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
+                  <div className="mt-0.5 flex max-w-[180px] flex-col items-center gap-0.5">
+                    {winnerBanner && (
+                      <div className="max-w-full truncate rounded-full border border-amber-400/50 bg-slate-950/85 px-2 py-0.5 text-center text-[9px] font-bold text-amber-300 shadow-md">
+                        1组 {winnerBanner.names} +{winnerBanner.amount.toLocaleString('en-US')}
+                      </div>
+                    )}
+                    {secondWinnerBanner && (
+                      <div className="max-w-full truncate rounded-full border border-emerald-400/50 bg-slate-950/85 px-2 py-0.5 text-center text-[9px] font-bold text-emerald-300 shadow-md">
+                        2组 {secondWinnerBanner.names} +
+                        {secondWinnerBanner.amount.toLocaleString('en-US')}
+                      </div>
+                    )}
+                  </div>
+                ) : winnerBanner ? (
                   <div className="mt-0.5 max-w-[178px] truncate rounded-full border border-amber-400/50 bg-slate-950/85 px-2.5 py-0.5 text-center text-[10px] font-bold text-amber-300 shadow-md">
                     {winnerBanner.names}
                     {winnerBanner.handName ? ` · ${winnerBanner.handName}` : ''} +
                     {winnerBanner.amount.toLocaleString('en-US')}
                   </div>
-                )}
+                ) : null}
 
                 {/* Squid Game Settlement Line */}
                 {squidSettlement && (
@@ -264,7 +371,9 @@ export function PlayerList() {
           const isActiveTurn = gameState.activePlayerId === player.id;
           const isFolded = player.status === 'folded';
           const isDimmed = isFolded || player.status === 'busted' || player.status === 'sitting_out';
-          const payout = showdown?.totalPayouts[player.id] ?? 0;
+          const payout =
+            (showdown?.totalPayouts[player.id] ?? 0) +
+            (secondShowdown?.totalPayouts[player.id] ?? 0);
           const isWinner = payout > 0;
           const statusBadge = getCompactStatus(player);
           const showHoleCards = player.holeCards !== null;
@@ -276,6 +385,8 @@ export function PlayerList() {
               style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
               className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
             >
+              <EmoteBubble playerId={player.id} emote={activeEmotes[player.id]} />
+
               {/* Opponent Seat Pill */}
               <div
                 className={`relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition ${
@@ -375,6 +486,16 @@ export function PlayerList() {
                     {statusBadge.label}
                   </div>
                 ) : null}
+
+                {/* Active P2P Countdown Bar */}
+                {countdown && isActiveTurn && (
+                  <div className="mt-0.5 h-[2.5px] w-full overflow-hidden rounded-full bg-slate-800/90">
+                    <div
+                      style={{ width: `${countdown.progressPct}%` }}
+                      className={`h-full transition-[width] duration-200 ease-linear ${countdown.barColorClass}`}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* In-Table Bet Chip pushed inward */}
@@ -410,6 +531,8 @@ export function PlayerList() {
         {/* Hero Seat at 6 o'clock Rail Edge */}
         {hero && (
           <div className="absolute bottom-1 left-1/2 z-20 -translate-x-1/2">
+            <EmoteBubble playerId={hero.id} emote={activeEmotes[hero.id]} />
+
             {/* Hero's In-Table Bet Chip pushed onto lower felt */}
             {hero.currentBet > 0 && (
               <div className="pointer-events-none absolute -top-6 left-1/2 z-30 -translate-x-1/2">

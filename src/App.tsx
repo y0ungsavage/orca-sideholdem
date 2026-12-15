@@ -1,5 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import {
+  playAllIn,
+  playCheck,
+  playChips,
+  playDeal,
+  playFold,
+  playYourTurn,
+  setSoundEnabled,
+  unlockAudio,
+} from './audio/soundEngine';
 import { ActionBar } from './components/ActionBar';
 import { ChampionOverlay } from './components/ChampionOverlay';
 import { Lobby } from './components/Lobby';
@@ -18,9 +28,14 @@ export function App() {
   const gameState = useTableStore((s) => s.gameState);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const notices = useTableStore((s) => s.notices);
+  const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
   const initSettings = useTableStore((s) => s.initSettings);
   const dismissNotice = useTableStore((s) => s.dismissNotice);
   const leaveTable = useTableStore((s) => s.leaveTable);
+
+  const prevHandNumberRef = useRef<number>(0);
+  const prevActionKeyRef = useRef<string | null>(null);
+  const prevActivePlayerRef = useRef<string | null>(null);
 
   useEffect(() => {
     void initSettings();
@@ -28,6 +43,71 @@ export function App() {
       leaveTable();
     };
   }, [initSettings, leaveTable]);
+
+  useEffect(() => {
+    setSoundEnabled(soundEnabled);
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleUnlock = () => {
+      unlockAudio();
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true, once: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!gameState || mode === 'lobby') {
+      prevHandNumberRef.current = 0;
+      prevActionKeyRef.current = null;
+      prevActivePlayerRef.current = null;
+      return;
+    }
+
+    if (gameState.handNumber > prevHandNumberRef.current && gameState.handNumber > 0) {
+      playDeal();
+    }
+    prevHandNumberRef.current = gameState.handNumber;
+
+    const action = gameState.lastAction;
+    const actionKey = action
+      ? `${gameState.handNumber}:${action.street}:${action.playerId}:${action.type}:${action.amount}`
+      : null;
+
+    if (action && actionKey !== prevActionKeyRef.current) {
+      switch (action.type) {
+        case 'check':
+          playCheck();
+          break;
+        case 'fold':
+          playFold();
+          break;
+        case 'all_in':
+          playAllIn();
+          break;
+        case 'call':
+        case 'bet':
+        case 'raise':
+          playChips();
+          break;
+      }
+    }
+    prevActionKeyRef.current = actionKey;
+
+    const isHandActive = gameState.phase !== 'waiting' && gameState.phase !== 'showdown';
+    const isMyTurnNow = isHandActive && gameState.activePlayerId === localPlayerId;
+    const wasMyTurn = prevActivePlayerRef.current === localPlayerId;
+
+    if (isMyTurnNow && !wasMyTurn) {
+      playYourTurn();
+    }
+    prevActivePlayerRef.current = isHandActive ? gameState.activePlayerId : null;
+  }, [gameState, localPlayerId, mode]);
 
   const showChampionOverlay = Boolean(
     gameState &&

@@ -287,6 +287,34 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
           />
         </button>
       </div>
+
+      {/* Run It Twice iOS Pill Toggle */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2.5">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-white">All-in 发两次 (Run It Twice)</div>
+          <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
+            全下跑牌发两套公共牌，底池对半结算
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.runItTwiceEnabled}
+          aria-label="All-in 发两次开关"
+          onClick={() => updateSettings({ runItTwiceEnabled: !settings.runItTwiceEnabled })}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+            settings.runItTwiceEnabled
+              ? 'border-emerald-400 bg-emerald-500'
+              : 'border-white/15 bg-slate-700'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+              settings.runItTwiceEnabled ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
+      </div>
     </div>
   );
 }

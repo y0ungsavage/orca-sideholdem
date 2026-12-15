@@ -2,16 +2,20 @@ import { useState } from 'react';
 import { Check, Copy, LogOut, X } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
+import { LogLedgerDrawer } from './LogLedgerDrawer';
 
 export function TableHeader() {
   const mode = useTableStore((s) => s.mode);
   const roomCode = useTableStore((s) => s.roomCode);
   const peerCount = useTableStore((s) => s.peerCount);
   const gameState = useTableStore((s) => s.gameState);
+  const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
+  const updateSettings = useTableStore((s) => s.updateSettings);
   const leaveTable = useTableStore((s) => s.leaveTable);
 
   const [copied, setCopied] = useState(false);
   const [peekOpen, setPeekOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const handleCopyCode = async () => {
     if (!roomCode) return;
@@ -40,9 +44,9 @@ export function TableHeader() {
 
   return (
     <header className="relative z-40 shrink-0 border-b border-slate-800/90 bg-slate-950/95 px-2 py-1.5 backdrop-blur">
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1">
-          {/* Top-Left Hover-Peek Hand Rankings Trigger + Semi-Transparent Overlay */}
+      <div className="flex items-center justify-between gap-1">
+        {/* Left: Hand Rankings Peek + Optional P2P Room Code */}
+        <div className="flex min-w-0 shrink-0 items-center gap-1">
           <div
             className="relative shrink-0"
             onMouseEnter={() => setPeekOpen(true)}
@@ -53,7 +57,7 @@ export function TableHeader() {
               onClick={() => setPeekOpen((v) => !v)}
               aria-expanded={peekOpen}
               aria-label="查看牌型大小"
-              className={`flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+              className={`flex shrink-0 items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
                 peekOpen
                   ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                   : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-200 hover:border-emerald-400/55 hover:bg-emerald-500/25'
@@ -94,70 +98,98 @@ export function TableHeader() {
               type="button"
               onClick={handleCopyCode}
               title="点击复制房间号"
-              className="flex shrink-0 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-300 transition hover:bg-sky-500/25"
+              className="flex shrink-0 items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-300 transition hover:bg-sky-500/25"
             >
-              <span>房 {roomCode}</span>
+              <span>{roomCode}</span>
               {copied ? (
                 <Check className="h-2.5 w-2.5 text-emerald-400" />
               ) : (
                 <Copy className="h-2.5 w-2.5" />
               )}
               <span className="font-sans font-normal text-sky-200/75">
-                · {peerCount + 1}人
+                ·{peerCount + 1}
               </span>
             </button>
           )}
+        </div>
 
-          {gameState && (
-            <span
-              className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                isShortDeck
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-700 bg-slate-800/80 text-slate-300'
-              }`}
-            >
-              {isShortDeck ? '短牌 6+' : '长牌'}
-            </span>
-          )}
-
+        {/* Center: Compact Blinds / Level / Squid Pill */}
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
           {squidEnabled && (
             <span
               title="尚未获得鱿鱼的存活玩家数"
-              className="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"
+              className="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-1 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"
             >
-              🦑 剩 {zeroSquidCount}
+              🦑{zeroSquidCount}
             </span>
           )}
 
           {gameState && gameState.config.mode === 'tournament' ? (
             <span className="min-w-0 truncate rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200">
-              Lv.{gameState.blindLevel} · 盲注 {gameState.config.smallBlind}/
+              Lv.{gameState.blindLevel} · {gameState.config.smallBlind}/
               {gameState.config.bigBlind}
               {gameState.handsUntilNextBlind !== null
-                ? ` · ${gameState.handsUntilNextBlind}手升盲`
+                ? ` (${gameState.handsUntilNextBlind})`
                 : ''}
             </span>
           ) : gameState ? (
-            <span className="min-w-0 truncate text-[10px] tabular-nums text-slate-400">
-              第{gameState.handNumber}手 · 盲注{gameState.config.smallBlind}/
+            <span className="min-w-0 truncate rounded-md border border-slate-700/70 bg-slate-900/80 px-1.5 py-0.5 text-[10px] tabular-nums text-slate-300">
+              #{gameState.handNumber} · {gameState.config.smallBlind}/
               {gameState.config.bigBlind}
             </span>
           ) : null}
         </div>
 
-        <button
-          type="button"
-          onClick={leaveTable}
-          className="flex shrink-0 items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900 px-2 py-1 text-[10px] font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
-        >
-          <LogOut className="h-3 w-3" />
-          <span>退出</span>
-        </button>
+        {/* Right: Log Drawer Toggle, Sound Mute Toggle, Exit */}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((v) => !v)}
+            aria-expanded={drawerOpen}
+            aria-label="打开日志与账本"
+            title="本局日志与积分账本"
+            className={`flex h-6 w-6 items-center justify-center rounded-md border text-[11px] transition ${
+              drawerOpen
+                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700/80 bg-slate-900 text-slate-200 hover:border-slate-600'
+            }`}
+          >
+            <span aria-hidden="true">📜</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateSettings({ soundEnabled: !soundEnabled })}
+            aria-pressed={soundEnabled}
+            aria-label={soundEnabled ? '静音' : '开启音效'}
+            title={soundEnabled ? '点击静音' : '点击开启音效'}
+            className={`flex h-6 w-6 items-center justify-center rounded-md border text-[11px] transition ${
+              soundEnabled
+                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/55'
+                : 'border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-600'
+            }`}
+          >
+            <span aria-hidden="true">{soundEnabled ? '🔊' : '🔇'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={leaveTable}
+            aria-label="退出牌桌"
+            title="退出牌桌"
+            className="flex h-6 items-center gap-0.5 rounded-md border border-slate-700/80 bg-slate-900 px-1.5 text-[10px] font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+          >
+            <LogOut className="h-3 w-3" />
+            <span className="hidden min-[390px]:inline">退出</span>
+          </button>
+        </div>
       </div>
 
       <p className="mt-0.5 text-center text-[9px] tracking-wide text-slate-500">
         纯积分娱乐，无金钱交易
       </p>
+
+      {drawerOpen && <LogLedgerDrawer onClose={() => setDrawerOpen(false)} />}
     </header>
   );
 }
