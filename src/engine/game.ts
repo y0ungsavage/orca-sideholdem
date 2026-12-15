@@ -12,10 +12,12 @@ import type {
   LegalActions,
   PlayerActionInput,
   PlayerState,
+  Pot,
   PotPayout,
   Rng,
   SeatSetupInput,
   ShowdownHandResult,
+  ShowdownResult,
   TableConfig,
 } from './types';
 
@@ -35,6 +37,7 @@ export const DEFAULT_TABLE_CONFIG: TableConfig = {
   rebuyAmount: 1000,
   blindIntervalHands: 0,
   squidGameEnabled: false,
+  runItTwiceEnabled: false,
 };
 
 const MAX_TOTAL_TABLE_POINTS = Number.MAX_SAFE_INTEGER; // CHANGED
@@ -68,6 +71,24 @@ function clonePlayer(p: PlayerState): PlayerState {
   };
 }
 
+function cloneShowdownResult(result: ShowdownResult | null): ShowdownResult | null {
+  if (!result) return null;
+  return {
+    endedByFold: result.endedByFold,
+    handResults: result.handResults.map((hr) => ({
+      ...hr,
+      holeCards: [{ ...hr.holeCards[0] }, { ...hr.holeCards[1] }],
+      bestFiveCards: hr.bestFiveCards.map((c) => ({ ...c })),
+    })),
+    potPayouts: result.potPayouts.map((pp) => ({
+      ...pp,
+      winnerIds: [...pp.winnerIds],
+      payouts: { ...pp.payouts },
+    })),
+    totalPayouts: { ...result.totalPayouts },
+  };
+}
+
 function cloneState(state: GameState): GameState {
   return {
     ...state,
@@ -80,28 +101,17 @@ function cloneState(state: GameState): GameState {
       eligiblePlayerIds: [...pot.eligiblePlayerIds],
     })),
     lastAction: state.lastAction ? { ...state.lastAction } : null,
-    showdownResult: state.showdownResult
-      ? {
-          endedByFold: state.showdownResult.endedByFold,
-          handResults: state.showdownResult.handResults.map((hr) => ({
-            ...hr,
-            holeCards: [{ ...hr.holeCards[0] }, { ...hr.holeCards[1] }],
-            bestFiveCards: hr.bestFiveCards.map((c) => ({ ...c })),
-          })),
-          potPayouts: state.showdownResult.potPayouts.map((pp) => ({
-            ...pp,
-            winnerIds: [...pp.winnerIds],
-            payouts: { ...pp.payouts },
-          })),
-          totalPayouts: { ...state.showdownResult.totalPayouts },
-        }
-      : null,
+    showdownResult: cloneShowdownResult(state.showdownResult),
     lastSquidSettlement: state.lastSquidSettlement
       ? {
           ...state.lastSquidSettlement,
           payouts: { ...state.lastSquidSettlement.payouts },
         }
       : null,
+    revealedPlayerIds: [...state.revealedPlayerIds],
+    rabbitCards: state.rabbitCards.map((c) => ({ ...c })),
+    secondBoard: state.secondBoard ? state.secondBoard.map((c) => ({ ...c })) : null,
+    secondShowdownResult: cloneShowdownResult(state.secondShowdownResult),
   };
 }
 
@@ -145,6 +155,9 @@ function validateConfig(config: TableConfig): void {
   }
   if (typeof config.squidGameEnabled !== 'boolean') {
     throw new Error('squidGameEnabled must be a boolean');
+  }
+  if (typeof config.runItTwiceEnabled !== 'boolean') {
+    throw new Error('runItTwiceEnabled must be a boolean');
   }
 }
 
@@ -320,6 +333,10 @@ export function createTable(options: CreateTableOptions = {}): GameState {
     tournamentWinnerId: null,
     squidRound: 1,
     lastSquidSettlement: null,
+    revealedPlayerIds: [],
+    rabbitCards: [],
+    secondBoard: null,
+    secondShowdownResult: null,
   };
 }
 
@@ -432,15 +449,22 @@ function resolveSquidGame(state: GameState): void {
     return;
   }
 
-  // 1. Award squids to main-pot winner(s) who still have chips
+  // 1. Award squids to main-pot winner(s) who still have chips (deduplicated across Run It Twice boards)
   const mainPot = state.pots.find((pot) => pot.isMain) ?? state.pots[0];
-  const mainPotPayout = mainPot
-    ? state.showdownResult.potPayouts.find((pp) => pp.potId === mainPot.id) ??
-      state.showdownResult.potPayouts[0]
-    : state.showdownResult.potPayouts[0];
+  const mainWinnerIdSet = new Set<string>();
+  const collectMainWinners = (result: ShowdownResult | null) => {
+    if (!result) return;
+    const mainPotPayout = mainPot
+      ? result.potPayouts.find((pp) => pp.potId === mainPot.id) ?? result.potPayouts[0]
+      : result.potPayouts[0];
+    for (const id of mainPotPayout?.winnerIds ?? []) {
+      mainWinnerIdSet.add(id);
+    }
+  };
+  collectMainWinners(state.showdownResult);
+  collectMainWinners(state.secondShowdownResult);
 
-  const mainWinnerIds = mainPotPayout?.winnerIds ?? [];
-  for (const winnerId of mainWinnerIds) {
+  for (const winnerId of mainWinnerIdSet) {
     const winner = state.players.find((p) => p.id === winnerId);
     if (winner && winner.stack > 0) {
       winner.squidCount += 1;
@@ -523,48 +547,12 @@ function resolveSquidGame(state: GameState): void {
   }
 }
 
-function resolveShowdown(state: GameState): void {
-  const contenders = state.players.filter(
-    (p) => p.status === 'active' || p.status === 'all_in'
-  );
-  state.pots = calculatePots(state.players);
-  state.activePlayerId = null;
-  state.phase = 'showdown';
-
-  if (contenders.length === 1) {
-    const soleWinner = contenders[0];
-    const potPayouts: PotPayout[] = [];
-    const totalPayouts: Record<string, number> = {};
-
-    for (const pot of state.pots) {
-      potPayouts.push({
-        potId: pot.id,
-        potAmount: pot.amount,
-        winnerIds: [soleWinner.id],
-        payouts: { [soleWinner.id]: pot.amount },
-      });
-      totalPayouts[soleWinner.id] = (totalPayouts[soleWinner.id] ?? 0) + pot.amount;
-    }
-
-    soleWinner.stack += totalPayouts[soleWinner.id] ?? 0;
-
-    for (const p of state.players) {
-      p.totalCommitted = 0; // CHANGED: The payout has returned these points to stacks.
-      if (p.stack === 0) p.status = 'busted';
-    }
-
-    state.showdownResult = {
-      endedByFold: true,
-      handResults: [],
-      potPayouts,
-      totalPayouts,
-    };
-    resolveSquidGame(state);
-    updateTournamentWinner(state);
-    return;
-  }
-
-  // Evaluate each contender's 7-card hand
+function evaluateShowdownBoard(
+  state: GameState,
+  contenders: readonly PlayerState[],
+  board: readonly Card[],
+  potAmountForPot: (pot: Pot) => number
+): ShowdownResult {
   const evaluatedByPlayer = new Map<string, EvaluatedHand>();
   const handResults: ShowdownHandResult[] = [];
 
@@ -574,7 +562,7 @@ function resolveShowdown(state: GameState): void {
     }
     const evaluated = evaluateBestHand(
       player.holeCards,
-      state.communityCards,
+      board,
       state.config.variant ?? 'standard'
     );
     evaluatedByPlayer.set(player.id, evaluated);
@@ -598,9 +586,10 @@ function resolveShowdown(state: GameState): void {
       })
       .filter((entry): entry is { playerId: string; evaluated: EvaluatedHand } => entry !== null);
 
+    const potAmount = potAmountForPot(pot);
     const winnerIds = findWinningEvaluatedHands(eligibleEntries);
     const payouts = distributePotPayout(
-      pot.amount,
+      potAmount,
       winnerIds,
       state.players,
       state.dealerSeatIndex,
@@ -609,7 +598,7 @@ function resolveShowdown(state: GameState): void {
 
     potPayouts.push({
       potId: pot.id,
-      potAmount: pot.amount,
+      potAmount,
       winnerIds,
       payouts,
     });
@@ -619,8 +608,20 @@ function resolveShowdown(state: GameState): void {
     }
   }
 
+  return {
+    endedByFold: false,
+    handResults,
+    potPayouts,
+    totalPayouts,
+  };
+}
+
+function finalizeShowdownPayouts(
+  state: GameState,
+  combinedPayouts: Record<string, number>
+): void {
   for (const player of state.players) {
-    const won = totalPayouts[player.id] ?? 0;
+    const won = combinedPayouts[player.id] ?? 0;
     if (won > 0) {
       player.stack += won;
     }
@@ -629,15 +630,107 @@ function resolveShowdown(state: GameState): void {
       player.status = 'busted';
     }
   }
-
-  state.showdownResult = {
-    endedByFold: false,
-    handResults,
-    potPayouts,
-    totalPayouts,
-  };
   resolveSquidGame(state);
   updateTournamentWinner(state);
+}
+
+function resolveShowdown(state: GameState): void {
+  const contenders = state.players.filter(
+    (p) => p.status === 'active' || p.status === 'all_in'
+  );
+  state.pots = calculatePots(state.players);
+  state.activePlayerId = null;
+  state.phase = 'showdown';
+  state.secondBoard = null;
+  state.secondShowdownResult = null;
+
+  if (contenders.length === 1) {
+    const soleWinner = contenders[0];
+    const potPayouts: PotPayout[] = [];
+    const totalPayouts: Record<string, number> = {};
+
+    for (const pot of state.pots) {
+      potPayouts.push({
+        potId: pot.id,
+        potAmount: pot.amount,
+        winnerIds: [soleWinner.id],
+        payouts: { [soleWinner.id]: pot.amount },
+      });
+      totalPayouts[soleWinner.id] = (totalPayouts[soleWinner.id] ?? 0) + pot.amount;
+    }
+
+    state.showdownResult = {
+      endedByFold: true,
+      handResults: [],
+      potPayouts,
+      totalPayouts,
+    };
+    finalizeShowdownPayouts(state, totalPayouts);
+    return;
+  }
+
+  const result = evaluateShowdownBoard(state, contenders, state.communityCards, (pot) => pot.amount);
+  state.showdownResult = result;
+  finalizeShowdownPayouts(state, result.totalPayouts);
+}
+
+function resolveAllInRunout(state: GameState): void {
+  const contenders = state.players.filter(
+    (p) => p.status === 'active' || p.status === 'all_in'
+  );
+  const needed = 5 - state.communityCards.length;
+
+  if (
+    contenders.length >= 2 &&
+    needed > 0 &&
+    state.config.runItTwiceEnabled &&
+    state.deck.length >= needed * 2
+  ) {
+    const sharedBoard = state.communityCards.map((c) => ({ ...c }));
+    const board1Extra = state.deck.slice(0, needed).map((c) => ({ ...c }));
+    const board2Extra = state.deck.slice(needed, needed * 2).map((c) => ({ ...c }));
+    state.deck = state.deck.slice(needed * 2);
+
+    const board1 = [...sharedBoard, ...board1Extra];
+    const board2 = [...sharedBoard, ...board2Extra];
+
+    state.pots = calculatePots(state.players);
+    state.activePlayerId = null;
+    state.phase = 'showdown';
+    state.communityCards = board1;
+    state.secondBoard = board2;
+
+    const board1Result = evaluateShowdownBoard(
+      state,
+      contenders,
+      board1,
+      (pot) => Math.ceil(pot.amount / 2)
+    );
+    const board2Result = evaluateShowdownBoard(
+      state,
+      contenders,
+      board2,
+      (pot) => Math.floor(pot.amount / 2)
+    );
+
+    const combinedPayouts: Record<string, number> = {};
+    for (const [id, amount] of Object.entries(board1Result.totalPayouts)) {
+      combinedPayouts[id] = (combinedPayouts[id] ?? 0) + amount;
+    }
+    for (const [id, amount] of Object.entries(board2Result.totalPayouts)) {
+      combinedPayouts[id] = (combinedPayouts[id] ?? 0) + amount;
+    }
+
+    state.showdownResult = board1Result;
+    state.secondShowdownResult = board2Result;
+    finalizeShowdownPayouts(state, combinedPayouts);
+    return;
+  }
+
+  if (needed > 0) {
+    dealCommunityCards(state, needed);
+  }
+  resolveShowdown(state);
 }
 
 function dealCommunityCards(state: GameState, count: number): void {
@@ -670,11 +763,7 @@ function advanceStreetOrShowdown(state: GameState): void {
 
   // If 0 or 1 active players remain (others are all-in or folded), run out the board
   if (activePlayers.length <= 1) {
-    const remainingNeeded = 5 - state.communityCards.length;
-    if (remainingNeeded > 0) {
-      dealCommunityCards(state, remainingNeeded);
-    }
-    resolveShowdown(state);
+    resolveAllInRunout(state);
     return;
   }
 
@@ -869,6 +958,10 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   next.lastAction = null;
   next.showdownResult = null;
   next.lastSquidSettlement = null;
+  next.revealedPlayerIds = [];
+  next.rabbitCards = [];
+  next.secondBoard = null;
+  next.secondShowdownResult = null;
   next.pots = calculatePots(next.players);
 
   const activePlayers = next.players.filter((p) => p.status === 'active');
@@ -880,8 +973,7 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
     (activePlayers.length === 1 && activePlayers[0].currentBet >= maxAllInBet)
   ) {
     // Blinds put everyone (or all but one covering player) all-in -> run out board
-    dealCommunityCards(next, 5);
-    resolveShowdown(next);
+    resolveAllInRunout(next);
     return next;
   }
 
@@ -1164,5 +1256,50 @@ export function applyAction(
   }
 
   advanceStreetOrShowdown(next);
+  return next;
+}
+
+/**
+ * Voluntarily reveals a fold-win pot winner's hole cards during showdown (Show / Muck).
+ */
+export function revealWinningCards(state: GameState, playerId: string): GameState {
+  if (state.phase !== 'showdown' || !state.showdownResult?.endedByFold) {
+    throw new Error('Show cards is only allowed after a fold-win showdown');
+  }
+  const payout = state.showdownResult.totalPayouts[playerId] ?? 0;
+  if (payout <= 0) {
+    throw new Error(`Player ${playerId} did not win the pot and cannot reveal winning cards`);
+  }
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || player.holeCards === null) {
+    throw new Error(`Player ${playerId} has no hole cards to reveal`);
+  }
+  if (state.revealedPlayerIds.includes(playerId)) {
+    return state;
+  }
+  const next = cloneState(state);
+  next.revealedPlayerIds.push(playerId);
+  return next;
+}
+
+/**
+ * Peeks remaining community cards from the deck after a fold-win when fewer than 5 board cards were dealt.
+ */
+export function rabbitHunt(state: GameState): GameState {
+  if (state.phase !== 'showdown' || !state.showdownResult?.endedByFold) {
+    throw new Error('Rabbit hunt is only allowed after a fold-win showdown');
+  }
+  if (state.communityCards.length >= 5) {
+    throw new Error('Cannot rabbit hunt when 5 community cards are already dealt');
+  }
+  if (state.rabbitCards.length > 0) {
+    return state;
+  }
+  const needed = 5 - state.communityCards.length;
+  if (state.deck.length < needed) {
+    throw new Error('Not enough cards remaining in deck for rabbit hunt');
+  }
+  const next = cloneState(state);
+  next.rabbitCards = next.deck.slice(0, needed).map((c) => ({ ...c }));
   return next;
 }

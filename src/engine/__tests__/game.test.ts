@@ -17,7 +17,9 @@ import {
   findWinningEvaluatedHands,
   getEliminatedCount,
   getLegalActions,
+  rabbitHunt,
   rebuyPlayer,
+  revealWinningCards,
   startHand,
 } from '../index';
 import type { Card, GameState, PlayerState, Rng } from '../types';
@@ -1307,6 +1309,202 @@ describe('Texas Holdem Core Engine', () => {
       expect(state.lastSquidSettlement).toBeNull();
       expect(state.squidRound).toBe(2);
       expect(state.players.every((p) => p.squidCount === 0)).toBe(true);
+    });
+  });
+
+  describe('V6 PokerNow Suite: Show/Muck, Rabbit Hunt, and Run It Twice', () => {
+    it('supports revealWinningCards only for fold-win pot winners and resets on next hand', () => {
+      let state = createTable({
+        config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+        fillBots: true,
+      });
+      state = startHand(state, createSeededRng(701));
+
+      // Mid-hand reveal is rejected
+      const raiser = state.activePlayerId!;
+      expect(() => revealWinningCards(state, raiser)).toThrow(/fold-win/i);
+
+      state = applyAction(state, raiser, { type: 'raise', amount: 60 });
+      while (state.phase !== 'showdown' && state.activePlayerId) {
+        state = applyAction(state, state.activePlayerId, { type: 'fold' });
+      }
+
+      expect(state.phase).toBe('showdown');
+      expect(state.showdownResult?.endedByFold).toBe(true);
+
+      // Non-winner cannot reveal
+      const loser = state.players.find((p) => p.id !== raiser)!;
+      expect(() => revealWinningCards(state, loser.id)).toThrow(/did not win/i);
+
+      // Winner reveals idempotently
+      const revealed = revealWinningCards(state, raiser);
+      expect(revealed.revealedPlayerIds).toEqual([raiser]);
+      expect(revealWinningCards(revealed, raiser)).toBe(revealed);
+
+      // Next hand clears revealedPlayerIds
+      const nextHand = startHand(revealed, createSeededRng(702));
+      expect(nextHand.revealedPlayerIds).toEqual([]);
+    });
+
+    it('peeks exact remaining community cards via rabbitHunt on fold-win without altering communityCards', () => {
+      let state = createTable({
+        config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+        fillBots: true,
+      });
+      state = startHand(state, createSeededRng(801));
+
+      // Mid-hand rejected
+      expect(() => rabbitHunt(state)).toThrow(/fold-win/i);
+
+      // Fold preflop (0 community cards -> peeks 5)
+      const preflopRaiser = state.activePlayerId!;
+      state = applyAction(state, preflopRaiser, { type: 'raise', amount: 60 });
+      while (state.phase !== 'showdown' && state.activePlayerId) {
+        state = applyAction(state, state.activePlayerId, { type: 'fold' });
+      }
+      expect(state.communityCards).toHaveLength(0);
+      const expectedFive = state.deck.slice(0, 5);
+      const huntedPreflop = rabbitHunt(state);
+      expect(huntedPreflop.rabbitCards).toEqual(expectedFive);
+      expect(huntedPreflop.communityCards).toEqual([]);
+      expect(huntedPreflop.deck).toEqual(state.deck);
+      expect(rabbitHunt(huntedPreflop)).toBe(huntedPreflop);
+
+      // Next hand clears rabbitCards; test flop fold (3 community cards -> peeks 2)
+      state = startHand(huntedPreflop, createSeededRng(802));
+      expect(state.rabbitCards).toEqual([]);
+      while (state.phase === 'preflop' && state.activePlayerId) {
+        const legal = getLegalActions(state, state.activePlayerId);
+        state = applyAction(
+          state,
+          state.activePlayerId,
+          legal.canCheck ? { type: 'check' } : { type: 'call' }
+        );
+      }
+      expect(state.phase).toBe('flop');
+      expect(state.communityCards).toHaveLength(3);
+      const flopBettor = state.activePlayerId!;
+      state = applyAction(state, flopBettor, { type: 'bet', amount: 40 });
+      while (state.phase !== 'showdown' && state.activePlayerId) {
+        state = applyAction(state, state.activePlayerId, { type: 'fold' });
+      }
+      const expectedTwo = state.deck.slice(0, 2);
+      const huntedFlop = rabbitHunt(state);
+      expect(huntedFlop.rabbitCards).toEqual(expectedTwo);
+      expect(huntedFlop.communityCards).toHaveLength(3);
+    });
+
+    it('runs two boards with odd-chip conservation in Standard and Short Deck 6+ with Squid Game', () => {
+      const c = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+
+      // 1. Standard Holdem odd pot (101 chips: p0 all-in 45 + p1 calls 45 + SB dead 10? Wait: p0=50, p1=51? Let's make pot=101)
+      let std = createTable({
+        config: {
+          variant: 'standard',
+          mode: 'cash',
+          maxPlayers: 5,
+          smallBlind: 1,
+          bigBlind: 2,
+          startingStack: 100,
+          runItTwiceEnabled: true,
+        },
+        players: [
+          { id: 'p0', name: 'P0', seatIndex: 0, stack: 50 },
+          { id: 'p1', name: 'P1', seatIndex: 1, stack: 100 }, // SB=1
+          { id: 'p2', name: 'P2', seatIndex: 2, stack: 100 }, // BB=2
+          { id: 'p3', name: 'P3', seatIndex: 3, stack: 100 }, // UTG
+          { id: 'p4', name: 'P4', seatIndex: 4, stack: 100 }, // CO
+        ],
+      });
+      std = startHand(std, createSeededRng(901));
+      // p0 has AA, p3 has KK.
+      // Board 1: K on turn -> p3 wins Board 1 (51 chips); Board 2: clean -> p0 wins Board 2 (50 chips)!
+      std.players[0].holeCards = [c('A', 'spades'), c('A', 'hearts')];
+      std.players[3].holeCards = [c('K', 'spades'), c('K', 'hearts')];
+      const board1Cards = [
+        c('2', 'clubs'),
+        c('7', 'diamonds'),
+        c('9', 'hearts'),
+        c('K', 'diamonds'),
+        c('4', 'clubs'),
+      ];
+      const board2Cards = [
+        c('3', 'clubs'),
+        c('8', 'diamonds'),
+        c('J', 'hearts'),
+        c('Q', 'clubs'),
+        c('5', 'spades'),
+      ];
+      std.deck = [...board1Cards, ...board2Cards, c('6', 'spades')];
+
+      // p3 raises to 50, p4 folds, p0 calls all-in 50, p1 (SB=1) folds -> dead 1, p2 (BB=2) folds -> dead 2 => pot = 50+50+1+2 = 103 (odd!)
+      std = applyAction(std, 'p3', { type: 'raise', amount: 50 });
+      std = applyAction(std, 'p4', { type: 'fold' });
+      std = applyAction(std, 'p0', { type: 'all_in' });
+      std = applyAction(std, 'p1', { type: 'fold' });
+      std = applyAction(std, 'p2', { type: 'fold' });
+
+      expect(std.phase).toBe('showdown');
+      expect(std.communityCards).toEqual(board1Cards);
+      expect(std.secondBoard).toEqual(board2Cards);
+      expect(std.showdownResult?.totalPayouts).toEqual({ p3: 52 }); // ceil(103/2) = 52
+      expect(std.secondShowdownResult?.totalPayouts).toEqual({ p0: 51 }); // floor(103/2) = 51
+      expect(std.players.reduce((sum, p) => sum + p.stack, 0)).toBe(450);
+
+      // Next hand clears secondBoard & secondShowdownResult
+      const nextStd = startHand(std, createSeededRng(902));
+      expect(nextStd.secondBoard).toBeNull();
+      expect(nextStd.secondShowdownResult).toBeNull();
+
+      // 2. Short Deck 6+ on flop all-in + Squid Game (different winners across Board 1 & Board 2 each get +1 squid)
+      let sd = createTable({
+        config: {
+          variant: 'short_deck',
+          mode: 'cash',
+          maxPlayers: 3,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 100,
+          squidGameEnabled: true,
+          runItTwiceEnabled: true,
+        },
+        players: [
+          { id: 's0', name: 'S0', seatIndex: 0, stack: 100 },
+          { id: 's1', name: 'S1', seatIndex: 1, stack: 100 },
+          { id: 's2', name: 'S2', seatIndex: 2, stack: 100 },
+        ],
+      });
+      sd = startHand(sd, createSeededRng(903));
+      sd.players[0].holeCards = [c('A', 'spades'), c('A', 'hearts')];
+      sd.players[1].holeCards = [c('K', 'spades'), c('K', 'hearts')];
+      const flop = [c('6', 'clubs'), c('8', 'diamonds'), c('T', 'hearts')];
+      const b1TurnRiver = [c('K', 'diamonds'), c('7', 'clubs')]; // s1 hits trip Kings
+      const b2TurnRiver = [c('9', 'spades'), c('J', 'clubs')]; // s0 holds AA
+      sd.deck = [...flop, ...b1TurnRiver, ...b2TurnRiver];
+
+      // Preflop: s0 (D) calls 20, s1 (SB) calls 20, s2 (BB) checks
+      sd = applyAction(sd, 's0', { type: 'call' });
+      sd = applyAction(sd, 's1', { type: 'call' });
+      sd = applyAction(sd, 's2', { type: 'check' });
+      expect(sd.phase).toBe('flop');
+
+      // Flop: s1 all-in 80, s2 folds, s0 calls 80 (pot = 220)
+      sd = applyAction(sd, 's1', { type: 'all_in' });
+      sd = applyAction(sd, 's2', { type: 'fold' });
+      sd = applyAction(sd, 's0', { type: 'call' });
+
+      expect(sd.phase).toBe('showdown');
+      expect(sd.communityCards).toEqual([...flop, ...b1TurnRiver]);
+      expect(sd.secondBoard).toEqual([...flop, ...b2TurnRiver]);
+      expect(sd.showdownResult?.totalPayouts).toEqual({ s1: 110 });
+      expect(sd.secondShowdownResult?.totalPayouts).toEqual({ s0: 110 });
+      expect(sd.players.reduce((sum, p) => sum + p.stack, 0)).toBe(300);
+      // Squid Game: s0 and s1 each won a main pot -> each earns +1 squid, s2 loses squid settlement immediately!
+      expect(sd.lastSquidSettlement).toMatchObject({
+        round: 1,
+        loserId: 's2',
+        totalPaid: 80,
+      });
     });
   });
 });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createTable, getLegalActions, startHand } from '../../engine';
+import { applyAction, createTable, getLegalActions, rabbitHunt, revealWinningCards, startHand } from '../../engine';
 import type { Card, Rng } from '../../engine/types';
 import {
+  EMOTE_IDS,
   isProtocolMessage,
   sanitizeStateForPlayer,
   toRoomNamespace,
@@ -381,5 +382,87 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
         expect(p.holeCards).toBeNull();
       }
     }
+  });
+
+  it('validates SHOW_CARDS_REQUEST, RABBIT_HUNT_REQUEST, TABLE_EMOTE whitelist, and V6 sanitized fields', () => {
+    expect(isProtocolMessage({ type: 'SHOW_CARDS_REQUEST', playerId: 'p1' })).toBe(true);
+    expect(isProtocolMessage({ type: 'SHOW_CARDS_REQUEST', playerId: '  ' })).toBe(false);
+    expect(isProtocolMessage({ type: 'RABBIT_HUNT_REQUEST', playerId: 'p1' })).toBe(true);
+    expect(isProtocolMessage({ type: 'RABBIT_HUNT_REQUEST', playerId: '' })).toBe(false);
+
+    for (const emoteId of EMOTE_IDS) {
+      expect(
+        isProtocolMessage({
+          type: 'TABLE_EMOTE',
+          playerId: 'p1',
+          emoteId,
+          timestamp: 12345,
+        })
+      ).toBe(true);
+    }
+    expect(
+      isProtocolMessage({
+        type: 'TABLE_EMOTE',
+        playerId: 'p1',
+        emoteId: 'hacked_emote',
+        timestamp: 12345,
+      })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'TABLE_EMOTE',
+        playerId: 'p1',
+        emoteId: 'nice',
+        timestamp: Number.NaN,
+      })
+    ).toBe(false);
+
+    let state = createTable({
+      config: { maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      fillBots: true,
+    });
+    state = startHand(state, createSeededRng(77));
+    const raiser = state.activePlayerId!;
+    state = applyAction(state, raiser, { type: 'raise', amount: 60 });
+    while (state.phase !== 'showdown' && state.activePlayerId) {
+      state = applyAction(state, state.activePlayerId, { type: 'fold' });
+    }
+    state = revealWinningCards(state, raiser);
+    state = rabbitHunt(state);
+
+    const observer = state.players.find((p) => p.id !== raiser)!;
+    const snap = sanitizeStateForPlayer(state, observer.id);
+    expect('deck' in snap).toBe(false);
+    expect(snap.revealedPlayerIds).toEqual([raiser]);
+    expect(snap.rabbitCards).toHaveLength(5);
+    expect(snap.players.find((p) => p.id === raiser)!.holeCards).not.toBeNull();
+    // Other folded opponents remain redacted
+    const otherFolded = snap.players.find((p) => p.id !== raiser && p.id !== observer.id)!;
+    expect(otherFolded.holeCards).toBeNull();
+
+    expect(
+      isProtocolMessage({
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: observer.id,
+        state: snap,
+        sentAt: 500,
+      })
+    ).toBe(true);
+    expect(
+      isProtocolMessage({
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: observer.id,
+        state: { ...snap, revealedPlayerIds: [123] },
+        sentAt: 500,
+      })
+    ).toBe(false);
+    expect(
+      isProtocolMessage({
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: observer.id,
+        state: { ...snap, secondBoard: [{ rank: 'A', suit: 'spades' }] },
+        sentAt: 500,
+      })
+    ).toBe(false);
   });
 });

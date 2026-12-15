@@ -6,8 +6,11 @@ import {
   createTable,
   getBotThinkingDelayMs,
   getLegalActions,
+  rabbitHunt,
   rebuyPlayer,
+  revealWinningCards,
   startHand,
+  type GamePhase,
   type GameState,
   type GameVariant,
   type LegalActions,
@@ -17,10 +20,12 @@ import {
   type TableMode,
 } from '../engine';
 import {
+  EMOTE_IDS,
   createP2PRoomSession,
   generateRoomCode,
   normalizeRoomCode,
   sanitizeStateForPlayer,
+  type EmoteId,
   type P2PConnectionState,
   type P2PTransport,
   type ProtocolMessage,
@@ -69,6 +74,35 @@ export const TABLE_PRESETS: readonly TablePreset[] = [
 export const STACK_DEPTH_OPTIONS = [100, 200, 250] as const;
 export type StackDepthBB = (typeof STACK_DEPTH_OPTIONS)[number];
 
+export const P2P_TURN_TIMEOUT_MS = 25_000;
+export const EMOTE_DURATION_MS = 3_000;
+export const EMOTE_COOLDOWN_MS = 2_000;
+const MAX_HAND_LOG_ENTRIES = 150;
+
+export type PreActionMode = 'check_fold' | 'call_any' | null;
+
+export interface HandLogEntry {
+  id: string;
+  handNumber: number;
+  text: string;
+  timestamp: number;
+  kind: 'hand' | 'action' | 'showdown' | 'squid' | 'system';
+}
+
+export interface LedgerEntry {
+  playerId: string;
+  name: string;
+  initialStack: number;
+  totalRebuys: number;
+  currentStack: number;
+  netPoints: number;
+}
+
+export interface ActiveEmote {
+  emoteId: EmoteId;
+  expiresAt: number;
+}
+
 export interface LobbySettings {
   nickname: string;
   variant: GameVariant;
@@ -78,6 +112,8 @@ export interface LobbySettings {
   stackDepthBB: StackDepthBB;
   squidGameEnabled: boolean;
   fillBotsInHost: boolean;
+  runItTwiceEnabled: boolean;
+  soundEnabled: boolean;
 }
 
 export interface NoticeItem {
@@ -105,7 +141,23 @@ const DEFAULT_SETTINGS: LobbySettings = {
   stackDepthBB: 250,
   squidGameEnabled: false,
   fillBotsInHost: true,
+  runItTwiceEnabled: false,
+  soundEnabled: true,
 };
+
+export function formatLedgerSummary(ledger: LedgerEntry[]): string {
+  if (ledger.length === 0) {
+    return '暂无战绩记录';
+  }
+  const lines = ['SideHoldem 战绩结算 (积分)'];
+  for (const entry of ledger) {
+    const netLabel = entry.netPoints > 0 ? `+${entry.netPoints}` : `${entry.netPoints}`;
+    lines.push(
+      `${entry.name} | 初始 ${entry.initialStack} | 补充 ${entry.totalRebuys} | 当前 ${entry.currentStack} | 净胜 ${netLabel}`
+    );
+  }
+  return lines.join('\n');
+}
 
 function getPresetById(presetId: string): TablePreset {
   return TABLE_PRESETS.find((p) => p.id === presetId) ?? TABLE_PRESETS[0];
@@ -222,6 +274,7 @@ interface RuntimeContext {
   authoritativeState: GameState | null;
   transport: P2PTransport | null;
   botTimerId: ReturnType<typeof setTimeout> | null;
+  turnTimerId: ReturnType<typeof setTimeout> | null;
   guestTimeoutId: ReturnType<typeof setTimeout> | null;
   botDelayOverrideMs: number | null;
   peerToPlayerId: Map<string, string>;
@@ -229,6 +282,9 @@ interface RuntimeContext {
   pendingJoins: Map<string, PendingJoinPeer>;
   disconnectedMidHandIds: Set<string>;
   hostPeerId: string | null;
+  emoteCooldowns: Map<string, number>;
+  emoteTimerIds: Map<string, ReturnType<typeof setTimeout>>;
+  lastLoggedActionKey: string | null;
   unsubscribers: Array<() => void>;
 }
 
@@ -236,6 +292,7 @@ const runtime: RuntimeContext = {
   authoritativeState: null,
   transport: null,
   botTimerId: null,
+  turnTimerId: null,
   guestTimeoutId: null,
   botDelayOverrideMs: null,
   peerToPlayerId: new Map(),
@@ -243,6 +300,9 @@ const runtime: RuntimeContext = {
   pendingJoins: new Map(),
   disconnectedMidHandIds: new Set(),
   hostPeerId: null,
+  emoteCooldowns: new Map(),
+  emoteTimerIds: new Map(),
+  lastLoggedActionKey: null,
   unsubscribers: [],
 };
 
@@ -251,6 +311,20 @@ function clearBotTimer(): void {
     clearTimeout(runtime.botTimerId);
     runtime.botTimerId = null;
   }
+}
+
+function clearTurnTimer(): void {
+  if (runtime.turnTimerId !== null) {
+    clearTimeout(runtime.turnTimerId);
+    runtime.turnTimerId = null;
+  }
+}
+
+function clearEmoteTimers(): void {
+  for (const timerId of runtime.emoteTimerIds.values()) {
+    clearTimeout(timerId);
+  }
+  runtime.emoteTimerIds.clear();
 }
 
 function clearGuestTimeout(): void {
@@ -262,6 +336,8 @@ function clearGuestTimeout(): void {
 
 function cleanupRuntime(): void {
   clearBotTimer();
+  clearTurnTimer();
+  clearEmoteTimers();
   clearGuestTimeout();
   for (const unsub of runtime.unsubscribers) {
     try {
@@ -285,6 +361,8 @@ function cleanupRuntime(): void {
   runtime.pendingJoins.clear();
   runtime.disconnectedMidHandIds.clear();
   runtime.hostPeerId = null;
+  runtime.emoteCooldowns.clear();
+  runtime.lastLoggedActionKey = null;
 }
 
 export interface TableStoreState {
@@ -298,6 +376,12 @@ export interface TableStoreState {
   hostOffline: boolean;
   gameState: SanitizedGameState | null;
   notices: NoticeItem[];
+  handLog: HandLogEntry[];
+  ledger: LedgerEntry[];
+  preAction: PreActionMode;
+  preActionCallSnapshot: number | null;
+  turnDeadlineAt: number | null;
+  activeEmotes: Record<string, ActiveEmote>;
 
   initSettings: () => Promise<void>;
   updateSettings: (patch: Partial<LobbySettings>) => void;
@@ -312,6 +396,10 @@ export interface TableStoreState {
   startNextHand: () => void;
   performAction: (action: PlayerActionInput) => void;
   requestRebuy: () => void;
+  requestShowCards: () => void;
+  requestRabbitHunt: () => void;
+  setPreAction: (mode: PreActionMode) => void;
+  sendEmote: (emoteId: EmoteId) => void;
   getMyLegalActions: () => LegalActions | null;
 }
 
@@ -344,7 +432,92 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
     rebuyAmount,
     blindIntervalHands: mode === 'tournament' ? 10 : 0,
     squidGameEnabled: Boolean(settings.squidGameEnabled),
+    runItTwiceEnabled: Boolean(settings.runItTwiceEnabled),
   };
+}
+
+const STREET_LABELS: Record<GamePhase, string> = {
+  waiting: '等待',
+  preflop: '翻前',
+  flop: '翻牌',
+  turn: '转牌',
+  river: '河牌',
+  showdown: '摊牌',
+};
+
+function createLogEntry(
+  handNumber: number,
+  kind: HandLogEntry['kind'],
+  text: string,
+  timestamp = Date.now()
+): HandLogEntry {
+  return {
+    id: `${timestamp}-${Math.random().toString(36).slice(2, 8)}`,
+    handNumber,
+    text,
+    timestamp,
+    kind,
+  };
+}
+
+function formatActionLogText(
+  playerName: string,
+  action: NonNullable<SanitizedGameState['lastAction']>
+): string {
+  const street = STREET_LABELS[action.street] ?? action.street;
+  switch (action.type) {
+    case 'fold':
+      return `[${street}] ${playerName} 弃牌`;
+    case 'check':
+      return `[${street}] ${playerName} 过牌`;
+    case 'call':
+      return `[${street}] ${playerName} 跟注 ${action.amount}`;
+    case 'bet':
+      return `[${street}] ${playerName} 下注 ${action.amount}`;
+    case 'raise':
+      return `[${street}] ${playerName} 加注至 ${action.amount}`;
+    case 'all_in':
+      return `[${street}] ${playerName} All-in (${action.amount})`;
+  }
+}
+
+function reconcileLedger(
+  prevLedger: readonly LedgerEntry[],
+  state: Pick<SanitizedGameState, 'phase' | 'players' | 'config'>
+): LedgerEntry[] {
+  const byId = new Map<string, LedgerEntry>();
+  for (const entry of prevLedger) {
+    byId.set(entry.playerId, { ...entry });
+  }
+
+  const isSettledOrWaiting = state.phase === 'waiting' || state.phase === 'showdown';
+  const rebuyUnit = state.config.rebuyAmount;
+
+  for (const player of state.players) {
+    const totalRebuys = player.rebuyCount * rebuyUnit;
+    const existing = byId.get(player.id);
+    if (!existing) {
+      const initialStack = state.phase === 'waiting' ? player.stack : state.config.startingStack;
+      const currentStack = isSettledOrWaiting ? player.stack : initialStack;
+      byId.set(player.id, {
+        playerId: player.id,
+        name: player.name,
+        initialStack,
+        totalRebuys,
+        currentStack,
+        netPoints: currentStack - initialStack - totalRebuys,
+      });
+    } else {
+      existing.name = player.name;
+      if (isSettledOrWaiting) {
+        existing.totalRebuys = totalRebuys;
+        existing.currentStack = player.stack;
+        existing.netPoints = player.stack - existing.initialStack - totalRebuys;
+      }
+    }
+  }
+
+  return Array.from(byId.values());
 }
 
 function sanitizePlayerName(rawName: unknown, peerId: string): string {
@@ -404,13 +577,321 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     });
   };
 
+  const appendHandLogEntries = (entries: HandLogEntry[]) => {
+    if (entries.length === 0) return;
+    set((s) => ({
+      handLog: [...s.handLog, ...entries].slice(-MAX_HAND_LOG_ENTRIES),
+    }));
+  };
+
+  const applyEmoteBubble = (playerId: string, emoteId: EmoteId, now: number) => {
+    const existingTimer = runtime.emoteTimerIds.get(playerId);
+    if (existingTimer !== undefined) {
+      clearTimeout(existingTimer);
+      runtime.emoteTimerIds.delete(playerId);
+    }
+
+    const expiresAt = now + EMOTE_DURATION_MS;
+    set((s) => ({
+      activeEmotes: {
+        ...s.activeEmotes,
+        [playerId]: { emoteId, expiresAt },
+      },
+    }));
+
+    const timerId = setTimeout(() => {
+      runtime.emoteTimerIds.delete(playerId);
+      set((s) => {
+        const current = s.activeEmotes[playerId];
+        if (!current || current.expiresAt !== expiresAt) {
+          return s;
+        }
+        const nextEmotes = { ...s.activeEmotes };
+        delete nextEmotes[playerId];
+        return { activeEmotes: nextEmotes };
+      });
+    }, EMOTE_DURATION_MS);
+    runtime.emoteTimerIds.set(playerId, timerId);
+  };
+
+  const recordTransitionLogsAndLedger = (
+    prevState: SanitizedGameState | null,
+    nextState: SanitizedGameState
+  ) => {
+    const now = Date.now();
+    const newEntries: HandLogEntry[] = [];
+    const nameOf = (id: string) =>
+      nextState.players.find((p) => p.id === id)?.name ??
+      prevState?.players.find((p) => p.id === id)?.name ??
+      id;
+
+    if (nextState.handNumber > (prevState?.handNumber ?? 0)) {
+      newEntries.push(
+        createLogEntry(
+          nextState.handNumber,
+          'hand',
+          `第 #${nextState.handNumber} 手开始（盲注 ${nextState.config.smallBlind}/${nextState.config.bigBlind}）`,
+          now
+        )
+      );
+      if (prevState && nextState.blindLevel > prevState.blindLevel) {
+        newEntries.push(
+          createLogEntry(
+            nextState.handNumber,
+            'system',
+            `盲注升级至 Lv.${nextState.blindLevel}（${nextState.config.smallBlind}/${nextState.config.bigBlind}）`,
+            now
+          )
+        );
+      }
+    }
+
+    if (nextState.lastAction) {
+      const actionKey = `${nextState.handNumber}:${nextState.lastAction.street}:${nextState.lastAction.playerId}:${nextState.lastAction.type}:${nextState.lastAction.amount}`;
+      const sameAsPrev =
+        prevState !== null &&
+        prevState.handNumber === nextState.handNumber &&
+        prevState.lastAction !== null &&
+        prevState.lastAction.street === nextState.lastAction.street &&
+        prevState.lastAction.playerId === nextState.lastAction.playerId &&
+        prevState.lastAction.type === nextState.lastAction.type &&
+        prevState.lastAction.amount === nextState.lastAction.amount;
+
+      if (!sameAsPrev && runtime.lastLoggedActionKey !== actionKey) {
+        runtime.lastLoggedActionKey = actionKey;
+        newEntries.push(
+          createLogEntry(
+            nextState.handNumber,
+            'action',
+            formatActionLogText(nameOf(nextState.lastAction.playerId), nextState.lastAction),
+            now
+          )
+        );
+      }
+    }
+
+    if (nextState.phase === 'waiting' || nextState.phase === 'showdown') {
+      for (const p of nextState.players) {
+        const prevPlayer = prevState?.players.find((pl) => pl.id === p.id);
+        if (prevPlayer && p.rebuyCount > prevPlayer.rebuyCount) {
+          newEntries.push(
+            createLogEntry(
+              nextState.handNumber,
+              'system',
+              `${p.name} 补充积分 ${nextState.config.rebuyAmount}`,
+              now
+            )
+          );
+        }
+      }
+    }
+
+    if (
+      nextState.phase === 'showdown' &&
+      nextState.showdownResult &&
+      prevState?.phase !== 'showdown'
+    ) {
+      const winnerEntries = Object.entries(nextState.showdownResult.totalPayouts)
+        .filter(([, amt]) => amt > 0)
+        .map(([id, amt]) => `${nameOf(id)} +${amt}`);
+
+      if (nextState.secondShowdownResult) {
+        const b2Winners = Object.entries(nextState.secondShowdownResult.totalPayouts)
+          .filter(([, amt]) => amt > 0)
+          .map(([id, amt]) => `${nameOf(id)} +${amt}`);
+        newEntries.push(
+          createLogEntry(
+            nextState.handNumber,
+            'showdown',
+            `Run It Twice 结算：Board 1 [${winnerEntries.join(', ')}] · Board 2 [${b2Winners.join(', ')}]`,
+            now
+          )
+        );
+      } else if (nextState.showdownResult.endedByFold) {
+        newEntries.push(
+          createLogEntry(
+            nextState.handNumber,
+            'showdown',
+            `其余弃牌，${winnerEntries.join(', ')}`,
+            now
+          )
+        );
+      } else {
+        newEntries.push(
+          createLogEntry(
+            nextState.handNumber,
+            'showdown',
+            `摊牌结算：${winnerEntries.join(', ')}`,
+            now
+          )
+        );
+      }
+    }
+
+    if (nextState.revealedPlayerIds.length > (prevState?.revealedPlayerIds.length ?? 0)) {
+      const prevSet = new Set(prevState?.revealedPlayerIds ?? []);
+      for (const id of nextState.revealedPlayerIds) {
+        if (!prevSet.has(id)) {
+          newEntries.push(
+            createLogEntry(nextState.handNumber, 'showdown', `${nameOf(id)} 亮出了手牌`, now)
+          );
+        }
+      }
+    }
+
+    if (nextState.rabbitCards.length > 0 && (prevState?.rabbitCards.length ?? 0) === 0) {
+      newEntries.push(
+        createLogEntry(nextState.handNumber, 'system', 'Rabbit Hunt 翻出剩余公牌', now)
+      );
+    }
+
+    if (nextState.lastSquidSettlement) {
+      const s = nextState.lastSquidSettlement;
+      const alreadyLogged =
+        prevState?.lastSquidSettlement !== null &&
+        prevState?.lastSquidSettlement !== undefined &&
+        prevState.handNumber === nextState.handNumber &&
+        prevState.lastSquidSettlement.round === s.round;
+      if (!alreadyLogged) {
+        newEntries.push(
+          createLogEntry(
+            nextState.handNumber,
+            'squid',
+            `第 ${s.round} 轮鱿鱼结算：${s.loserName} 赔付 ${s.totalPaid} 分`,
+            now
+          )
+        );
+      }
+    }
+
+    set((s) => ({
+      ledger: reconcileLedger(s.ledger, nextState),
+      handLog:
+        newEntries.length > 0
+          ? [...s.handLog, ...newEntries].slice(-MAX_HAND_LOG_ENTRIES)
+          : s.handLog,
+    }));
+  };
+
+  const maybeExecutePreAction = (
+    prevState: SanitizedGameState | null,
+    nextState: SanitizedGameState
+  ) => {
+    const { localPlayerId, preAction, preActionCallSnapshot } = get();
+    if (nextState.phase === 'waiting' || nextState.phase === 'showdown') {
+      if (preAction !== null) {
+        set({ preAction: null, preActionCallSnapshot: null });
+      }
+      return;
+    }
+
+    if (prevState && nextState.handNumber !== prevState.handNumber) {
+      if (preAction !== null) {
+        set({ preAction: null, preActionCallSnapshot: null });
+      }
+      return;
+    }
+
+    if (preAction === null || nextState.activePlayerId !== localPlayerId) {
+      return;
+    }
+
+    const legal = getLegalActions(nextState as unknown as GameState, localPlayerId);
+    set({ preAction: null, preActionCallSnapshot: null });
+
+    if (preAction === 'check_fold') {
+      if (legal.canCheck) {
+        get().performAction({ type: 'check' });
+      } else if (legal.canFold) {
+        get().performAction({ type: 'fold' });
+      }
+      return;
+    }
+
+    if (preAction === 'call_any') {
+      if (legal.canCheck) {
+        get().performAction({ type: 'check' });
+      } else if (legal.canCall && legal.callAmount <= (preActionCallSnapshot ?? 0)) {
+        get().performAction({ type: 'call' });
+      }
+    }
+  };
+
+  const scheduleTurnTimerForHost = (nextState: SanitizedGameState) => {
+    clearTurnTimer();
+    const { mode } = get();
+    if (mode !== 'host') {
+      set({ turnDeadlineAt: null });
+      return;
+    }
+
+    if (
+      nextState.phase === 'waiting' ||
+      nextState.phase === 'showdown' ||
+      !nextState.activePlayerId
+    ) {
+      set({ turnDeadlineAt: null });
+      return;
+    }
+
+    const activePlayer = nextState.players.find((p) => p.id === nextState.activePlayerId);
+    if (!activePlayer || activePlayer.isBot) {
+      set({ turnDeadlineAt: null });
+      return;
+    }
+
+    const expectedHandNumber = nextState.handNumber;
+    const expectedPhase = nextState.phase;
+    const expectedPlayerId = activePlayer.id;
+    const deadline = Date.now() + P2P_TURN_TIMEOUT_MS;
+    set({ turnDeadlineAt: deadline });
+
+    runtime.turnTimerId = setTimeout(() => {
+      runtime.turnTimerId = null;
+      const latest = runtime.authoritativeState;
+      if (get().mode !== 'host' || !latest) return;
+      if (
+        latest.phase !== expectedPhase ||
+        latest.handNumber !== expectedHandNumber ||
+        latest.activePlayerId !== expectedPlayerId
+      ) {
+        return;
+      }
+
+      const timedOutPlayer = latest.players.find((p) => p.id === expectedPlayerId);
+      if (!timedOutPlayer || timedOutPlayer.isBot) return;
+
+      try {
+        const legal = getLegalActions(latest, expectedPlayerId);
+        const autoAction: PlayerActionInput = legal.canCheck
+          ? { type: 'check' }
+          : { type: 'fold' };
+        appendHandLogEntries([
+          createLogEntry(
+            latest.handNumber,
+            'system',
+            `${timedOutPlayer.name} 行动超时，系统自动${autoAction.type === 'check' ? '过牌' : '弃牌'}`
+          ),
+        ]);
+        let next = applyAction(latest, expectedPlayerId, autoAction);
+        next = seatPendingPeersIfPossible(next);
+        syncAuthoritativeState(next);
+        scheduleBotTurnIfNeeded();
+      } catch (err) {
+        pushNotice('error', err instanceof Error ? err.message : '超时自动行动异常');
+      }
+    }, P2P_TURN_TIMEOUT_MS);
+  };
+
   const syncAuthoritativeState = (nextState: GameState) => {
     runtime.authoritativeState = nextState;
     const { localPlayerId, mode, gameState: prevState } = get();
     const sanitizedForLocal = sanitizeStateForPlayer(nextState, localPlayerId);
 
     set({ gameState: sanitizedForLocal });
+    recordTransitionLogsAndLedger(prevState, sanitizedForLocal);
     notifySquidSettlementIfNeeded(prevState, sanitizedForLocal);
+    scheduleTurnTimerForHost(sanitizedForLocal);
 
     if (mode === 'host' && runtime.transport) {
       const sentAt = Date.now();
@@ -424,6 +905,8 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         });
       }
     }
+
+    maybeExecutePreAction(prevState, sanitizedForLocal);
   };
 
   const reclaimDisconnectedSeats = (state: GameState): GameState => {
@@ -732,6 +1215,69 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           err instanceof Error ? err.message : '无法开始新一手'
         );
       }
+      return;
+    }
+
+    if (msg.type === 'SHOW_CARDS_REQUEST') {
+      if (msg.playerId !== mappedPlayerId) {
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        return;
+      }
+      try {
+        const next = revealWinningCards(authState, mappedPlayerId);
+        if (next !== authState) {
+          syncAuthoritativeState(next);
+        }
+      } catch (err) {
+        sendRoomNotice(
+          peerId,
+          'warning',
+          'SHOW_CARDS_REJECTED',
+          err instanceof Error ? err.message : '当前无法亮牌'
+        );
+      }
+      return;
+    }
+
+    if (msg.type === 'RABBIT_HUNT_REQUEST') {
+      if (msg.playerId !== mappedPlayerId) {
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        return;
+      }
+      try {
+        const next = rabbitHunt(authState);
+        if (next !== authState) {
+          syncAuthoritativeState(next);
+        }
+      } catch (err) {
+        sendRoomNotice(
+          peerId,
+          'warning',
+          'RABBIT_HUNT_REJECTED',
+          err instanceof Error ? err.message : '当前无法使用 Rabbit Hunt'
+        );
+      }
+      return;
+    }
+
+    if (msg.type === 'TABLE_EMOTE') {
+      if (msg.playerId !== mappedPlayerId) {
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        return;
+      }
+      const now = Date.now();
+      const lastSent = runtime.emoteCooldowns.get(mappedPlayerId) ?? -Infinity;
+      if (now - lastSent < EMOTE_COOLDOWN_MS) {
+        return;
+      }
+      runtime.emoteCooldowns.set(mappedPlayerId, now);
+      applyEmoteBubble(mappedPlayerId, msg.emoteId, now);
+      void runtime.transport?.broadcast({
+        type: 'TABLE_EMOTE',
+        playerId: mappedPlayerId,
+        emoteId: msg.emoteId,
+        timestamp: now,
+      });
     }
   };
 
@@ -800,6 +1346,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     hostOffline: false,
     gameState: null,
     notices: [],
+    handLog: [],
+    ledger: [],
+    preAction: null,
+    preActionCallSnapshot: null,
+    turnDeadlineAt: null,
+    activeEmotes: {},
 
     initSettings: async () => {
       const loaded = await loadPersistedSettings();
@@ -827,6 +1379,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             typeof loaded.fillBotsInHost === 'boolean'
               ? loaded.fillBotsInHost
               : DEFAULT_SETTINGS.fillBotsInHost,
+          runItTwiceEnabled:
+            typeof loaded.runItTwiceEnabled === 'boolean'
+              ? loaded.runItTwiceEnabled
+              : DEFAULT_SETTINGS.runItTwiceEnabled,
+          soundEnabled:
+            typeof loaded.soundEnabled === 'boolean'
+              ? loaded.soundEnabled
+              : DEFAULT_SETTINGS.soundEnabled,
         };
         set({ settings: merged, settingsLoaded: true });
       } else {
@@ -849,6 +1409,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             typeof patch.squidGameEnabled === 'boolean'
               ? patch.squidGameEnabled
               : Boolean(state.settings.squidGameEnabled),
+          runItTwiceEnabled:
+            typeof patch.runItTwiceEnabled === 'boolean'
+              ? patch.runItTwiceEnabled
+              : Boolean(state.settings.runItTwiceEnabled),
+          soundEnabled:
+            typeof patch.soundEnabled === 'boolean'
+              ? patch.soundEnabled
+              : Boolean(state.settings.soundEnabled),
         };
         void savePersistedSettings(next);
         return { settings: next };
@@ -894,6 +1462,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         peerCount: 0,
         hostOffline: false,
         notices: [],
+        handLog: [],
+        ledger: reconcileLedger([], initialTable),
+        preAction: null,
+        preActionCallSnapshot: null,
+        turnDeadlineAt: null,
+        activeEmotes: {},
       });
       syncAuthoritativeState(started);
       scheduleBotTurnIfNeeded();
@@ -953,6 +1527,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         peerCount: transport.getPeers().length,
         hostOffline: false,
         notices: [],
+        handLog: [],
+        ledger: [],
+        preAction: null,
+        preActionCallSnapshot: null,
+        turnDeadlineAt: null,
+        activeEmotes: {},
       });
       syncAuthoritativeState(initialTable);
     },
@@ -1027,14 +1607,37 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             runtime.hostPeerId ??= peerId;
             clearGuestTimeout();
             const prevState = get().gameState;
+            const activePlayer = msg.state.players.find(
+              (p) => p.id === msg.state.activePlayerId
+            );
+            const isHumanTurn =
+              msg.state.phase !== 'waiting' &&
+              msg.state.phase !== 'showdown' &&
+              Boolean(activePlayer && !activePlayer.isBot);
+            const turnChanged =
+              !prevState ||
+              prevState.handNumber !== msg.state.handNumber ||
+              prevState.phase !== msg.state.phase ||
+              prevState.activePlayerId !== msg.state.activePlayerId ||
+              get().turnDeadlineAt === null;
+
             set({
               gameState: msg.state,
               hostOffline: false,
+              turnDeadlineAt: isHumanTurn
+                ? turnChanged
+                  ? Date.now() + P2P_TURN_TIMEOUT_MS
+                  : get().turnDeadlineAt
+                : null,
             });
+            recordTransitionLogsAndLedger(prevState, msg.state);
             notifyBlindLevelUpIfNeeded(prevState, msg.state);
             notifySquidSettlementIfNeeded(prevState, msg.state);
+            maybeExecutePreAction(prevState, msg.state);
           } else if (msg.type === 'ROOM_NOTICE' && peerId === runtime.hostPeerId) { // CHANGED
             pushNotice(msg.level, msg.message);
+          } else if (msg.type === 'TABLE_EMOTE' && peerId === runtime.hostPeerId) {
+            applyEmoteBubble(msg.playerId, msg.emoteId, Date.now());
           }
         })
       );
@@ -1047,6 +1650,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         hostOffline: false,
         gameState: null,
         notices: [],
+        handLog: [],
+        ledger: [],
+        preAction: null,
+        preActionCallSnapshot: null,
+        turnDeadlineAt: null,
+        activeEmotes: {},
       });
     },
 
@@ -1060,6 +1669,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         hostOffline: false,
         gameState: null,
         notices: [],
+        handLog: [],
+        ledger: [],
+        preAction: null,
+        preActionCallSnapshot: null,
+        turnDeadlineAt: null,
+        activeEmotes: {},
       });
     },
 
@@ -1152,6 +1767,118 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         syncAuthoritativeState(next);
       } catch (err) {
         pushNotice('warning', err instanceof Error ? err.message : '当前无法补充积分');
+      }
+    },
+
+    requestShowCards: () => {
+      const { mode, gameState, localPlayerId } = get();
+      if (!gameState) return;
+      if (mode === 'guest') {
+        if (!runtime.transport || !runtime.hostPeerId) {
+          pushNotice('error', '未连接到房主');
+          return;
+        }
+        void runtime.transport.sendToPeer(runtime.hostPeerId, {
+          type: 'SHOW_CARDS_REQUEST',
+          playerId: localPlayerId,
+        });
+        return;
+      }
+
+      const authState = runtime.authoritativeState;
+      if (!authState) return;
+
+      try {
+        const next = revealWinningCards(authState, localPlayerId);
+        if (next !== authState) {
+          syncAuthoritativeState(next);
+        }
+      } catch (err) {
+        pushNotice('warning', err instanceof Error ? err.message : '当前无法亮牌');
+      }
+    },
+
+    requestRabbitHunt: () => {
+      const { mode, gameState, localPlayerId } = get();
+      if (!gameState) return;
+      if (mode === 'guest') {
+        if (!runtime.transport || !runtime.hostPeerId) {
+          pushNotice('error', '未连接到房主');
+          return;
+        }
+        void runtime.transport.sendToPeer(runtime.hostPeerId, {
+          type: 'RABBIT_HUNT_REQUEST',
+          playerId: localPlayerId,
+        });
+        return;
+      }
+
+      const authState = runtime.authoritativeState;
+      if (!authState) return;
+
+      try {
+        const next = rabbitHunt(authState);
+        if (next !== authState) {
+          syncAuthoritativeState(next);
+        }
+      } catch (err) {
+        pushNotice('warning', err instanceof Error ? err.message : '当前无法使用 Rabbit Hunt');
+      }
+    },
+
+    setPreAction: (preActionMode) => {
+      if (preActionMode === null) {
+        set({ preAction: null, preActionCallSnapshot: null });
+        return;
+      }
+      const { gameState, localPlayerId } = get();
+      if (!gameState || gameState.phase === 'waiting' || gameState.phase === 'showdown') {
+        set({ preAction: null, preActionCallSnapshot: null });
+        return;
+      }
+      const me = gameState.players.find((p) => p.id === localPlayerId);
+      if (!me || me.status !== 'active') {
+        set({ preAction: null, preActionCallSnapshot: null });
+        return;
+      }
+
+      if (preActionMode === 'check_fold') {
+        set({ preAction: 'check_fold', preActionCallSnapshot: null });
+        return;
+      }
+
+      const toCall = Math.max(0, gameState.currentHighestBet - me.currentBet);
+      const snapshot = Math.min(toCall, me.stack);
+      set({ preAction: 'call_any', preActionCallSnapshot: snapshot });
+    },
+
+    sendEmote: (emoteId) => {
+      if (!EMOTE_IDS.includes(emoteId)) return;
+      const { mode, gameState, localPlayerId } = get();
+      if (!gameState) return;
+
+      const now = Date.now();
+      const lastSent = runtime.emoteCooldowns.get(localPlayerId) ?? -Infinity;
+      if (now - lastSent < EMOTE_COOLDOWN_MS) {
+        return;
+      }
+      runtime.emoteCooldowns.set(localPlayerId, now);
+      applyEmoteBubble(localPlayerId, emoteId, now);
+
+      if (mode === 'host' && runtime.transport) {
+        void runtime.transport.broadcast({
+          type: 'TABLE_EMOTE',
+          playerId: localPlayerId,
+          emoteId,
+          timestamp: now,
+        });
+      } else if (mode === 'guest' && runtime.transport && runtime.hostPeerId) {
+        void runtime.transport.sendToPeer(runtime.hostPeerId, {
+          type: 'TABLE_EMOTE',
+          playerId: localPlayerId,
+          emoteId,
+          timestamp: now,
+        });
       }
     },
 

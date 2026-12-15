@@ -135,6 +135,8 @@ export interface TableConfig {
   blindIntervalHands: number;
   /** Enables Squid Game (Stand-Up) side-game scoring & penalty settlement */
   squidGameEnabled: boolean;
+  /** Enables Run It Twice on all-in runouts with >= 2 contenders */
+  runItTwiceEnabled: boolean;
 }
 
 export interface SquidSettlement {
@@ -185,6 +187,14 @@ export interface GameState {
   squidRound: number;
   /** Populated on the hand where a Squid Game round settles; cleared on next hand */
   lastSquidSettlement: SquidSettlement | null;
+  /** Player IDs who voluntarily revealed hole cards after a fold-win */
+  revealedPlayerIds: string[];
+  /** Community cards peeked via Rabbit Hunt after a fold-win */
+  rabbitCards: Card[];
+  /** Full 5-card Board 2 when Run It Twice is triggered; null otherwise */
+  secondBoard: Card[] | null;
+  /** Board 2 showdown & payouts when Run It Twice is triggered; null otherwise */
+  secondShowdownResult: ShowdownResult | null;
 }
 
 /**

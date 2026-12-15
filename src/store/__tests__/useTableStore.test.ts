@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGENDARY_BOT_PROFILES, createTable } from '../../engine'; // CHANGED
 import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network'; // CHANGED
-import { STACK_DEPTH_OPTIONS, TABLE_PRESETS, getEffectivePresetStacks, useTableStore } from '../useTableStore';
+import {
+  EMOTE_COOLDOWN_MS,
+  EMOTE_DURATION_MS,
+  P2P_TURN_TIMEOUT_MS,
+  STACK_DEPTH_OPTIONS,
+  TABLE_PRESETS,
+  formatLedgerSummary,
+  getEffectivePresetStacks,
+  useTableStore,
+} from '../useTableStore';
 
 interface SimulatedPeerNode {
   peerId: string;
@@ -75,6 +84,8 @@ describe('useTableStore', () => {
         stackDepthBB: 250,
         squidGameEnabled: false,
         fillBotsInHost: false,
+        runItTwiceEnabled: false,
+        soundEnabled: true,
       },
     });
   });
@@ -427,6 +438,7 @@ describe('useTableStore', () => {
           rebuyAmount: 1000,
           blindIntervalHands: 0,
           squidGameEnabled: false,
+          runItTwiceEnabled: false,
         },
         players: [
           {
@@ -466,6 +478,10 @@ describe('useTableStore', () => {
         tournamentWinnerId: null,
         squidRound: 1,
         lastSquidSettlement: null,
+        revealedPlayerIds: [],
+        rabbitCards: [],
+        secondBoard: null,
+        secondShowdownResult: null,
       },
     });
 
@@ -844,5 +860,239 @@ describe('useTableStore', () => {
     expect(
       useTableStore.getState().notices.filter((n) => n.message.includes('Bob 未获鱿鱼，共赔付 80 分'))
     ).toHaveLength(1);
+  });
+
+  it('executes check_fold and call_any pre-actions safely and cancels call_any if raised higher', () => {
+    const net = createSimulatedNetwork();
+    useTableStore.getState().createHostRoom({
+      roomCode: 'PRE1',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const g1Room = net.makeFactory('peer-1')({ appId: 'test' }, 'side-holdem-v1-PRE1');
+    const [sendG1] = g1Room.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'peer-1');
+    sendG1({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest1' }, 'host-peer');
+
+    const g2Room = net.makeFactory('peer-2')({ appId: 'test' }, 'side-holdem-v1-PRE1');
+    const [sendG2] = g2Room.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'peer-2');
+    sendG2({ type: 'JOIN_REQUEST', playerId: 'guest-2', playerName: 'Guest2' }, 'host-peer');
+
+    // Hand 1 (3-handed): Seat 0 (local-host)=D, Seat 1 (guest-1)=SB(10), Seat 2 (guest-2)=BB(20).
+    // Preflop first actor is Seat 0 (local-host).
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
+    useTableStore.getState().performAction({ type: 'call' }); // local-host calls 20
+
+    // Now guest-1 acts; local-host arms check_fold; guest-1 raises to 60 and guest-2 folds -> local-host auto-folds!
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('guest-1');
+    useTableStore.getState().setPreAction('check_fold');
+    expect(useTableStore.getState().preAction).toBe('check_fold');
+    sendG1(
+      { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'raise', amount: 60 } },
+      'host-peer'
+    );
+    sendG2(
+      { type: 'PLAYER_ACTION', playerId: 'guest-2', handNumber: 1, action: { type: 'fold' } },
+      'host-peer'
+    );
+    expect(useTableStore.getState().preAction).toBeNull();
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(useTableStore.getState().gameState?.showdownResult?.endedByFold).toBe(true);
+
+    // Hand 2: Seat 1 (guest-1)=D, Seat 2 (guest-2)=SB(10), Seat 0 (local-host)=BB(20).
+    // Preflop first actor is Seat 1 (guest-1).
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('guest-1');
+    sendG1(
+      { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 2, action: { type: 'raise', amount: 60 } },
+      'host-peer'
+    );
+    // Now it's guest-2's turn; local-host needs 40 to call. Arm call_any -> snapshot = 40!
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('guest-2');
+    useTableStore.getState().setPreAction('call_any');
+    expect(useTableStore.getState().preActionCallSnapshot).toBe(40);
+
+    // guest-2 calls 60 (no further raise) -> local-host auto-calls 40 -> Flop!
+    sendG2(
+      { type: 'PLAYER_ACTION', playerId: 'guest-2', handNumber: 2, action: { type: 'call' } },
+      'host-peer'
+    );
+    expect(useTableStore.getState().preAction).toBeNull();
+    expect(useTableStore.getState().gameState?.phase).toBe('flop');
+
+    // On flop: guest-2 (SB) acts first and checks; local-host (BB) checks; guest-1 (D) checks -> Turn!
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('guest-2');
+    sendG2(
+      { type: 'PLAYER_ACTION', playerId: 'guest-2', handNumber: 2, action: { type: 'check' } },
+      'host-peer'
+    );
+    useTableStore.getState().performAction({ type: 'check' });
+    // Now guest-1 acts; local-host arms call_any (snapshot=0); guest-1 bets 40 (> 0) -> guest-2 folds -> local-host NOT auto-called!
+    useTableStore.getState().setPreAction('call_any');
+    expect(useTableStore.getState().preActionCallSnapshot).toBe(0);
+    sendG1(
+      { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 2, action: { type: 'bet', amount: 40 } },
+      'host-peer'
+    );
+    sendG2(
+      { type: 'PLAYER_ACTION', playerId: 'guest-2', handNumber: 2, action: { type: 'fold' } },
+      'host-peer'
+    );
+    expect(useTableStore.getState().preAction).toBeNull();
+    expect(useTableStore.getState().gameState?.phase).toBe('flop');
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
+
+    // local-host calls 40 -> Turn (local-host is first postflop vs guest-1, checks), then arms check_fold, guest-1 checks -> River!
+    useTableStore.getState().performAction({ type: 'call' });
+    expect(useTableStore.getState().gameState?.phase).toBe('turn');
+    useTableStore.getState().performAction({ type: 'check' });
+    useTableStore.getState().setPreAction('check_fold');
+    sendG1(
+      { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 2, action: { type: 'check' } },
+      'host-peer'
+    );
+    // Now on river, local-host auto-checked? Wait: on Turn, guest-1 checking ended the street -> River!
+    // Wait: on River local-host acts first again, so check_fold cleared when Turn ended? No! guest-1 checking made phase=river and activePlayerId=local-host in same hand!
+    // So local-host auto-checks on River, leaving guest-1 to act on River!
+    expect(useTableStore.getState().gameState?.phase).toBe('river');
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('guest-1');
+  });
+
+  it('maintains net-zero ledger across hands and rebuys, caps handLog at 150, and formats pure-point summary', () => {
+    useTableStore.getState().updateSettings({ mode: 'cash', maxPlayers: 5 });
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+
+    for (let hand = 1; hand <= 18; hand++) {
+      for (let step = 0; step < 40; step++) {
+        const gs = useTableStore.getState().gameState!;
+        if (gs.phase === 'showdown') break;
+        if (gs.activePlayerId === 'local-host') {
+          useTableStore.getState().performAction({ type: 'fold' });
+        }
+        vi.advanceTimersByTime(20);
+      }
+      expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+      const ledger = useTableStore.getState().ledger;
+      expect(ledger.length).toBe(5);
+      const netSum = ledger.reduce((sum, entry) => sum + entry.netPoints, 0);
+      expect(netSum).toBe(0);
+
+      if (hand < 18) {
+        useTableStore.getState().startNextHand();
+      }
+    }
+
+    expect(useTableStore.getState().handLog.length).toBeLessThanOrEqual(150);
+    expect(useTableStore.getState().handLog.length).toBeGreaterThan(20);
+
+    const summary = formatLedgerSummary(useTableStore.getState().ledger);
+    expect(summary).toContain('SideHoldem 战绩结算');
+    expect(summary).not.toMatch(/[$¥]/);
+  });
+
+  it('enforces P2P 25s turn timer (auto check/fold) while keeping turnDeadlineAt null in Solo mode', () => {
+    // 1. Solo mode: turnDeadlineAt is always null
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+    for (let step = 0; step < 10; step++) {
+      const gs = useTableStore.getState().gameState!;
+      expect(useTableStore.getState().turnDeadlineAt).toBeNull();
+      if (gs.activePlayerId === 'local-host' || gs.phase === 'showdown') break;
+      vi.advanceTimersByTime(20);
+    }
+    expect(useTableStore.getState().turnDeadlineAt).toBeNull();
+    vi.advanceTimersByTime(P2P_TURN_TIMEOUT_MS + 1000);
+    // Still human's turn or unchanged by 25s timer in Solo mode
+    if (useTableStore.getState().gameState?.phase !== 'showdown') {
+      expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
+    }
+    useTableStore.getState().leaveTable();
+
+    // 2. P2P Host mode: 25s timer arms for active human and auto-folds on expiry
+    const net = createSimulatedNetwork();
+    const sentToGuest: ProtocolMessage[] = [];
+    useTableStore.getState().createHostRoom({
+      roomCode: 'TMR1',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+    const guestRoom = net.makeFactory('peer-1')({ appId: 'test' }, 'side-holdem-v1-TMR1');
+    const [, recvGuest] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvGuest((m) => sentToGuest.push(m));
+    net.connectPeers('host-peer', 'peer-1');
+    const [sendGuest] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    sendGuest({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest1' }, 'host-peer');
+
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
+    expect(useTableStore.getState().turnDeadlineAt).not.toBeNull();
+
+    const snapCountBeforeTimeout = sentToGuest.filter((m) => m.type === 'STATE_SNAPSHOT').length;
+    vi.advanceTimersByTime(P2P_TURN_TIMEOUT_MS);
+
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(useTableStore.getState().turnDeadlineAt).toBeNull();
+    expect(
+      useTableStore.getState().handLog.some((entry) => entry.text.includes('行动超时'))
+    ).toBe(true);
+    const snapCountAfterTimeout = sentToGuest.filter((m) => m.type === 'STATE_SNAPSHOT').length;
+    expect(snapCountAfterTimeout).toBeGreaterThan(snapCountBeforeTimeout);
+  });
+
+  it('handles Emotes with 2s cooldown and Show/Rabbit P2P requests with peerId validation', () => {
+    const net = createSimulatedNetwork();
+    const sentToGuest: ProtocolMessage[] = [];
+    useTableStore.getState().createHostRoom({
+      roomCode: 'EMT1',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const guestRoom = net.makeFactory('peer-1')({ appId: 'test' }, 'side-holdem-v1-EMT1');
+    const [sendGuest, recvGuest] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvGuest((m) => sentToGuest.push(m));
+    net.connectPeers('host-peer', 'peer-1');
+    sendGuest({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest1' }, 'host-peer');
+
+    // Emote broadcast + cooldown + expiry
+    useTableStore.getState().sendEmote('fire');
+    expect(useTableStore.getState().activeEmotes['local-host']?.emoteId).toBe('fire');
+    expect(sentToGuest.some((m) => m.type === 'TABLE_EMOTE' && m.emoteId === 'fire')).toBe(true);
+
+    // Within 2s cooldown -> ignored
+    useTableStore.getState().sendEmote('cool');
+    expect(useTableStore.getState().activeEmotes['local-host']?.emoteId).toBe('fire');
+
+    // After 2s cooldown -> allowed
+    vi.advanceTimersByTime(EMOTE_COOLDOWN_MS + 10);
+    useTableStore.getState().sendEmote('cool');
+    expect(useTableStore.getState().activeEmotes['local-host']?.emoteId).toBe('cool');
+
+    // Expires after duration
+    vi.advanceTimersByTime(EMOTE_DURATION_MS + 10);
+    expect(useTableStore.getState().activeEmotes['local-host']).toBeUndefined();
+
+    // Start hand, host folds -> guest-1 wins by fold and uses SHOW_CARDS_REQUEST & RABBIT_HUNT_REQUEST
+    useTableStore.getState().startNextHand();
+    useTableStore.getState().performAction({ type: 'fold' });
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+
+    // Spoofed SHOW_CARDS_REQUEST claiming local-host from peer-1 is rejected
+    sendGuest({ type: 'SHOW_CARDS_REQUEST', playerId: 'local-host' }, 'host-peer');
+    expect(sentToGuest.some((m) => m.type === 'ROOM_NOTICE' && m.code === 'PLAYER_MISMATCH')).toBe(
+      true
+    );
+
+    // Legitimate SHOW_CARDS_REQUEST & RABBIT_HUNT_REQUEST from guest-1 succeed
+    sendGuest({ type: 'SHOW_CARDS_REQUEST', playerId: 'guest-1' }, 'host-peer');
+    expect(useTableStore.getState().gameState?.revealedPlayerIds).toEqual(['guest-1']);
+    expect(
+      useTableStore.getState().gameState?.players.find((p) => p.id === 'guest-1')?.holeCards
+    ).not.toBeNull();
+
+    sendGuest({ type: 'RABBIT_HUNT_REQUEST', playerId: 'guest-1' }, 'host-peer');
+    expect(useTableStore.getState().gameState?.rabbitCards).toHaveLength(5);
   });
 });

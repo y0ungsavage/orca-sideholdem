@@ -9,12 +9,16 @@ import type {
   PlayerState,
   PlayerStatus,
   SanitizedGameState,
+  ShowdownResult,
   TableConfig,
   TableMode,
 } from '../engine/types';
 
 export const PROTOCOL_VERSION = 'v1' as const;
 export const ROOM_NAMESPACE_PREFIX = 'side-holdem-v1-' as const;
+
+export const EMOTE_IDS = ['nice', 'fire', 'sweat', 'bluff', 'clap', 'cool'] as const;
+export type EmoteId = (typeof EMOTE_IDS)[number];
 
 export interface JoinRequestMessage {
   type: 'JOIN_REQUEST';
@@ -40,6 +44,23 @@ export interface StartHandMessage {
   requestedBy?: string;
 }
 
+export interface ShowCardsRequestMessage {
+  type: 'SHOW_CARDS_REQUEST';
+  playerId: string;
+}
+
+export interface RabbitHuntRequestMessage {
+  type: 'RABBIT_HUNT_REQUEST';
+  playerId: string;
+}
+
+export interface TableEmoteMessage {
+  type: 'TABLE_EMOTE';
+  playerId: string;
+  emoteId: EmoteId;
+  timestamp: number;
+}
+
 export interface StateSnapshotMessage {
   type: 'STATE_SNAPSHOT';
   viewerPlayerId: string;
@@ -61,15 +82,21 @@ export type ClientToHostMessage =
   | JoinRequestMessage
   | PlayerActionMessage
   | RebuyRequestMessage
-  | StartHandMessage;
+  | StartHandMessage
+  | ShowCardsRequestMessage
+  | RabbitHuntRequestMessage
+  | TableEmoteMessage;
 
-export type HostToClientMessage = StateSnapshotMessage | RoomNoticeMessage;
+export type HostToClientMessage = StateSnapshotMessage | RoomNoticeMessage | TableEmoteMessage;
 
 export type ProtocolMessage =
   | JoinRequestMessage
   | PlayerActionMessage
   | RebuyRequestMessage
   | StartHandMessage
+  | ShowCardsRequestMessage
+  | RabbitHuntRequestMessage
+  | TableEmoteMessage
   | StateSnapshotMessage
   | RoomNoticeMessage;
 
@@ -96,11 +123,44 @@ function cloneVisiblePlayer(player: PlayerState, revealHoleCards: boolean): Play
   };
 }
 
+function sanitizeShowdownResult(
+  result: ShowdownResult | null,
+  players: readonly PlayerState[],
+  isTrueShowdown: boolean
+): ShowdownResult | null {
+  if (!result) return null;
+  return {
+    endedByFold: result.endedByFold,
+    handResults: isTrueShowdown
+      ? result.handResults
+          .filter((hr) => {
+            const p = players.find((pl) => pl.id === hr.playerId);
+            return p !== undefined && p.status !== 'folded';
+          })
+          .map((hr) => ({
+            ...hr,
+            holeCards: [{ ...hr.holeCards[0] }, { ...hr.holeCards[1] }] as [
+              typeof hr.holeCards[0],
+              typeof hr.holeCards[1],
+            ],
+            bestFiveCards: hr.bestFiveCards.map((c) => ({ ...c })),
+          }))
+      : [],
+    potPayouts: result.potPayouts.map((pp) => ({
+      ...pp,
+      winnerIds: [...pp.winnerIds],
+      payouts: { ...pp.payouts },
+    })),
+    totalPayouts: { ...result.totalPayouts },
+  };
+}
+
 /**
  * Anti-peek snapshot sanitizer:
  * - Strips the remaining deck so future community cards cannot be inspected.
  * - Always includes viewerPlayerId's own hole cards.
- * - Before showdown (or when a hand ends by fold), redacts all other players' hole cards to null.
+ * - Before showdown (or when a hand ends by fold), redacts all other players' hole cards to null,
+ *   unless a fold-win winner voluntarily revealed via revealedPlayerIds.
  * - At showdown (when not ended by fold), reveals hole cards ONLY for non-folded contenders.
  */
 export function sanitizeStateForPlayer(
@@ -119,6 +179,7 @@ export function sanitizeStateForPlayer(
       ? state.showdownResult.handResults.map((hr) => hr.playerId)
       : []
   );
+  const revealedIds = new Set<string>(state.revealedPlayerIds);
 
   const players = state.players.map((player) => {
     const isSelf = player.id === viewerPlayerId;
@@ -126,36 +187,17 @@ export function sanitizeStateForPlayer(
       isTrueShowdown &&
       player.status !== 'folded' &&
       showdownContenderIds.has(player.id);
+    const isVoluntarilyRevealed = revealedIds.has(player.id);
 
-    return cloneVisiblePlayer(player, isSelf || isShowdownContender);
+    return cloneVisiblePlayer(player, isSelf || isShowdownContender || isVoluntarilyRevealed);
   });
 
-  const showdownResult = state.showdownResult
-    ? {
-        endedByFold: state.showdownResult.endedByFold,
-        handResults: isTrueShowdown
-          ? state.showdownResult.handResults
-              .filter((hr) => {
-                const p = state.players.find((pl) => pl.id === hr.playerId);
-                return p !== undefined && p.status !== 'folded';
-              })
-              .map((hr) => ({
-                ...hr,
-                holeCards: [{ ...hr.holeCards[0] }, { ...hr.holeCards[1] }] as [
-                  typeof hr.holeCards[0],
-                  typeof hr.holeCards[1],
-                ],
-                bestFiveCards: hr.bestFiveCards.map((c) => ({ ...c })),
-              }))
-          : [],
-        potPayouts: state.showdownResult.potPayouts.map((pp) => ({
-          ...pp,
-          winnerIds: [...pp.winnerIds],
-          payouts: { ...pp.payouts },
-        })),
-        totalPayouts: { ...state.showdownResult.totalPayouts },
-      }
-    : null;
+  const showdownResult = sanitizeShowdownResult(state.showdownResult, state.players, isTrueShowdown);
+  const secondShowdownResult = sanitizeShowdownResult(
+    state.secondShowdownResult,
+    state.players,
+    isTrueShowdown
+  );
 
   return {
     ...stateWithoutDeck,
@@ -174,6 +216,10 @@ export function sanitizeStateForPlayer(
           payouts: { ...state.lastSquidSettlement.payouts },
         }
       : null,
+    revealedPlayerIds: [...state.revealedPlayerIds],
+    rabbitCards: state.rabbitCards.map((c) => ({ ...c })),
+    secondBoard: state.secondBoard ? state.secondBoard.map((c) => ({ ...c })) : null,
+    secondShowdownResult,
   };
 }
 
@@ -187,6 +233,7 @@ const VALID_ACTION_TYPES = new Set<ActionType>([
 ]);
 
 const VALID_NOTICE_LEVELS = new Set<RoomNoticeLevel>(['info', 'warning', 'error']);
+const VALID_EMOTE_IDS = new Set<EmoteId>(EMOTE_IDS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -249,7 +296,8 @@ function isTableConfig(value: unknown): value is TableConfig {
     isNonNegativeSafeInteger(value.rebuyAmount) &&
     value.rebuyAmount > 0 &&
     isNonNegativeSafeInteger(value.blindIntervalHands) &&
-    typeof value.squidGameEnabled === 'boolean'
+    typeof value.squidGameEnabled === 'boolean' &&
+    typeof value.runItTwiceEnabled === 'boolean'
   );
 }
 
@@ -369,7 +417,12 @@ function isSanitizedGameState(value: unknown): value is SanitizedGameState {
       (isNonNegativeSafeInteger(value.handsUntilNextBlind) && value.handsUntilNextBlind > 0)) &&
     (value.tournamentWinnerId === null || isNonEmptyString(value.tournamentWinnerId)) &&
     isPositiveSafeInteger(value.squidRound) &&
-    (value.lastSquidSettlement === null || isSquidSettlement(value.lastSquidSettlement))
+    (value.lastSquidSettlement === null || isSquidSettlement(value.lastSquidSettlement)) &&
+    isPlayerIdList(value.revealedPlayerIds) &&
+    Array.isArray(value.rabbitCards) && value.rabbitCards.length <= 5 && value.rabbitCards.every(isCard) &&
+    (value.secondBoard === null ||
+      (Array.isArray(value.secondBoard) && value.secondBoard.length === 5 && value.secondBoard.every(isCard))) &&
+    (value.secondShowdownResult === null || isShowdownResult(value.secondShowdownResult))
   );
 }
 
@@ -408,6 +461,21 @@ export function isProtocolMessage(value: unknown): value is ProtocolMessage {
 
     case 'START_HAND':
       return value.requestedBy === undefined || typeof value.requestedBy === 'string';
+
+    case 'SHOW_CARDS_REQUEST':
+      return isNonEmptyString(value.playerId);
+
+    case 'RABBIT_HUNT_REQUEST':
+      return isNonEmptyString(value.playerId);
+
+    case 'TABLE_EMOTE':
+      return (
+        isNonEmptyString(value.playerId) &&
+        typeof value.emoteId === 'string' &&
+        VALID_EMOTE_IDS.has(value.emoteId as EmoteId) &&
+        typeof value.timestamp === 'number' &&
+        Number.isFinite(value.timestamp)
+      );
 
     case 'STATE_SNAPSHOT':
       return (
