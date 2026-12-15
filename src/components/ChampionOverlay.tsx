@@ -45,8 +45,7 @@ export function ChampionOverlay() {
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
-  const startSoloGame = useTableStore((s) => s.startSoloGame);
-  const createHostRoom = useTableStore((s) => s.createHostRoom);
+  const restartTable = useTableStore((s) => s.restartTable);
   const leaveTable = useTableStore((s) => s.leaveTable);
 
   if (
@@ -64,11 +63,7 @@ export function ChampionOverlay() {
   const defeatedCount = Math.max(0, gameState.players.length - 1);
 
   const handlePlayAgain = () => {
-    if (mode === 'host') {
-      createHostRoom();
-    } else {
-      startSoloGame();
-    }
+    restartTable();
   };
 
   return (
@@ -300,15 +295,21 @@ export function ChampionOverlay() {
         </div>
 
         {/* Actions */}
-        <div className="mt-3.5 grid w-full grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={handlePlayAgain}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-500 active:scale-[0.98]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>再来一局</span>
-          </button>
+        <div
+          className={`mt-3.5 grid w-full gap-2 ${
+            mode === 'guest' ? 'grid-cols-1' : 'grid-cols-2'
+          }`}
+        >
+          {mode !== 'guest' && (
+            <button
+              type="button"
+              onClick={handlePlayAgain}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-500 active:scale-[0.98]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>再来一局</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={leaveTable}

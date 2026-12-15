@@ -17,8 +17,7 @@ export function ActionBar() {
   const performAction = useTableStore((s) => s.performAction);
   const startNextHand = useTableStore((s) => s.startNextHand);
   const requestRebuy = useTableStore((s) => s.requestRebuy);
-  const startSoloGame = useTableStore((s) => s.startSoloGame);
-  const createHostRoom = useTableStore((s) => s.createHostRoom);
+  const restartTable = useTableStore((s) => s.restartTable);
   const getMyLegalActions = useTableStore((s) => s.getMyLegalActions);
   const leaveTable = useTableStore((s) => s.leaveTable);
   const setPreAction = useTableStore((s) => s.setPreAction);
@@ -103,11 +102,7 @@ export function ActionBar() {
   );
 
   const handlePlayAgain = () => {
-    if (mode === 'host') {
-      createHostRoom();
-    } else {
-      startSoloGame();
-    }
+    restartTable();
   };
 
   const totalPot = gameState.pots.reduce((sum, p) => sum + p.amount, 0);

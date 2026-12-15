@@ -391,6 +391,7 @@ export interface TableStoreState {
   startSoloGame: (options?: StartGameOptions) => void;
   createHostRoom: (options?: StartGameOptions) => void;
   joinGuestRoom: (code: string, options?: StartGameOptions) => void;
+  restartTable: () => void;
   leaveTable: () => void;
 
   startNextHand: () => void;
@@ -1634,7 +1635,15 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             notifyBlindLevelUpIfNeeded(prevState, msg.state);
             notifySquidSettlementIfNeeded(prevState, msg.state);
             maybeExecutePreAction(prevState, msg.state);
-          } else if (msg.type === 'ROOM_NOTICE' && peerId === runtime.hostPeerId) { // CHANGED
+          } else if (
+            msg.type === 'ROOM_NOTICE' &&
+            (peerId === runtime.hostPeerId ||
+              (runtime.hostPeerId === null && msg.code === 'QUEUED_FOR_NEXT_HAND'))
+          ) {
+            if (msg.code === 'QUEUED_FOR_NEXT_HAND') {
+              runtime.hostPeerId ??= peerId;
+              clearGuestTimeout();
+            }
             pushNotice(msg.level, msg.message);
           } else if (msg.type === 'TABLE_EMOTE' && peerId === runtime.hostPeerId) {
             applyEmoteBubble(msg.playerId, msg.emoteId, Date.now());
@@ -1657,6 +1666,70 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         turnDeadlineAt: null,
         activeEmotes: {},
       });
+    },
+
+    restartTable: () => {
+      const { mode, settings, localPlayerId } = get();
+      if (mode === 'solo') {
+        get().startSoloGame();
+        return;
+      }
+      if (mode !== 'host') {
+        return;
+      }
+
+      clearBotTimer();
+      clearTurnTimer();
+      clearEmoteTimers();
+      runtime.disconnectedMidHandIds.clear();
+      runtime.lastLoggedActionKey = null;
+
+      const config = buildConfigFromSettings(settings);
+      const nickname = settings.nickname.trim() || '房主';
+      const prevPlayers = runtime.authoritativeState?.players ?? [];
+      const players: Array<{
+        id: string;
+        name: string;
+        seatIndex?: number;
+        isBot: boolean;
+      }> = [
+        {
+          id: localPlayerId,
+          name: nickname,
+          seatIndex: 0,
+          isBot: false,
+        },
+      ];
+
+      for (const [, guestPlayerId] of runtime.peerToPlayerId.entries()) {
+        if (guestPlayerId === localPlayerId) continue;
+        if (players.length >= config.maxPlayers) break;
+        const existing = prevPlayers.find((p) => p.id === guestPlayerId);
+        players.push({
+          id: guestPlayerId,
+          name: existing?.name || '访客',
+          isBot: false,
+        });
+      }
+
+      const initialTable = createTable({
+        config,
+        players,
+        fillBots: settings.fillBotsInHost,
+      });
+      const nextTable = seatPendingPeersIfPossible(initialTable);
+
+      set({
+        hostOffline: false,
+        notices: [],
+        handLog: [],
+        ledger: [],
+        preAction: null,
+        preActionCallSnapshot: null,
+        turnDeadlineAt: null,
+        activeEmotes: {},
+      });
+      syncAuthoritativeState(nextTable);
     },
 
     leaveTable: () => {
