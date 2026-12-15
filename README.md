@@ -17,8 +17,8 @@
       <sub><b>主菜单 · 开局配置 · 新手教程</b></sub>
     </td>
     <td align="center">
-      <img src="./docs/demo-table.gif" alt="深绿牌桌 · 微像素筹码 · 悬浮牌型 · All-in 特效" width="240" /><br />
-      <sub><b>深绿牌桌 · 微像素筹码 · 悬浮牌型 · All-in 特效</b></sub>
+      <img src="./docs/demo-table.gif" alt="深绿牌桌 · 3D粘土筹码 · 日志账本 · 表情与All-in" width="240" /><br />
+      <sub><b>深绿牌桌 · 3D粘土筹码 · 日志账本 · 表情与All-in</b></sub>
     </td>
     <td align="center">
       <img src="./docs/demo-champion.gif" alt="锦标赛夺冠 · 跳桌举杯美刀雨" width="240" /><br />
@@ -31,30 +31,30 @@
 
 ## 核心特性
 
-- **苹果极简 + 微像素风主菜单**
-  深绿同色系背景配合像素风扑克牌从上至下无缝循环滚动（`PixelCardRain`）、醒目的黄色主按钮「开始游戏」、好友 P2P 联机与内置教程入口，以及底部「仅娱乐，没有金钱参与」声明。
-- **2 步式实战教学**
-  极简微像素牌型速览 + 1 盘手把手引导 3 人实战教学桌（`TutorialView`），上手即玩，零门槛覆盖长牌 / 短牌 6+ 核心规则与对局操作。
-- **左上角 `♠ 牌型大小` 悬浮透视规则**
-  鼠标悬停（或点击）半透明毛玻璃展开，底下牌桌与公共牌清晰可见，自动根据当前长牌 / 短牌 6+ 切换对应排序（`HandRankings`）。
-- **苹果微像素风筹码与迷你扑克牌**
-  全套 `crispEdges` 8-bit 苹果配色微像素筹码（`ChipStack`）、`D`/`SB`/`BB` 标牌与牌型图鉴；专为 `360px–420px` 侧边栏打造的经典暗绿绒面椭圆牌桌与环绕式座位，操作区紧贴底部，**没有任何“办公伪装 / 老板键 / 一键隐藏”功能**。
-- **双 All-in 特效**
-  悬停 All-in 按钮触发金红流光 + 像素火花 + 手牌金光；玩家或 AI 触发 All-in 时牌桌扩散金色像素冲击波 + 桌沿能量脉冲 + 动态横幅（`AllInVfx`）。
-- **🦑 鱿鱼游戏（Stand-Up）模式**
-  赢下主池即获得 🦑 安全上岸；当场上只剩最后 1 名未获鱿鱼的玩家时，向每位安全玩家赔付 `2×大盲`（短码按顺时针余数守恒分配），随后重置开启下一轮；鲨鱼 AI 同步具备鱿鱼危机感与抓鸡策略。
-- **双模式（标准长牌 & 短牌 6+）**
-  支持标准 52 张长牌（5–9 人）与短牌 6+ 36 张去 2–5（**3 人即可开局**，严格遵循 `A-6-7-8-9` 成顺、`同花 > 葫芦`）。
-- **深筹码（100BB / 200BB / 250BB）淘汰制锦标赛（每 10 手升盲）+ 自由积分桌**
-  支持 `100BB` / `200BB` / `250BB` 深筹码起始深度配置，淘汰制锦标赛每 10 手平滑升盲，淘汰全部对手触发**冠军跳桌举杯 + 浅绿美刀彩带雨全屏结算动画**（`ChampionOverlay`）；开局配置可随时切换自由积分桌。
-- **8 位传奇牌手 + 鲨鱼级纯前端 AI**
-  内置 `Phil Ivey`、`Tom Dwan`、`Daniel Negreanu`、`Phil Hellmuth`、`Doyle Brunson`、`Patrik Antonius`、`Fedor Holz`、`Stu Ungar` 八位传奇牌手，结合位置感知、169 起手牌强度、翻后轻量蒙特卡洛胜率（单步 `< 1.5ms`）、听牌与底池赔率、C-Bet / 半诈唬 / 短码全下，零偷看底牌与牌堆。
-- **零服务器 WebRTC P2P 联机（`trystero/nostr`）**
-  4 位房间号、房主权威制、逐客机底牌防偷看裁剪（`sanitizeStateForPlayer`）、1-to-1 节点绑定与房主锁定，牌局数据经 WebRTC DataChannel 点对点传输。
-- **MV3 最小权限**
-  `manifest.json` 仅申请 `sidePanel` 与 `storage` 两项权限；零后端、零追踪、零内联脚本、零远程 JS。
+- **纯前端 Web Audio 拟真音效**
+  零外部音频文件，实时合成发牌、敲桌过牌、粘土筹码碰撞、弃牌、All-in 重音与轮到你柔和提示音，配顶部 `🔊/🔇` 静音开关（`src/audio/soundEngine.ts`）。
+- **手牌实时日志 & 净零积分账本**
+  顶部 `📜` 一键展开苹果毛玻璃抽屉（`LogLedgerDrawer`），支持查看完整行动流、全桌盈亏账本及一键复制复盘。
+- **预操作勾选 & P2P 25 秒行动倒计时**
+  非你回合可预选 `自动过/弃` 或 `自动跟注`（遇加注自动取消防误跟）；P2P 好友联机自动启用 25 秒倒计时防卡桌（`useTurnCountdown`），单机 AI 局保持无倒计时。
+- **赢牌亮牌（Show / Muck）& 猎兔（Rabbit Hunt）**
+  弃牌赢池后可自主亮牌秀操作，并可只读窥探本手未发公共牌。
+- **All-in 发两次（Run It Twice）**
+  开局可选开关，全下跑牌发两套公共牌、奇偶底池精确拆半守恒结算。
+- **快捷座位表情气泡**
+  6 种白名单快捷短语/表情（`emotes.ts`），2 秒冷却防抖，单机与 P2P 均可用。
+- **苹果极简 + 微像素风主菜单 & 2 步式实战教学**
+  深绿同色系背景配合像素风扑克牌从上至下无缝循环滚动（`PixelCardRain`）、醒目的黄色主按钮「开始游戏」、好友 P2P 联机与内置 2 步实战教学（`TutorialView`：放大版原版扑克牌型速览 + 3 人手把手引导实战桌）。
+- **经典 3D SVG 赌场粘土筹码 & 悬浮牌型透视**
+  全套 3D SVG 赌场粘土筹码配合方向性推筹码动效（`ChipStack`）；左上角 `♠ 牌型大小` 悬停/点击以半透明毛玻璃展示放大版原版扑克牌型规则（`HandRankings`，自动切换长牌 / 短牌 6+），底下牌桌清晰可见；**没有任何“办公伪装 / 老板键 / 一键隐藏”功能**。
+- **双 All-in 特效 & 🦑 鱿鱼游戏（Stand-Up）模式**
+  悬停 All-in 按钮触发金红流光 + 像素火花 + 手牌金光，触发 All-in 时牌桌扩散金色像素冲击波与动态横幅（`AllInVfx`）；开启 🦑 鱿鱼游戏后，赢下主池获得 🦑 安全上岸，最后 1 名未获鱿鱼玩家向每位安全玩家赔付 `2×大盲`（短码按顺时针余数守恒分配）。
+- **双模式（标准长牌 & 短牌 6+）& 深筹码锦标赛**
+  支持标准 52 张长牌（5–9 人）与短牌 6+ 36 张去 2–5（3 人开局，`A-6-7-8-9` 成顺、`同花 > 葫芦`）；支持 `100BB` / `200BB` / `250BB` 深筹码锦标赛（每 10 手升盲，夺冠触发 `ChampionOverlay` 跳桌举杯美刀雨动画）与自由积分桌。
+- **8 位传奇牌手鲨鱼 AI & 零服务器 WebRTC P2P 联机**
+  内置 8 位传奇牌手 AI（169 起手牌强度 + 翻后轻量蒙特卡洛胜率 + 底池赔率 + C-Bet / 半诈唬），零偷看底牌；基于 `trystero/nostr` 提供 4 位房间号 WebRTC P2P 联机，房主权威发牌与逐客机视角脱敏（`sanitizeStateForPlayer`），MV3 仅申请 `sidePanel` 与 `storage` 两项最小权限。
 - **纯 TypeScript 解耦引擎 & 完整测试验证**
-  `src/engine/` 为零 React / DOM / Chrome / 网络依赖的纯 TypeScript 不可变状态机，支持多人边池、Poker TDA Rule 47/49 短码 All-in 规则、鱿鱼游戏赏金结算与安全整数积分守恒；Vitest 全部 **68/68** 用例通过。
+  `src/engine/` 为零 React / DOM / Chrome / 网络依赖的纯 TypeScript 不可变状态机，Vitest 全部 **76/76** 用例通过（6 个测试文件）。
 
 ---
 
@@ -144,6 +144,8 @@ side-holdem/
 │       ├── icon48.png
 │       └── icon128.png
 ├── src/
+│   ├── audio/
+│   │   └── soundEngine.ts     # 纯前端 Web Audio 拟真音效合成引擎（零外部音频文件）
 │   ├── engine/                # 纯 TypeScript 牌局引擎（零 UI / DOM / Chrome / 网络依赖）
 │   │   ├── __tests__/
 │   │   │   ├── bot.test.ts
@@ -170,17 +172,20 @@ side-holdem/
 │   ├── components/
 │   │   ├── __tests__/
 │   │   │   └── tutorialScript.test.ts
-│   │   ├── ActionBar.tsx      # 底部操作栏：手牌、积分、下注滑块与 All-in 悬停充能
+│   │   ├── ActionBar.tsx      # 底部操作栏：手牌、预操作勾选、快捷表情、下注滑块、亮牌/猎兔与 All-in 充能
 │   │   ├── AllInVfx.tsx       # 双 All-in 特效：悬停火花、金色像素冲击波与动态横幅
 │   │   ├── CardView.tsx       # 扑克牌与牌背渲染
 │   │   ├── ChampionOverlay.tsx # 锦标赛夺冠全屏结算动画（跳桌举杯 + 浅绿美刀彩带雨）
-│   │   ├── ChipStack.tsx      # 苹果配色 8-bit 微像素筹码与底池/下注筹码堆渲染
-│   │   ├── HandRankings.tsx   # 微像素风迷你扑克牌型图鉴（标准长牌 / 短牌 6+ 自动切换）
-│   │   ├── Lobby.tsx          # 主菜单、单人开局配置与 P2P 好友房入口
+│   │   ├── ChipStack.tsx      # 3D SVG 赌场粘土筹码与底池/方向性推筹码堆渲染
+│   │   ├── emotes.ts          # 6 种白名单快捷表情/短语配置
+│   │   ├── HandRankings.tsx   # 放大版原版扑克牌型图鉴（标准长牌 / 短牌 6+ 自动切换）
+│   │   ├── Lobby.tsx          # 主菜单、单人开局配置（含 Run It Twice 开关）与 P2P 好友房入口
+│   │   ├── LogLedgerDrawer.tsx # 苹果毛玻璃抽屉：本局实时日志与净零积分账本
 │   │   ├── PixelCardRain.tsx  # 主菜单深绿像素风扑克牌瀑布流背景
-│   │   ├── PlayerList.tsx     # 深绿绒面椭圆牌桌与环绕式座位渲染
-│   │   ├── TableHeader.tsx    # 顶部栏：♠ 牌型大小悬浮透视、房间号复制、盲注与鱿鱼计数
-│   │   └── TutorialView.tsx   # 2 步式实战教学（微像素牌型速览 + 3 人手把手引导实战桌）
+│   │   ├── PlayerList.tsx     # 深绿绒面椭圆牌桌、环绕座位、表情气泡与双牌面展示
+│   │   ├── TableHeader.tsx    # 顶部栏：♠ 牌型大小悬浮透视、📜 日志抽屉、🔊/🔇 静音、盲注与鱿鱼计数
+│   │   ├── TutorialView.tsx   # 2 步式实战教学（原版扑克牌型速览 + 3 人手把手引导实战桌）
+│   │   └── useTurnCountdown.ts # P2P 25 秒行动倒计时 Hook
 │   ├── App.tsx                # 应用外壳：大厅 / 牌桌切换、冠军结算与全局提示
 │   ├── index.css
 │   └── main.tsx
@@ -311,10 +316,10 @@ npm run preview    # 本地预览生产构建结果
 
 - **说明**
   - 开发调试完整扩展能力（`chrome.sidePanel`、`chrome.storage.local` 等）时，请先执行 `npm run build`，再在 `chrome://extensions` 或 `edge://extensions` 中加载 `dist/` 并刷新扩展；直接运行 `npm run dev` 时浏览器扩展 API 不可用，设置存储会自动回退到 `localStorage`。
-  - **测试与验证**：当前 `npm test` 全部 **68/68 Vitest 用例通过**（覆盖 Poker TDA Rule 47/49 短码 All-in 重新开放下注规则、短牌 6+ 规则、鱿鱼游戏赏金结算与余数守恒、锦标赛每 10 手升盲与夺冠结算、鲨鱼 AI 决策、2 步式实战教学脚本以及防透视协议校验与脱敏）：
-    - `src/engine/__tests__/game.test.ts`（35 tests）、`src/engine/__tests__/bot.test.ts`（8 tests）：引擎规则、边池、短码 All-in、短牌 6+、鱿鱼游戏、每 10 手升盲、积分守恒、AI 决策。
-    - `src/network/__tests__/protocol.test.ts`（7 tests）、`src/network/__tests__/p2p.test.ts`（2 tests）：协议校验、视角脱敏、房间号与传输封装。
-    - `src/store/__tests__/useTableStore.test.ts`（15 tests）：状态仓库与房间流程。
+  - **测试与验证**：当前 `npm test` 全部 **76/76 Vitest 用例通过（6 个测试文件）**（覆盖 Poker TDA Rule 47/49 短码 All-in 重新开放下注规则、短牌 6+ 规则、鱿鱼游戏赏金结算与余数守恒、All-in 发两次双牌面结算、锦标赛每 10 手升盲与夺冠结算、鲨鱼 AI 决策、2 步式实战教学脚本以及防透视协议校验与脱敏）：
+    - `src/engine/__tests__/game.test.ts`（38 tests）、`src/engine/__tests__/bot.test.ts`（8 tests）：引擎规则、边池、短码 All-in、短牌 6+、鱿鱼游戏、Run It Twice、每 10 手升盲、积分守恒、AI 决策。
+    - `src/network/__tests__/protocol.test.ts`（8 tests）、`src/network/__tests__/p2p.test.ts`（2 tests）：协议校验、视角脱敏、房间号、表情与传输封装。
+    - `src/store/__tests__/useTableStore.test.ts`（19 tests）：状态仓库、日志账本、亮牌/猎兔与房间流程。
     - `src/components/__tests__/tutorialScript.test.ts`（1 test）：2 步式实战教学脚本流程校验。
   - 提交代码前请至少通过 `npm run typecheck` 与 `npm test`，并确认 `git diff --name-only` 中不包含构建产物。
 
