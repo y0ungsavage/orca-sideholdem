@@ -1095,4 +1095,121 @@ describe('useTableStore', () => {
     sendGuest({ type: 'RABBIT_HUNT_REQUEST', playerId: 'guest-1' }, 'host-peer');
     expect(useTableStore.getState().gameState?.rabbitCards).toHaveLength(5);
   });
+
+  it('restarts host table in-place keeping the room code and seated guests without stranding them', () => {
+    const net = createSimulatedNetwork();
+    const sentToGuest: ProtocolMessage[] = [];
+    let guestSawPeerLeave = false;
+
+    useTableStore.getState().createHostRoom({
+      roomCode: 'RMCH',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-RMCH');
+    const [sendFromGuest, recvOnGuest] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvOnGuest((m) => sentToGuest.push(m));
+    guestRoom.onPeerLeave(() => {
+      guestSawPeerLeave = true;
+    });
+
+    net.connectPeers('host-peer', 'guest-peer');
+    sendFromGuest({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'GuestOne' }, 'host-peer');
+
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.handNumber).toBe(1);
+
+    sentToGuest.length = 0;
+    useTableStore.getState().restartTable();
+
+    expect(useTableStore.getState().mode).toBe('host');
+    expect(useTableStore.getState().roomCode).toBe('RMCH');
+    expect(useTableStore.getState().gameState?.phase).toBe('waiting');
+    expect(useTableStore.getState().gameState?.handNumber).toBe(0);
+    expect(guestSawPeerLeave).toBe(false);
+
+    const latestSnapshot = [...sentToGuest].reverse().find((m) => m.type === 'STATE_SNAPSHOT');
+    expect(latestSnapshot?.type).toBe('STATE_SNAPSHOT');
+    if (latestSnapshot?.type === 'STATE_SNAPSHOT') {
+      expect(latestSnapshot.state.phase).toBe('waiting');
+      expect(latestSnapshot.state.handNumber).toBe(0);
+      expect(latestSnapshot.state.players.some((p) => p.id === 'guest-1')).toBe(true);
+    }
+  });
+
+  it('does not switch a guest to solo mode when restartTable is called', () => {
+    const net = createSimulatedNetwork();
+    const hostRoom = net.makeFactory('host-peer')({ appId: 'test' }, 'side-holdem-v1-GSTR');
+    const [hostSend] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+
+    useTableStore.setState({ localPlayerId: 'guest-me' });
+    useTableStore.getState().joinGuestRoom('GSTR', {
+      roomFactory: net.makeFactory('guest-peer'),
+    });
+    net.connectPeers('host-peer', 'guest-peer');
+
+    const table = createTable({ players: [{ id: 'guest-me', name: 'GuestMe' }] });
+    hostSend(
+      {
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'guest-me',
+        state: sanitizeStateForPlayer(table, 'guest-me'),
+        sentAt: Date.now(),
+      },
+      'guest-peer'
+    );
+
+    useTableStore.getState().restartTable();
+
+    expect(useTableStore.getState().mode).toBe('guest');
+    expect(useTableStore.getState().roomCode).toBe('GSTR');
+  });
+
+  it('accepts QUEUED_FOR_NEXT_HAND before any STATE_SNAPSHOT and clears the 12s join timeout', () => {
+    const net = createSimulatedNetwork();
+    const hostRoom = net.makeFactory('host-peer')({ appId: 'test' }, 'side-holdem-v1-Q123');
+    const [hostSend] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+
+    useTableStore.setState({ localPlayerId: 'guest-me' });
+    useTableStore.getState().joinGuestRoom('Q123', {
+      roomFactory: net.makeFactory('guest-peer'),
+    });
+    net.connectPeers('host-peer', 'guest-peer');
+
+    hostSend(
+      {
+        type: 'ROOM_NOTICE',
+        level: 'info',
+        code: 'QUEUED_FOR_NEXT_HAND',
+        message: '牌局进行中，本手结束后将自动入座',
+        timestamp: Date.now(),
+      },
+      'guest-peer'
+    );
+
+    expect(
+      useTableStore.getState().notices.some((n) => n.message === '牌局进行中，本手结束后将自动入座')
+    ).toBe(true);
+
+    vi.advanceTimersByTime(13_000);
+    expect(
+      useTableStore
+        .getState()
+        .notices.some((n) => n.message === '未找到房主或连接超时，请检查房间号')
+    ).toBe(false);
+
+    const table = createTable({ players: [{ id: 'guest-me', name: 'GuestMe' }] });
+    const state = sanitizeStateForPlayer(table, 'guest-me');
+    hostSend(
+      {
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'guest-me',
+        state,
+        sentAt: Date.now(),
+      },
+      'guest-peer'
+    );
+    expect(useTableStore.getState().gameState).toEqual(state);
+  });
 });
