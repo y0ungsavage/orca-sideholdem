@@ -394,16 +394,6 @@ export function evaluateBestHand(
   };
 }
 
-/**
- * Backwards-compatible alias for evaluateBestHand.
- */
-export function evaluateSevenCardHand(
-  holeCards: readonly [Card, Card],
-  communityCards: readonly Card[],
-  variant: GameVariant = 'standard'
-): EvaluatedHand {
-  return evaluateBestHand(holeCards, communityCards, variant);
-}
 
 export function findWinningEvaluatedHands(
   entries: ReadonlyArray<{ playerId: string; evaluated: EvaluatedHand }>
@@ -484,102 +474,4 @@ export function estimatePreflopStrength(
   if (high >= 12 && low >= 10) score += 0.1;
 
   return Math.max(0.05, Math.min(0.99, score));
-}
-
-/**
- * Heuristic postflop hand strength in [0, 1] using made hand category plus draw bonuses.
- */
-export function estimatePostflopStrength(
-  holeCards: readonly [Card, Card],
-  communityCards: readonly Card[],
-  variant: GameVariant = 'standard'
-): number {
-  if (communityCards.length < 3) {
-    return estimatePreflopStrength(holeCards, variant);
-  }
-
-  const evaluated = evaluateBestHand(holeCards, communityCards, variant);
-  const baseByRankStandard: Record<number, number> = {
-    1: 0.18,
-    2: 0.42,
-    3: 0.62,
-    4: 0.76,
-    5: 0.83,
-    6: 0.87,
-    7: 0.93,
-    8: 0.97,
-    9: 0.99,
-  };
-  const baseByRankShortDeck: Record<number, number> = {
-    1: 0.16,
-    2: 0.36,
-    3: 0.56,
-    4: 0.72,
-    5: 0.80,
-    6: 0.88, // Full House
-    7: 0.94, // Flush (> Full House)
-    8: 0.97,
-    9: 0.99,
-  };
-  const baseTable = variant === 'short_deck' ? baseByRankShortDeck : baseByRankStandard;
-  let strength = baseTable[evaluated.rankCategory] ?? 0.2;
-
-  if (evaluated.rankCategory === 1 || evaluated.rankCategory === 2) {
-    const holeHigh = Math.max(rankToValue(holeCards[0].rank), rankToValue(holeCards[1].rank));
-    const minRank = variant === 'short_deck' ? 6 : 2;
-    const span = 14 - minRank;
-    strength += ((holeHigh - minRank) / span) * 0.1;
-
-    if (evaluated.rankCategory === 2) {
-      const boardMax = Math.max(...communityCards.map((c) => rankToValue(c.rank)));
-      const holeMatchesBoard = holeCards.some((hc) =>
-        communityCards.some((bc) => bc.rank === hc.rank)
-      );
-      const pocketOverpair =
-        holeCards[0].rank === holeCards[1].rank && rankToValue(holeCards[0].rank) > boardMax;
-      if (pocketOverpair) {
-        strength += 0.14;
-      } else if (
-        holeMatchesBoard &&
-        holeCards.some((hc) => rankToValue(hc.rank) === boardMax)
-      ) {
-        strength += 0.1;
-      }
-    }
-  }
-
-  // Draw bonuses on flop/turn
-  if (communityCards.length < 5 && evaluated.rankCategory < 5) {
-    const allCards = [...holeCards, ...communityCards];
-    const suitCounts = new Map<Suit, number>();
-    for (const c of allCards) {
-      suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
-    }
-    const maxSuitCount = Math.max(...suitCounts.values());
-    if (maxSuitCount === 4) {
-      strength += variant === 'short_deck' ? 0.17 : 0.14;
-    }
-
-    const uniqueVals = Array.from(new Set(allCards.map((c) => rankToValue(c.rank)))).sort(
-      (a, b) => a - b
-    );
-    if (uniqueVals.includes(14)) {
-      uniqueVals.unshift(variant === 'short_deck' ? 5 : 1);
-    }
-    let maxRun = 1;
-    let curRun = 1;
-    for (let i = 1; i < uniqueVals.length; i++) {
-      if (uniqueVals[i] === uniqueVals[i - 1] + 1) {
-        curRun++;
-        if (curRun > maxRun) maxRun = curRun;
-      } else {
-        curRun = 1;
-      }
-    }
-    if (maxRun >= 4) {
-      strength += variant === 'short_deck' ? 0.14 : 0.11;
-    }
-  }
-
-  return Math.max(0.05, Math.min(0.99, strength));
 }

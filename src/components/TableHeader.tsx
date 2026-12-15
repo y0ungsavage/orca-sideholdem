@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, LogOut, X } from 'lucide-react';
+import { isSquidAlivePlayer } from '../engine/game';
 import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
 import { LogLedgerDrawer } from './LogLedgerDrawer';
@@ -35,13 +36,7 @@ export function TableHeader() {
   const squidEnabled = Boolean(gameState?.config.squidGameEnabled);
   const zeroSquidCount =
     squidEnabled && gameState
-      ? gameState.players.filter(
-          (p) =>
-            p.stack > 0 &&
-            p.status !== 'busted' &&
-            p.status !== 'sitting_out' &&
-            p.squidCount === 0
-        ).length
+      ? gameState.players.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length
       : 0;
 
   return (

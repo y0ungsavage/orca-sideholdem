@@ -73,12 +73,8 @@ function getDenomLabel(amount: number): string {
 
 function getClayChipTier(amount: number): ClayChipTier {
   const label = getDenomLabel(amount);
-  for (const entry of CLAY_TIERS) {
-    if (amount >= entry.min) {
-      return { ...entry.tier, label };
-    }
-  }
-  return { ...CLAY_TIERS[CLAY_TIERS.length - 1].tier, label };
+  const { tier } = CLAY_TIERS.find((entry) => amount >= entry.min) ?? CLAY_TIERS[CLAY_TIERS.length - 1];
+  return { ...tier, label };
 }
 
 interface ClayChipStackSvgProps {
@@ -280,10 +276,9 @@ function buildStackColumns(amount: number, variant: 'pot' | 'bet'): ClayChipTier
 export interface ChipStackProps {
   amount: number;
   variant: 'pot' | 'bet';
-  label?: string;
 }
 
-export function ChipStack({ amount, variant, label }: ChipStackProps) {
+export function ChipStack({ amount, variant }: ChipStackProps) {
   if (amount <= 0 && variant === 'bet') return null;
 
   const formatted = amount.toLocaleString('en-US');
@@ -300,7 +295,7 @@ export function ChipStack({ amount, variant, label }: ChipStackProps) {
           ))}
         </div>
         <span className="font-mono text-[11px] font-bold tabular-nums text-amber-200">
-          {label ?? `底池 ${formatted} 分`}
+          {`底池 ${formatted} 分`}
         </span>
       </div>
     );

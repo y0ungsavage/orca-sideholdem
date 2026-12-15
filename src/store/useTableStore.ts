@@ -10,7 +10,6 @@ import {
   rebuyPlayer,
   revealWinningCards,
   startHand,
-  type GamePhase,
   type GameState,
   type GameVariant,
   type LegalActions,
@@ -32,6 +31,8 @@ import {
   type RoomNoticeLevel,
   type TrysteroRoomFactory,
 } from '../network';
+import { PHASE_LABELS } from '../lib/phaseLabels';
+import { readStored, writeStored } from '../lib/storage';
 
 export type GameMode = 'lobby' | 'solo' | 'host' | 'guest';
 
@@ -201,66 +202,13 @@ function makeLocalPlayerId(): string {
   return `p-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-interface ChromeRuntimeLike {
-  storage?: {
-    local?: {
-      get: (key: string) => Promise<Record<string, unknown>>;
-      set: (items: Record<string, unknown>) => Promise<void>;
-    };
-  };
-}
-
-function getChromeStorageLocal() {
-  const g = globalThis as unknown as { chrome?: ChromeRuntimeLike };
-  return g.chrome?.storage?.local ?? null;
-}
-
 async function loadPersistedSettings(): Promise<Partial<LobbySettings> | null> {
-  try {
-    const chromeLocal = getChromeStorageLocal();
-    if (chromeLocal) {
-      const result = await chromeLocal.get(STORAGE_KEY);
-      const raw = result?.[STORAGE_KEY];
-      if (raw && typeof raw === 'object') {
-        return raw as Partial<LobbySettings>;
-      }
-      return null;
-    }
-  } catch {
-    // Fallback to localStorage below
-  }
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        return JSON.parse(raw) as Partial<LobbySettings>;
-      }
-    }
-  } catch {
-    // Ignore storage read failures
-  }
-  return null;
+  const raw = await readStored<unknown>(STORAGE_KEY);
+  return raw && typeof raw === 'object' ? (raw as Partial<LobbySettings>) : null;
 }
 
 async function savePersistedSettings(settings: LobbySettings): Promise<void> {
-  try {
-    const chromeLocal = getChromeStorageLocal();
-    if (chromeLocal) {
-      await chromeLocal.set({ [STORAGE_KEY]: settings });
-      return;
-    }
-  } catch {
-    // Fallback to localStorage below
-  }
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-    }
-  } catch {
-    // Ignore storage write failures
-  }
+  await writeStored(STORAGE_KEY, settings);
 }
 
 interface PendingJoinPeer {
@@ -437,15 +385,6 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
   };
 }
 
-const STREET_LABELS: Record<GamePhase, string> = {
-  waiting: '等待',
-  preflop: '翻前',
-  flop: '翻牌',
-  turn: '转牌',
-  river: '河牌',
-  showdown: '摊牌',
-};
-
 function createLogEntry(
   handNumber: number,
   kind: HandLogEntry['kind'],
@@ -465,7 +404,7 @@ function formatActionLogText(
   playerName: string,
   action: NonNullable<SanitizedGameState['lastAction']>
 ): string {
-  const street = STREET_LABELS[action.street] ?? action.street;
+  const street = PHASE_LABELS[action.street] ?? action.street;
   switch (action.type) {
     case 'fold':
       return `[${street}] ${playerName} 弃牌`;

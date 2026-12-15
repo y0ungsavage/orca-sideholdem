@@ -59,9 +59,6 @@ export function setSoundEnabled(enabled: boolean): void {
   soundEnabled = enabled;
 }
 
-export function isSoundEnabled(): boolean {
-  return soundEnabled;
-}
 
 export function unlockAudio(): void {
   ensureContext();

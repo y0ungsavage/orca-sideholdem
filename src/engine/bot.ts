@@ -1,6 +1,6 @@
-import { createDeck, getRanksForVariant, rankToValue } from './deck';
+import { createDeck, getRanksForVariant, rankToValue, SUITS } from './deck';
 import { estimatePreflopStrength, evaluateCardsFast } from './evaluator';
-import { getLegalActions } from './game';
+import { getLegalActions, isSquidAlivePlayer } from './game';
 import type {
   BotStyle,
   Card,
@@ -89,7 +89,7 @@ function getSquidAwareness(state: GameState, player: PlayerState): SquidAwarenes
   if (!state.config.squidGameEnabled) {
     return { desperateZeroSquid: false, safeVsDesperate: false };
   }
-  const alive = state.players.filter((p) => p.stack > 0 && p.status !== 'sitting_out');
+  const alive = state.players.filter(isSquidAlivePlayer);
   const zeroSquidCount = alive.filter((p) => p.squidCount === 0).length;
   if (zeroSquidCount > 2) {
     return { desperateZeroSquid: false, safeVsDesperate: false };
@@ -234,7 +234,7 @@ function analyzeDrawsAndTexture(
   let hasFlushDraw = false;
   let hasNutFlushDraw = false;
   if (communityCards.length < 5) {
-    for (const suit of ['spades', 'hearts', 'diamonds', 'clubs'] as const) {
+    for (const suit of SUITS) {
       if (suitCounts[suit] === 4 && holeCards.some((h) => h.suit === suit)) {
         hasFlushDraw = true;
         if (holeCards.some((h) => h.suit === suit && h.rank === 'A')) {
@@ -258,7 +258,7 @@ function analyzeDrawsAndTexture(
     if (!hasStraightAlready) {
       for (const r of validRanks) {
         // Only count if at least one card of rank r remains unseen
-        const hasUnused = (['spades', 'hearts', 'diamonds', 'clubs'] as const).some(
+        const hasUnused = SUITS.some(
           (s) => !usedKeys.has(`${r}:${s}`)
         );
         if (!hasUnused) continue;

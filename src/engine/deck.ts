@@ -37,12 +37,6 @@ const SUIT_TO_CODE: Record<Suit, string> = {
   clubs: 'c',
 };
 
-const CODE_TO_SUIT: Record<string, Suit> = {
-  s: 'spades',
-  h: 'hearts',
-  d: 'diamonds',
-  c: 'clubs',
-};
 
 export function getRanksForVariant(variant: GameVariant = 'standard'): readonly Rank[] {
   return variant === 'short_deck' ? SHORT_DECK_RANKS : RANKS;
@@ -74,19 +68,6 @@ export function cardToCode(card: Card): string {
   return `${card.rank}${SUIT_TO_CODE[card.suit]}`;
 }
 
-export function codeToCard(code: string): Card {
-  if (code.length < 2) {
-    throw new Error(`Invalid card code: ${code}`);
-  }
-  const rawRank = code.slice(0, code.length - 1).toUpperCase();
-  const rank = (rawRank === '10' ? 'T' : rawRank) as Rank;
-  const suitChar = code.slice(-1).toLowerCase();
-  const suit = CODE_TO_SUIT[suitChar];
-  if (!suit || !RANKS.includes(rank)) {
-    throw new Error(`Invalid card code: ${code}`);
-  }
-  return { rank, suit };
-}
 
 export function rankToValue(rank: Rank): number {
   return RANKS.indexOf(rank) + 2; // 2..14

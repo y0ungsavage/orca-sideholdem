@@ -49,7 +49,6 @@ export interface P2PTransport {
   readonly namespace: string;
   readonly selfId: string;
   getState: () => P2PConnectionState;
-  getLastError: () => string | null;
   getPeers: () => string[];
   onStateChange: (cb: (state: P2PConnectionState, error?: string | null) => void) => () => void;
   onPeerJoin: (cb: (peerId: string) => void) => () => void;
@@ -170,7 +169,6 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
     selfId: resolvedSelfId,
 
     getState: () => state,
-    getLastError: () => lastError,
     getPeers: () => Array.from(peers),
 
     onStateChange: (cb) => {
