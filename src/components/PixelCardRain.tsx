@@ -21,8 +21,8 @@ const COLUMNS: readonly ColumnSpec[] = [
   {
     id: 'col-1',
     leftPercent: 4,
-    durationSec: 26,
-    delaySec: -6,
+    durationSec: 42,
+    delaySec: -10,
     opacityClass: 'opacity-[0.17]',
     cards: [
       { kind: 'front', rank: 'A', suit: 'spades' },
@@ -31,13 +31,19 @@ const COLUMNS: readonly ColumnSpec[] = [
       { kind: 'front', rank: 'T', suit: 'clubs' },
       { kind: 'back' },
       { kind: 'front', rank: 'Q', suit: 'diamonds' },
+      { kind: 'front', rank: 'J', suit: 'spades' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'A', suit: 'hearts' },
+      { kind: 'front', rank: 'K', suit: 'clubs' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'T', suit: 'diamonds' },
     ],
   },
   {
     id: 'col-2',
     leftPercent: 28,
-    durationSec: 32,
-    delaySec: -18,
+    durationSec: 50,
+    delaySec: -28,
     opacityClass: 'opacity-[0.14]',
     cards: [
       { kind: 'back' },
@@ -46,13 +52,19 @@ const COLUMNS: readonly ColumnSpec[] = [
       { kind: 'back' },
       { kind: 'front', rank: 'A', suit: 'hearts' },
       { kind: 'front', rank: 'K', suit: 'clubs' },
+      { kind: 'front', rank: 'T', suit: 'spades' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'Q', suit: 'hearts' },
+      { kind: 'front', rank: 'J', suit: 'clubs' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'A', suit: 'diamonds' },
     ],
   },
   {
     id: 'col-3',
     leftPercent: 53,
-    durationSec: 24,
-    delaySec: -11,
+    durationSec: 38,
+    delaySec: -17,
     opacityClass: 'opacity-[0.20]',
     cards: [
       { kind: 'front', rank: 'J', suit: 'hearts' },
@@ -61,13 +73,19 @@ const COLUMNS: readonly ColumnSpec[] = [
       { kind: 'front', rank: 'K', suit: 'spades' },
       { kind: 'back' },
       { kind: 'front', rank: 'T', suit: 'hearts' },
+      { kind: 'front', rank: 'Q', suit: 'clubs' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'J', suit: 'diamonds' },
+      { kind: 'front', rank: 'A', suit: 'clubs' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'K', suit: 'diamonds' },
     ],
   },
   {
     id: 'col-4',
     leftPercent: 77,
-    durationSec: 29,
-    delaySec: -22,
+    durationSec: 46,
+    delaySec: -34,
     opacityClass: 'opacity-[0.16]',
     cards: [
       { kind: 'back' },
@@ -76,6 +94,12 @@ const COLUMNS: readonly ColumnSpec[] = [
       { kind: 'front', rank: 'Q', suit: 'hearts' },
       { kind: 'front', rank: 'A', suit: 'clubs' },
       { kind: 'front', rank: 'J', suit: 'clubs' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'K', suit: 'hearts' },
+      { kind: 'front', rank: 'T', suit: 'hearts' },
+      { kind: 'back' },
+      { kind: 'front', rank: 'Q', suit: 'spades' },
+      { kind: 'front', rank: 'J', suit: 'hearts' },
     ],
   },
 ] as const;
@@ -270,31 +294,39 @@ export function PixelCardRain() {
       }}
     >
       {/* 4 seamless infinite waterfall columns */}
-      {COLUMNS.map((col) => (
-        <div
-          key={col.id}
-          style={{ left: `${col.leftPercent}%` }}
-          className={`absolute top-0 w-12 ${col.opacityClass}`}
-        >
+      {COLUMNS.map((col) => {
+        const halfTrackHeight = col.cards.length * 88;
+        return (
           <div
-            className="animate-pixel-card-fall flex flex-col"
-            style={{
-              animationDuration: `${col.durationSec}s`,
-              animationDelay: `${col.delaySec}s`,
-            }}
+            key={col.id}
+            style={{ left: `${col.leftPercent}%` }}
+            className={`absolute inset-y-0 h-full w-12 overflow-hidden ${col.opacityClass}`}
           >
-            {[0, 1].map((half) => (
-              <div key={half} className="flex flex-col">
-                {col.cards.map((card, idx) => (
-                  <div key={`${half}-${idx}`} className="pb-6">
-                    <PixelCardSvg spec={card} />
-                  </div>
-                ))}
-              </div>
-            ))}
+            <div
+              className="animate-pixel-card-fall flex flex-col"
+              style={{
+                height: `${halfTrackHeight * 2}px`,
+                animationDuration: `${col.durationSec}s`,
+                animationDelay: `${col.delaySec}s`,
+              }}
+            >
+              {[0, 1].map((half) => (
+                <div
+                  key={half}
+                  style={{ height: `${halfTrackHeight}px` }}
+                  className="flex shrink-0 flex-col"
+                >
+                  {col.cards.map((card, idx) => (
+                    <div key={`${half}-${idx}`} className="h-[88px] shrink-0 pb-[24px]">
+                      <PixelCardSvg spec={card} />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
 
       {/* Soft emerald vignette overlay so foreground Apple-style UI pops */}
       <div

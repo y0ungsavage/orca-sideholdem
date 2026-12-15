@@ -5,6 +5,7 @@ import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
 import { EMOTE_META_MAP } from './emotes';
+import { SquidToken } from './SquidToken';
 import { useTurnCountdown } from './useTurnCountdown';
 
 interface SeatPosition {
@@ -419,12 +420,11 @@ export function PlayerList() {
                     {player.name}
                   </span>
                   {squidEnabled && player.squidCount > 0 ? (
-                    <span
+                    <SquidToken
+                      size="sm"
+                      count={player.squidCount}
                       title={`已获 ${player.squidCount} 枚鱿鱼`}
-                      className="shrink-0 text-[9px] font-bold leading-none text-amber-300"
-                    >
-                      {player.squidCount > 1 ? `🦑×${player.squidCount}` : '🦑'}
-                    </span>
+                    />
                   ) : squidEnabled &&
                     player.squidCount === 0 &&
                     player.stack > 0 &&
@@ -579,17 +579,13 @@ export function PlayerList() {
               <span className="max-w-[72px] truncate text-[11px] font-semibold text-slate-100">
                 {hero.name}
               </span>
-              <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
-                {hero.stack.toLocaleString('en-US')}
-              </span>
 
               {squidEnabled && hero.squidCount > 0 ? (
-                <span
+                <SquidToken
+                  size="md"
+                  count={hero.squidCount}
                   title={`你已获 ${hero.squidCount} 枚鱿鱼`}
-                  className="shrink-0 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-1 text-[9px] font-bold leading-tight text-amber-200"
-                >
-                  {hero.squidCount > 1 ? `🦑×${hero.squidCount}` : '🦑'}
-                </span>
+                />
               ) : squidEnabled &&
                 hero.squidCount === 0 &&
                 hero.stack > 0 &&
@@ -601,6 +597,10 @@ export function PlayerList() {
                   className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
                 />
               ) : null}
+
+              <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
+                {hero.stack.toLocaleString('en-US')}
+              </span>
 
               {(hero.isDealer || hero.isSmallBlind || hero.isBigBlind) && (
                 <div className="flex items-center gap-0.5">

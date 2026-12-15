@@ -4,6 +4,7 @@ import { Check, Copy, LogOut, X } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
 import { LogLedgerDrawer } from './LogLedgerDrawer';
+import { SquidToken } from './SquidToken';
 
 export function TableHeader() {
   const mode = useTableStore((s) => s.mode);
@@ -119,9 +120,10 @@ export function TableHeader() {
           {squidEnabled && (
             <span
               title="尚未获得鱿鱼的存活玩家数"
-              className="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-1 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"
             >
-              🦑{zeroSquidCount}
+              <SquidToken size="xs" animate={false} />
+              <span>剩 {zeroSquidCount}</span>
             </span>
           )}
 

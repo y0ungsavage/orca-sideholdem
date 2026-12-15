@@ -359,3 +359,26 @@ body,
   animation: emote-pop-float 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
+
+@keyframes squid-pop {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  58% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-squid-pop {
+  animation: squid-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}

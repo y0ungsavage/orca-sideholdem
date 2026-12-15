@@ -4,6 +4,7 @@ import { useTableStore } from '../store/useTableStore';
 import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
 import { EMOTE_LIST } from './emotes';
+import { SquidToken } from './SquidToken';
 import { useTurnCountdown } from './useTurnCountdown';
 
 export function ActionBar() {
@@ -215,8 +216,19 @@ export function ActionBar() {
                     </span>
                   </span>
                   {gameState.config.squidGameEnabled && (
-                    <span className="rounded border border-amber-400/35 bg-amber-500/15 px-1 text-[9px] font-semibold text-amber-200">
-                      {me.squidCount > 0 ? `🦑×${me.squidCount}` : '未获🦑'}
+                    <span className="inline-flex items-center gap-0.5 rounded border border-amber-400/35 bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold text-amber-200">
+                      {me.squidCount > 0 ? (
+                        <SquidToken
+                          size="sm"
+                          count={me.squidCount}
+                          title={`你已获 ${me.squidCount} 枚鱿鱼`}
+                        />
+                      ) : (
+                        <>
+                          <SquidToken size="xs" animate={false} className="opacity-60 grayscale" />
+                          <span>未获</span>
+                        </>
+                      )}
                     </span>
                   )}
                 </p>
