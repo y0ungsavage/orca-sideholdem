@@ -67,6 +67,14 @@ Powered by **`trystero/nostr`** over WebRTC. Share a **4-character room code**, 
 
 ## Quick Start
 
+### Option 1 (Recommended): 30-Second Install — No Node.js Needed!
+
+1. Download the latest `side-holdem-v*.zip` from [GitHub Releases](https://github.com/y0ungsavage/side-holdem/releases/latest) and unzip it.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode** (top right).
+3. Click **Load unpacked**, select the unzipped folder, and click the **SideHoldem** icon in your toolbar to deal!
+
+### Option 2: Build from Source (For Developers)
+
 **You'll need:** Node.js 18+ (current LTS recommended), npm, and Chrome or Edge with Side Panel support.
 
 ```bash
@@ -165,7 +173,7 @@ npm test           # Run all Vitest unit tests
 npm run build      # Build the production extension into dist/
 ```
 
-- **83/83 Vitest tests passing across 6 files**, covering engine rules, side pots, short-stack all-ins, Short Deck 6+, Squid Game settlement, Run It Twice, blind escalation, AI decisions, the academy script, protocol validation, state redaction, rooms, and store flows.
+- **86/86 Vitest tests passing across 6 files**, covering engine rules, side pots, short-stack all-ins, Short Deck 6+, Squid Game settlement, Run It Twice, blind escalation, AI decisions, the academy script, protocol validation, state redaction, rooms, and store flows.
 - `npm run test:watch` keeps Vitest in watch mode, and `npm run preview` serves the production build locally.
 - Browser-extension APIs like `chrome.sidePanel` and `chrome.storage.local` need a real extension context: build and refresh `dist/` in `chrome://extensions` or `edge://extensions` when testing those. In plain `npm run dev`, storage gracefully falls back to `localStorage`.
 - Before opening a PR, please run `npm run typecheck` and `npm test`, and make sure `git diff --name-only` contains no build artifacts.
