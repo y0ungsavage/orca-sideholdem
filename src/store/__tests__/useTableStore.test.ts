@@ -1212,4 +1212,70 @@ describe('useTableStore', () => {
     );
     expect(useTableStore.getState().gameState).toEqual(state);
   });
+
+  it('disables sendEmote in solo mode while keeping it active in P2P host and guest modes', () => {
+    // Solo mode: no-op
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+    expect(useTableStore.getState().mode).toBe('solo');
+    useTableStore.getState().sendEmote('nice');
+    expect(useTableStore.getState().activeEmotes).toEqual({});
+
+    useTableStore.getState().leaveTable();
+
+    // Host mode: populates activeEmotes and broadcasts TABLE_EMOTE
+    const net = createSimulatedNetwork();
+    const sentToGuest: ProtocolMessage[] = [];
+    useTableStore.getState().createHostRoom({
+      roomCode: 'EMT2',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-EMT2');
+    const [sendFromGuest, recvOnGuest] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    recvOnGuest((m) => sentToGuest.push(m));
+    net.connectPeers('host-peer', 'guest-peer');
+    sendFromGuest({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest1' }, 'host-peer');
+
+    useTableStore.getState().sendEmote('nice');
+    expect(useTableStore.getState().activeEmotes['local-host']?.emoteId).toBe('nice');
+    expect(
+      sentToGuest.some(
+        (m) => m.type === 'TABLE_EMOTE' && m.playerId === 'local-host' && m.emoteId === 'nice'
+      )
+    ).toBe(true);
+
+    useTableStore.getState().leaveTable();
+
+    // Guest mode: populates activeEmotes and sends TABLE_EMOTE to host
+    const netGuest = createSimulatedNetwork();
+    const sentToHost: ProtocolMessage[] = [];
+    const hostRoom2 = netGuest.makeFactory('host-peer')({ appId: 'test' }, 'side-holdem-v1-EMT3');
+    const [hostSend2, hostRecv2] = hostRoom2.makeAction<ProtocolMessage>('sh-msg-v1');
+    hostRecv2((m) => sentToHost.push(m));
+
+    useTableStore.setState({ localPlayerId: 'guest-me' });
+    useTableStore.getState().joinGuestRoom('EMT3', {
+      roomFactory: netGuest.makeFactory('guest-peer'),
+    });
+    netGuest.connectPeers('host-peer', 'guest-peer');
+
+    const table = createTable({ players: [{ id: 'guest-me', name: 'GuestMe' }] });
+    hostSend2(
+      {
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'guest-me',
+        state: sanitizeStateForPlayer(table, 'guest-me'),
+        sentAt: Date.now(),
+      },
+      'guest-peer'
+    );
+
+    useTableStore.getState().sendEmote('nice');
+    expect(useTableStore.getState().activeEmotes['guest-me']?.emoteId).toBe('nice');
+    expect(
+      sentToHost.some(
+        (m) => m.type === 'TABLE_EMOTE' && m.playerId === 'guest-me' && m.emoteId === 'nice'
+      )
+    ).toBe(true);
+  });
 });

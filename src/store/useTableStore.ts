@@ -1867,7 +1867,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     sendEmote: (emoteId) => {
       if (!EMOTE_IDS.includes(emoteId)) return;
       const { mode, gameState, localPlayerId } = get();
-      if (!gameState) return;
+      if (mode === 'solo' || !gameState) return;
 
       const now = Date.now();
       const lastSent = runtime.emoteCooldowns.get(localPlayerId) ?? -Infinity;

@@ -50,6 +50,12 @@ export function ActionBar() {
     setAllInHovered(false);
   }, [minSlider, gameState?.handNumber, gameState?.phase, gameState?.activePlayerId]);
 
+  useEffect(() => {
+    if (mode === 'solo') {
+      setEmoteOpen(false);
+    }
+  }, [mode]);
+
   if (!gameState) {
     return hostOffline ? (
       <footer className="shrink-0 border-t border-slate-800 bg-slate-950/95 px-3 py-3 backdrop-blur">
@@ -233,8 +239,8 @@ export function ActionBar() {
 
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <div className="flex items-center gap-1">
-              {/* Quick Emote Picker Trigger & Popover */}
-              {!hostOffline && (
+              {/* Quick Emote Picker Trigger & Popover (P2P multiplayer only) */}
+              {mode !== 'solo' && !hostOffline && (
                 <div className="relative">
                   <button
                     type="button"
