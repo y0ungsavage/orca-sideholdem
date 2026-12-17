@@ -4,6 +4,7 @@ export interface TutorialProgress {
   rankingsViewed: boolean;
   quizCompleted: boolean;
   completedLessons: number[];
+  sandboxHandsPlayed?: number;
 }
 
 export const TUTORIAL_PROGRESS_STORAGE_KEY = 'side_holdem_tutorial_progress_v1';
@@ -12,6 +13,7 @@ export const DEFAULT_TUTORIAL_PROGRESS: TutorialProgress = {
   rankingsViewed: false,
   quizCompleted: false,
   completedLessons: [],
+  sandboxHandsPlayed: 0,
 };
 
 export function normalizeTutorialProgress(raw: unknown): TutorialProgress {
@@ -30,11 +32,19 @@ export function normalizeTutorialProgress(raw: unknown): TutorialProgress {
       ).sort((a, b) => a - b)
     : [];
 
-  return {
+  const normalized: TutorialProgress = {
     rankingsViewed: Boolean(record.rankingsViewed),
     quizCompleted: Boolean(record.quizCompleted),
     completedLessons: lessons,
   };
+
+  if (record.sandboxHandsPlayed !== undefined) {
+    const rawCount = Number(record.sandboxHandsPlayed);
+    normalized.sandboxHandsPlayed =
+      Number.isFinite(rawCount) && rawCount > 0 ? Math.floor(rawCount) : 0;
+  }
+
+  return normalized;
 }
 
 export async function loadTutorialProgress(): Promise<TutorialProgress> {

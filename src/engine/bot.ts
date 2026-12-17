@@ -1,5 +1,5 @@
 import { createDeck, getRanksForVariant, rankToValue, SUITS } from './deck';
-import { estimatePreflopStrength, evaluateCardsFast } from './evaluator';
+import { estimatePreflopStrength, evaluateBestHand, evaluateCardsFast } from './evaluator';
 import { getLegalActions, isSquidAlivePlayer } from './game';
 import type {
   BotStyle,
@@ -345,7 +345,8 @@ function estimateMonteCarloEquity(
   communityCards: readonly Card[],
   numOpponents: number,
   variant: GameVariant,
-  rng: Rng
+  rng: Rng,
+  rolloutsOverride?: number
 ): number {
   const fullDeck = createDeck(variant);
   const knownKeys = new Set<string>();
@@ -359,7 +360,7 @@ function estimateMonteCarloEquity(
   const boardNeed = Math.max(0, 5 - communityCards.length);
   const oppCount = Math.max(1, Math.min(numOpponents, Math.floor((remaining.length - boardNeed) / 2)));
   const sampleCount = boardNeed + oppCount * 2;
-  const rollouts = oppCount <= 2 ? 200 : 160;
+  const rollouts = rolloutsOverride ?? (oppCount <= 2 ? 200 : 160);
 
   const heroHand: Card[] = [holeCards[0], holeCards[1], ...communityCards];
   const oppHand: Card[] = new Array(7);
@@ -572,7 +573,8 @@ function decidePostflopAction(
   legal: LegalActions,
   tuning: PersonaTuning,
   squid: SquidAwareness,
-  rng: Rng
+  rng: Rng,
+  precomputedEquity?: number
 ): PlayerActionInput {
   const variant: GameVariant = state.config.variant ?? 'standard';
   const bb = state.config.bigBlind;
@@ -585,13 +587,15 @@ function decidePostflopAction(
     (p) => p.id !== player.id && (p.status === 'active' || p.status === 'all_in')
   ).length;
 
-  const equity = estimateMonteCarloEquity(
-    player.holeCards!,
-    state.communityCards,
-    opponents,
-    variant,
-    rng
-  );
+  const equity =
+    precomputedEquity ??
+    estimateMonteCarloEquity(
+      player.holeCards!,
+      state.communityCards,
+      opponents,
+      variant,
+      rng
+    );
   const texture = analyzeDrawsAndTexture(player.holeCards!, state.communityCards, variant);
   const isRiver = state.phase === 'river';
   const isFlop = state.phase === 'flop';
@@ -763,4 +767,318 @@ export function chooseBotAction(
   rng: Rng = Math.random
 ): PlayerActionInput {
   return decideBotAction(state, botPlayerId, rng);
+}
+
+export interface CoachAdvice {
+  recommendedAction: PlayerActionInput;
+  actionLabel: string;
+  equityPercent: number;
+  handLabel: string;
+  reason: string;
+}
+
+function sanitizeCoachAction(action: PlayerActionInput, legal: LegalActions): PlayerActionInput {
+  if (action.type === 'bet' && legal.canBet) {
+    const raw = Math.round(action.amount ?? legal.minBet);
+    return { type: 'bet', amount: Math.max(legal.minBet, Math.min(legal.maxBet, raw)) };
+  }
+  if (action.type === 'raise' && legal.canRaise) {
+    const raw = Math.round(action.amount ?? legal.minRaiseTo);
+    return { type: 'raise', amount: Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, raw)) };
+  }
+  return { type: action.type };
+}
+
+function formatCoachActionLabel(action: PlayerActionInput, legal: LegalActions): string {
+  switch (action.type) {
+    case 'fold':
+      return '弃牌';
+    case 'check':
+      return '过牌';
+    case 'call':
+      return legal.callAmount > 0 ? `跟注 ${legal.callAmount}` : '跟注';
+    case 'bet':
+      return `下注 ${action.amount ?? legal.minBet}`;
+    case 'raise':
+      return `加注至 ${action.amount ?? legal.minRaiseTo}`;
+    case 'all_in':
+      return 'All-in';
+  }
+}
+
+function classifyPreflopHandLabel(
+  holeCards: readonly [Card, Card],
+  strength: number
+): string {
+  const [c1, c2] = holeCards;
+  const v1 = rankToValue(c1.rank);
+  const v2 = rankToValue(c2.rank);
+  const high = Math.max(v1, v2);
+  const low = Math.min(v1, v2);
+  const suited = c1.suit === c2.suit;
+  const gap = high - low;
+
+  if (v1 === v2) {
+    if (high >= 12) return '顶级口袋对';
+    if (high >= 9) return '优质口袋对';
+    return '中/小口袋对';
+  }
+  if (strength >= 0.78) return '顶级起手牌';
+  if (strength >= 0.62) return '强力起手牌';
+  if (suited && gap <= 2) return '同花连牌';
+  if (high === 14 && suited) return '同花 A 高牌';
+  if (high === 14) return 'A 高张组合';
+  if (strength >= 0.45) return '可玩起手牌';
+  return '边缘弱起手牌';
+}
+
+function classifyPostflopHandLabel(
+  holeCards: readonly [Card, Card],
+  communityCards: readonly Card[],
+  variant: GameVariant,
+  texture: DrawTextureInfo
+): string {
+  const evaluated = evaluateBestHand(holeCards, communityCards, variant);
+  const isRiver = communityCards.length >= 5;
+  const drawSuffix =
+    !isRiver && texture.hasFlushDraw
+      ? '+同花听牌'
+      : !isRiver && texture.hasOesd
+        ? '+顺子听牌'
+        : '';
+
+  switch (evaluated.handName) {
+    case 'Royal Flush':
+      return '皇家同花顺';
+    case 'Straight Flush':
+      return '同花顺';
+    case 'Four of a Kind':
+      return '四条';
+    case 'Full House':
+      return '葫芦';
+    case 'Flush': {
+      const flushSuit = evaluated.bestFiveCards[0]?.suit;
+      const hasNutAce = Boolean(
+        flushSuit && holeCards.some((c) => c.rank === 'A' && c.suit === flushSuit)
+      );
+      return hasNutAce ? '坚果同花' : '同花';
+    }
+    case 'Straight':
+      return '顺子';
+    case 'Three of a Kind':
+      return '三条';
+    case 'Two Pair':
+      return `两对${drawSuffix}`;
+    case 'Pair': {
+      const boardVals = communityCards.map((c) => rankToValue(c.rank));
+      const maxBoardVal = Math.max(...boardVals);
+      const h1 = rankToValue(holeCards[0].rank);
+      const h2 = rankToValue(holeCards[1].rank);
+
+      let pairLabel = '公对弱牌';
+      if (h1 === h2) {
+        pairLabel = h1 > maxBoardVal ? '超对' : '口袋对';
+      } else {
+        const h1Paired = boardVals.includes(h1);
+        const h2Paired = boardVals.includes(h2);
+        if (h1Paired || h2Paired) {
+          const pairedHigh = Math.max(h1Paired ? h1 : 0, h2Paired ? h2 : 0);
+          if (pairedHigh === maxBoardVal) {
+            const kicker = h1Paired && !h2Paired ? h2 : h2Paired && !h1Paired ? h1 : Math.min(h1, h2);
+            pairLabel = kicker >= 12 ? '顶对强踢脚' : '顶对';
+          } else {
+            pairLabel = '中/底对';
+          }
+        }
+      }
+      return `${pairLabel}${drawSuffix}`;
+    }
+    default: {
+      if (!isRiver) {
+        if (texture.hasFlushDraw && texture.hasOesd) return '双抽强听牌';
+        if (texture.hasFlushDraw) return '同花听牌';
+        if (texture.hasOesd) return '两头顺听牌';
+        if (texture.hasGutshot) return '卡顺听牌';
+      }
+      return '高牌';
+    }
+  }
+}
+
+function buildPreflopCoachReason(
+  action: PlayerActionInput,
+  handLabel: string,
+  equityPercent: number,
+  toCall: number,
+  position: SeatPosition
+): string {
+  const posZh: Record<SeatPosition, string> = {
+    early: '前位',
+    middle: '中位',
+    late: '后位',
+    sb: '小盲位',
+    bb: '大盲位',
+  };
+  const posName = posZh[position];
+
+  switch (action.type) {
+    case 'raise':
+      return `持有${handLabel}，在${posName}胜率领先（约 ${equityPercent}%），主动加注可夺取底池主动权。`;
+    case 'bet':
+      return `持有${handLabel}，在${posName}主动下注（胜率约 ${equityPercent}%）可筛选弱牌并建立优势。`;
+    case 'all_in':
+      return `持有${handLabel}且胜率约 ${equityPercent}%，结合当前筹码深度全下施压收益最高。`;
+    case 'call':
+      return `起手牌为${handLabel}（胜率约 ${equityPercent}%），只需跟注 ${toCall} 即可看翻牌，赔率合适。`;
+    case 'check':
+      return `${posName}可免费过牌看翻牌，保留${handLabel}的隐蔽性再观察牌面变化。`;
+    case 'fold':
+      return `${handLabel}在${posName}胜率偏低（约 ${equityPercent}%），面对入池代价建议果断弃牌止损。`;
+  }
+}
+
+function buildPostflopCoachReason(
+  action: PlayerActionInput,
+  handLabel: string,
+  equityPercent: number,
+  toCall: number,
+  texture: DrawTextureInfo,
+  isRiver: boolean
+): string {
+  const hasStrongDraw = !isRiver && (texture.hasFlushDraw || texture.hasOesd);
+
+  switch (action.type) {
+    case 'all_in':
+      return `当前持有${handLabel}（胜率约 ${equityPercent}%），直接全下可最大化锁定当前价值。`;
+    case 'raise':
+      if (hasStrongDraw && equityPercent < 55) {
+        return `手握${handLabel}拥有充足补牌（胜率约 ${equityPercent}%），半诈唬加注能给对手极大压力。`;
+      }
+      return `当前${handLabel}牌力强劲（胜率约 ${equityPercent}%），加注能从落后牌力榨取更多价值。`;
+    case 'bet':
+      if (hasStrongDraw && equityPercent < 52) {
+        return `手持${handLabel}具备良好听牌补牌，主动下注半诈唬可同时争取弃牌率与成牌收益。`;
+      }
+      if (equityPercent < 35) {
+        return `牌面相对干燥且你有进攻主动权，适度下注偷池比直接放弃更具期望。`;
+      }
+      return `当前成牌为${handLabel}（胜率约 ${equityPercent}%），主动下注既能打价值也能保护领先优势。`;
+    case 'call':
+      return `持有${handLabel}胜率约 ${equityPercent}%${hasStrongDraw ? '且带强力听牌' : ''}，跟注 ${toCall} 符合底池赔率。`;
+    case 'check':
+      if (equityPercent >= 78 && !isRiver) {
+        return `当前${handLabel}优势明显（胜率约 ${equityPercent}%），过牌控池可诱导对手后续主动下注。`;
+      }
+      return `无人下注时选择免费过牌（胜率约 ${equityPercent}%），稳健控制底池规模并观察后续牌面。`;
+    case 'fold':
+      return `${handLabel}面对重注胜率仅约 ${equityPercent}%，底池赔率不足，及时弃牌止损更划算。`;
+  }
+}
+
+/**
+ * Pure-TS AI Coach advisor for a human learner.
+ * Reuses Shark AI logic and Monte Carlo equity estimation without ever reading
+ * opponents' hole cards or state.deck.
+ */
+export function getCoachAdvice(
+  state: GameState,
+  playerId: string,
+  rng: Rng = Math.random
+): CoachAdvice {
+  const legal = getLegalActions(state, playerId);
+  if (legal.allowedActions.length === 0) {
+    throw new Error(`No legal actions available for player ${playerId}`);
+  }
+
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player || !player.holeCards) {
+    const fallbackRaw: PlayerActionInput = legal.canCheck
+      ? { type: 'check' }
+      : legal.canFold
+        ? { type: 'fold' }
+        : { type: legal.allowedActions[0] };
+    const recommendedAction = sanitizeCoachAction(ensureLegalAction(fallbackRaw, legal), legal);
+    return {
+      recommendedAction,
+      actionLabel: formatCoachActionLabel(recommendedAction, legal),
+      equityPercent: 0,
+      handLabel: '暂无手牌',
+      reason: '当前无法读取手牌信息，建议优先稳健观望。',
+    };
+  }
+
+  const variant: GameVariant = state.config.variant ?? 'standard';
+  const opponents = state.players.filter(
+    (p) => p.id !== player.id && (p.status === 'active' || p.status === 'all_in')
+  ).length;
+  const toCall = legal.canCall ? legal.callAmount : 0;
+  const squid = getSquidAwareness(state, player);
+  const tuning = getEffectiveTuning(PERSONA_CONFIG.balanced, squid);
+
+  if (state.communityCards.length < 3) {
+    const position = getSeatPosition(state, player);
+    const strength = estimatePreflopStrength(player.holeCards, variant);
+    const equity = estimateMonteCarloEquity(
+      player.holeCards,
+      [],
+      opponents,
+      variant,
+      rng,
+      120
+    );
+    const equityPercent = Math.max(0, Math.min(100, Math.round(equity * 100)));
+    const rawAction = decidePreflopAction(state, player, legal, tuning, squid, rng);
+    const recommendedAction = sanitizeCoachAction(ensureLegalAction(rawAction, legal), legal);
+    const handLabel = classifyPreflopHandLabel(player.holeCards, strength);
+    const reason = buildPreflopCoachReason(
+      recommendedAction,
+      handLabel,
+      equityPercent,
+      toCall,
+      position
+    );
+
+    return {
+      recommendedAction,
+      actionLabel: formatCoachActionLabel(recommendedAction, legal),
+      equityPercent,
+      handLabel,
+      reason,
+    };
+  }
+
+  const equity = estimateMonteCarloEquity(
+    player.holeCards,
+    state.communityCards,
+    opponents,
+    variant,
+    rng,
+    180
+  );
+  const equityPercent = Math.max(0, Math.min(100, Math.round(equity * 100)));
+  const texture = analyzeDrawsAndTexture(player.holeCards, state.communityCards, variant);
+  const rawAction = decidePostflopAction(state, player, legal, tuning, squid, rng, equity);
+  const recommendedAction = sanitizeCoachAction(ensureLegalAction(rawAction, legal), legal);
+  const handLabel = classifyPostflopHandLabel(
+    player.holeCards,
+    state.communityCards,
+    variant,
+    texture
+  );
+  const reason = buildPostflopCoachReason(
+    recommendedAction,
+    handLabel,
+    equityPercent,
+    toCall,
+    texture,
+    state.phase === 'river'
+  );
+
+  return {
+    recommendedAction,
+    actionLabel: formatCoachActionLabel(recommendedAction, legal),
+    equityPercent,
+    handLabel,
+    reason,
+  };
 }

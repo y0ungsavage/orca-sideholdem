@@ -5,6 +5,7 @@ import {
   createTable,
   decideBotAction,
   getBotThinkingDelayMs,
+  getCoachAdvice,
   getLegalActions,
   rebuyPlayer,
   startHand,
@@ -346,5 +347,110 @@ describe('Bot AI Engine', () => {
     };
     const squidDecision = decideBotAction(squidDesperateState, 'btn', createSeededRng(7));
     expect(squidDecision.type).toBe('raise');
+  });
+
+  it('getCoachAdvice returns legal, fast, variant-aware advice with valid equity and Chinese reasoning', () => {
+    const variants = ['standard', 'short_deck'] as const;
+
+    for (const variant of variants) {
+      const rng = createSeededRng(variant === 'standard' ? 1234 : 5678);
+      let state = createTable({
+        config: {
+          variant,
+          mode: 'cash',
+          maxPlayers: 5,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 1000,
+        },
+        players: [
+          { id: 'hero', name: 'Hero', seatIndex: 0, isBot: false, stack: 1000 },
+          { id: 'phil', name: 'Phil', seatIndex: 1, isBot: true, botStyle: 'balanced', stack: 1000 },
+          { id: 'tom', name: 'Tom', seatIndex: 2, isBot: true, botStyle: 'loose-passive', stack: 1000 },
+        ],
+        fillBots: false,
+      });
+
+      for (let hand = 0; hand < 3; hand++) {
+        state = startHand(state, rng);
+        let steps = 0;
+        while (state.phase !== 'showdown' && state.activePlayerId) {
+          steps++;
+          expect(steps).toBeLessThan(100);
+          const actorId = state.activePlayerId;
+          const legal = getLegalActions(state, actorId);
+
+          if (actorId === 'hero') {
+            const t0 = performance.now();
+            const advice = getCoachAdvice(state, 'hero', rng);
+            const elapsedMs = performance.now() - t0;
+
+            expect(elapsedMs).toBeLessThan(15);
+            expect(legal.allowedActions).toContain(advice.recommendedAction.type);
+            expect(Number.isInteger(advice.equityPercent)).toBe(true);
+            expect(advice.equityPercent).toBeGreaterThanOrEqual(0);
+            expect(advice.equityPercent).toBeLessThanOrEqual(100);
+            expect(advice.actionLabel.trim().length).toBeGreaterThan(0);
+            expect(advice.handLabel.trim().length).toBeGreaterThan(0);
+            expect(advice.reason.trim().length).toBeGreaterThan(0);
+            expect(advice.actionLabel + advice.handLabel + advice.reason).not.toMatch(/[\u0024\u00A5]/);
+
+            state = applyAction(state, 'hero', advice.recommendedAction);
+          } else {
+            const botAction = decideBotAction(state, actorId, rng);
+            state = applyAction(state, actorId, botAction);
+          }
+        }
+        expect(state.phase).toBe('showdown');
+      }
+    }
+  });
+
+  it('getCoachAdvice never peeks at opponents holeCards or state.deck (strict anti-peek)', () => {
+    const rng = createSeededRng(909);
+    let state = createTable({
+      config: { variant: 'standard', maxPlayers: 5, smallBlind: 10, bigBlind: 20, startingStack: 1000 },
+      players: [
+        { id: 'hero', name: 'Hero', seatIndex: 0, isBot: false, stack: 1000 },
+        { id: 'opp-1', name: 'Opp 1', seatIndex: 1, isBot: true, stack: 1000 },
+        { id: 'opp-2', name: 'Opp 2', seatIndex: 2, isBot: true, stack: 1000 },
+      ],
+      fillBots: false,
+    });
+    state = startHand(state, rng);
+
+    // Advance to flop if hero is not first or after preflop call
+    while (state.phase === 'preflop' && state.activePlayerId) {
+      const actor = state.activePlayerId;
+      const legal = getLegalActions(state, actor);
+      state = applyAction(state, actor, legal.canCheck ? { type: 'check' } : { type: 'call' });
+    }
+
+    const heroId = state.activePlayerId!;
+    const guardedPlayers = state.players.map((p) => {
+      if (p.id === heroId) return p;
+      const guarded = { ...p };
+      Object.defineProperty(guarded, 'holeCards', {
+        enumerable: true,
+        get() {
+          throw new Error(`Anti-peek violation: accessed opponent ${p.id} holeCards`);
+        },
+      });
+      return guarded;
+    });
+
+    const guardedState = { ...state, players: guardedPlayers };
+    Object.defineProperty(guardedState, 'deck', {
+      enumerable: true,
+      get() {
+        throw new Error('Anti-peek violation: accessed state.deck');
+      },
+    });
+
+    const advice = getCoachAdvice(guardedState, heroId, createSeededRng(42));
+    const legal = getLegalActions(state, heroId);
+    expect(legal.allowedActions).toContain(advice.recommendedAction.type);
+    expect(advice.equityPercent).toBeGreaterThanOrEqual(0);
+    expect(advice.equityPercent).toBeLessThanOrEqual(100);
   });
 });

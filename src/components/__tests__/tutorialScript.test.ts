@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyAction, evaluateBestHand, getLegalActions } from '../../engine';
+import { applyAction, decideBotAction, evaluateBestHand, getCoachAdvice, getLegalActions } from '../../engine';
 import {
   cardKey,
   evaluateHeroLiveHand,
@@ -16,6 +16,7 @@ import {
   saveTutorialProgress,
   TUTORIAL_PROGRESS_STORAGE_KEY,
 } from '../tutorialProgress';
+import { createSandboxTable, SANDBOX_HERO_ID } from '../TutorialSandbox';
 import { createScriptedPracticeState, getCoachGuidance } from '../TutorialView';
 
 describe('Tutorial Academy: 4-Scenario Lightning Quiz (QUIZ_QUESTIONS)', () => {
@@ -335,5 +336,79 @@ describe('Tutorial Academy: Progress Persistence (tutorialProgress)', () => {
       quizCompleted: false,
       completedLessons: [1, 2, 3],
     });
+  });
+
+  it('remains backwards-compatible with V6.1 saved JSON lacking sandboxHandsPlayed and normalizes sandboxHandsPlayed', async () => {
+    delete (globalThis as Record<string, unknown>).chrome;
+    const store = new Map<string, string>();
+    store.set(
+      TUTORIAL_PROGRESS_STORAGE_KEY,
+      JSON.stringify({
+        rankingsViewed: true,
+        quizCompleted: true,
+        completedLessons: [1],
+      })
+    );
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    const legacyLoaded = await loadTutorialProgress();
+    expect(legacyLoaded.rankingsViewed).toBe(true);
+    expect(legacyLoaded.quizCompleted).toBe(true);
+    expect(legacyLoaded.completedLessons).toEqual([1]);
+    expect(legacyLoaded.sandboxHandsPlayed ?? 0).toBe(0);
+
+    expect(
+      normalizeTutorialProgress({
+        rankingsViewed: false,
+        quizCompleted: false,
+        completedLessons: [],
+        sandboxHandsPlayed: -3,
+      }).sandboxHandsPlayed
+    ).toBe(0);
+
+    await saveTutorialProgress({
+      rankingsViewed: true,
+      quizCompleted: false,
+      completedLessons: [1, 2],
+      sandboxHandsPlayed: 4,
+    });
+    const updatedLoaded = await loadTutorialProgress();
+    expect(updatedLoaded.sandboxHandsPlayed).toBe(4);
+  });
+});
+
+describe('Tutorial Academy: Live Real-Engine Practice Sandbox (TutorialSandbox)', () => {
+  it('creates 3-player standard & short_deck tables and plays a full hand with AI Coach advice', () => {
+    for (const variant of ['standard', 'short_deck'] as const) {
+      let state = createSandboxTable(variant);
+      expect(state.config.variant).toBe(variant);
+      expect(state.players).toHaveLength(3);
+      expect(state.phase).toBe('preflop');
+
+      let steps = 0;
+      while (state.phase !== 'showdown' && state.activePlayerId) {
+        steps++;
+        expect(steps).toBeLessThan(100);
+        const actor = state.activePlayerId;
+        if (actor === SANDBOX_HERO_ID) {
+          const advice = getCoachAdvice(state, SANDBOX_HERO_ID);
+          expect(getLegalActions(state, SANDBOX_HERO_ID).allowedActions).toContain(
+            advice.recommendedAction.type
+          );
+          state = applyAction(state, SANDBOX_HERO_ID, advice.recommendedAction);
+        } else {
+          const botAction = decideBotAction(state, actor);
+          state = applyAction(state, actor, botAction);
+        }
+      }
+
+      expect(state.phase).toBe('showdown');
+      expect(state.players.reduce((sum, p) => sum + p.stack, 0)).toBe(3000);
+    }
   });
 });
