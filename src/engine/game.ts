@@ -1,4 +1,4 @@
-import { LEGENDARY_BOT_PROFILES } from './bot';
+import { LEGENDARY_BOT_PROFILES } from './botProfiles';
 import { createDeck, shuffleDeck } from './deck';
 import { evaluateBestHand, findWinningEvaluatedHands, type EvaluatedHand } from './evaluator';
 import { calculatePots, distributePotPayout } from './pots';
