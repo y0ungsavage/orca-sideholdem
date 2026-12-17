@@ -813,7 +813,11 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                 <div className="pointer-events-none absolute inset-3.5 rounded-[82px] border border-emerald-200/10" />
 
                 {/* Center Felt: Lesson + Phase + Pot + 5 Community Cards + Showdown Result */}
-                <div className="pointer-events-none absolute left-1/2 top-[51%] flex w-[184px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1">
+                <div
+                  className={`pointer-events-none absolute left-1/2 top-[51%] flex w-[184px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 ${
+                    spotlightStep === 'flop' ? 'z-30' : 'z-10'
+                  }`}
+                >
                   <div className="relative z-10 flex items-center gap-1.5">
                     <span className="text-[8px] font-bold uppercase tracking-[0.14em] text-emerald-200/40">
                       LESSON {lessonId} · 实战训练
