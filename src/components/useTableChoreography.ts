@@ -84,6 +84,15 @@ const EMPTY_HOLE_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_ELIM_IDS: ReadonlySet<string> = new Set();
 const EMPTY_POT_AWARD_TARGETS: readonly PotAwardTarget[] = [];
 
+// CHANGED: Recognize settled joins consistently before and after the controller starts.
+function isSettledJoinPhase(phase: string): boolean {
+  return phase === 'showdown' || phase === 'hand_end';
+}
+
+function getSettledBoardSlots(cardCount: number): CommunitySlotVisual[] { // CHANGED
+  return INITIAL_SLOTS.map((_, idx) => (idx < cardCount ? 'faceup' : 'empty'));
+}
+
 export const ELIMINATION_BANNER_MS = 1400;
 export const ELIMINATION_VIGNETTE_MS = 950;
 export const POT_AWARD_FLIGHT_MS = 800;
@@ -256,13 +265,16 @@ export function createChoreographyController(
   let knownPlayerEliminated = new Map<string, boolean>();
   let elimTimers: Array<ReturnType<typeof setTimeout>> = [];
   let pendingElimPlayers: Array<{ id: string; name: string }> = [];
+  let deferredEliminationFx: (() => void) | null = null; // CHANGED
   let settlementTimers: Array<ReturnType<typeof setTimeout>> = [];
+  let settlementTimelineEndAt: number | null = null; // CHANGED
   let revealedHandKey: string | null = null;
   let awardedHandKey: string | null = null;
 
   const emit = (patch: Partial<TableChoreographyState>) => {
     state = { ...state, ...patch };
     onChange(state);
+    if (patch.settlementRevealed === true) deferredEliminationFx?.(); // CHANGED
   };
 
   const clearAllTimers = () => {
@@ -278,6 +290,7 @@ export function createChoreographyController(
     }
     elimTimers = [];
     pendingElimPlayers = [];
+    deferredEliminationFx = null; // CHANGED
   };
 
   const clearSettlementTimers = () => {
@@ -285,6 +298,7 @@ export function createChoreographyController(
       clearTimeout(id);
     }
     settlementTimers = [];
+    settlementTimelineEndAt = null; // CHANGED
   };
 
   const schedule = (fn: () => void, ms: number) => {
@@ -433,6 +447,11 @@ export function createChoreographyController(
     pendingElimPlayers = newlyEliminated;
 
     const triggerEliminationFx = () => {
+      if (!state.settlementRevealed) { // CHANGED: Wait for the reveal even if the board timeline timer has fired.
+        deferredEliminationFx = triggerEliminationFx;
+        return;
+      }
+      deferredEliminationFx = null; // CHANGED
       const targets = pendingElimPlayers;
       pendingElimPlayers = [];
       if (targets.length === 0) {
@@ -617,12 +636,8 @@ export function createChoreographyController(
       board1RiverFlipEndAt = 0;
       board2RiverFlipEndAt = 0;
       emit({
-        communitySlots: [0, 1, 2, 3, 4].map((idx) =>
-          idx < nextCount ? 'faceup' : 'empty'
-        ),
-        secondCommunitySlots: [0, 1, 2, 3, 4].map((idx) =>
-          idx < nextSecondCount ? 'faceup' : 'empty'
-        ),
+        communitySlots: getSettledBoardSlots(nextCount), // CHANGED
+        secondCommunitySlots: getSettledBoardSlots(nextSecondCount), // CHANGED
         deckActive: false,
         board1WinnerRevealed: true,
         board2WinnerRevealed: true,
@@ -850,8 +865,11 @@ export function createChoreographyController(
       return;
     }
 
+    const isRunItTwice = gameState.secondBoard !== null; // CHANGED
+    // CHANGED: Preserve the scheduled beat until the board timeline advances or the hand changes.
+    if (isRunItTwice && settlementTimelineEndAt === timelineEndAt) return;
+
     if (pendingBoardMs > 0) {
-      const isRunItTwice = gameState.secondBoard !== null;
       const nowMs = Date.now();
       const board1DelayMs = isRunItTwice
         ? Math.max(0, board1RiverFlipEndAt - nowMs)
@@ -879,7 +897,9 @@ export function createChoreographyController(
           emit({ board2WinnerRevealed: true });
         }, board2DelayMs);
       }
+      if (isRunItTwice) settlementTimelineEndAt = timelineEndAt; // CHANGED
       scheduleSettlement(() => {
+        settlementTimelineEndAt = null; // CHANGED
         revealedHandKey = handKey;
         emit({
           settlementRevealed: true,
@@ -917,7 +937,7 @@ export function createChoreographyController(
     const isInitialShowdownJoin =
       prevHandNumber === 0 &&
       gameState.handNumber > 0 &&
-      gameState.phase === 'showdown';
+      isSettledJoinPhase(gameState.phase); // CHANGED
     // CHANGED: A settled state may have added tokens or reset the whole Squid round.
     if (gameState.config.squidGameEnabled && gameState.phase !== 'showdown') {
       emit({
@@ -989,6 +1009,23 @@ export function useTableChoreography(
 
   if (shared) {
     return shared;
+  }
+
+  // CHANGED: Expose settled dual boards on the initial render, before the controller effect.
+  if (
+    renderedDealKeyRef.current === null &&
+    currentDealKey !== null &&
+    gameState?.secondBoard &&
+    isSettledJoinPhase(gameState.phase)
+  ) {
+    return {
+      ...state,
+      communitySlots: getSettledBoardSlots(gameState.communityCards.length),
+      secondCommunitySlots: getSettledBoardSlots(gameState.secondBoard.length),
+      board1WinnerRevealed: true,
+      board2WinnerRevealed: true,
+      settlementRevealed: true,
+    };
   }
 
   const isFreshPreflopPending = Boolean(

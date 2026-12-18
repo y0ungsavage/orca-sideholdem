@@ -380,12 +380,83 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
     }
   });
 
-  it('reveals already-settled dual-board showdown immediately on initial snapshot with zero pending timers', () => {
+  // CHANGED: Observe the settlement flag at the instant the elimination sound fires.
+  it('keeps the original dual-board settlement beat and eliminates only after reveal on duplicate snapshots', () => {
+    const controller = createChoreographyController(() => {}, () => false);
+    const playElimSpy = vi.spyOn(soundEngine, 'playElimination').mockImplementation(() => {
+      expect(controller.getState().settlementRevealed).toBe(true);
+    });
+    const before = makeState();
+    const winner = { endedByFold: false, handResults: [], potPayouts: [], totalPayouts: { p0: 2000 } };
+    const showdown = makeState({
+      phase: 'showdown',
+      communityCards: FIVE_CARDS,
+      secondBoard: SECOND_FIVE_CARDS,
+      showdownResult: winner,
+      secondShowdownResult: winner,
+      players: before.players.map((player) =>
+        player.id === 'p1' ? { ...player, stack: 0, status: 'busted' } : player
+      ),
+    });
+
+    try {
+      controller.update(before, 'guest', 1, 'p1');
+      controller.update(showdown, 'guest', 1, 'p1');
+      while (!controller.getState().board2WinnerRevealed && vi.getTimerCount() > 0) {
+        vi.advanceTimersToNextTimer();
+      }
+      expect(controller.getState().board2WinnerRevealed).toBe(true);
+      expect(controller.getState().settlementRevealed).toBe(false);
+
+      vi.advanceTimersByTime(200);
+      controller.update(showdown, 'guest', 1, 'p1');
+      vi.advanceTimersByTime(179); // 1 ms before the original 380 ms reveal.
+      expect(controller.getState().settlementRevealed).toBe(false);
+      expect(controller.getState().eliminationBanner).toBeNull();
+      expect(playElimSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(controller.getState().settlementRevealed).toBe(true);
+      expect(controller.getState().eliminationBanner?.playerIds).toEqual(['p1']);
+      expect(playElimSpy).toHaveBeenCalledTimes(1);
+      controller.update(showdown, 'guest', 1, 'p1');
+      vi.runAllTimers();
+      expect(controller.getState().settlementRevealed).toBe(true);
+      expect(playElimSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  // CHANGED: Static rendering runs the hook without flushing its effects.
+  it.each(['showdown', 'hand_end'])('renders a settled dual-board %s join face-up before effects', (phase) => {
+    const settled = makeState({
+      phase: phase as SanitizedGameState['phase'],
+      communityCards: FIVE_CARDS,
+      secondBoard: SECOND_FIVE_CARDS,
+    });
+
+    function InitialJoin() {
+      const state = useTableChoreography(settled, 'guest', 1, 'p0');
+      expect(state.communitySlots).toEqual(Array(5).fill('faceup'));
+      expect(state.secondCommunitySlots).toEqual(Array(5).fill('faceup'));
+      expect(state.board1WinnerRevealed).toBe(true);
+      expect(state.board2WinnerRevealed).toBe(true);
+      expect(state.settlementRevealed).toBe(true);
+      return null;
+    }
+
+    renderToStaticMarkup(React.createElement(InitialJoin));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // CHANGED: The controller must preserve both boards when the initial effect runs.
+  it.each(['showdown', 'hand_end'])('keeps a settled dual-board %s join visible after initialization', (phase) => {
     const controller = createChoreographyController(() => {}, () => false);
     try {
       const settledDualShowdown = makeState({
         handNumber: 3,
-        phase: 'showdown',
+        phase: phase as SanitizedGameState['phase'], // CHANGED
         communityCards: FIVE_CARDS,
         secondBoard: SECOND_FIVE_CARDS,
         players: [
