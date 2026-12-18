@@ -91,15 +91,32 @@ export function getPlayerPayout(
   );
 }
 
+export function getSquidNetDelta(
+  gameState: Pick<SanitizedGameState, 'lastSquidSettlement'>,
+  playerId: string
+): number {
+  const squid = gameState.lastSquidSettlement;
+  if (!squid) return 0;
+  if (squid.loserId === playerId) {
+    return -squid.totalPaid;
+  }
+  return squid.payouts[playerId] ?? 0;
+}
+
 export function getDisplayStack(
   player: Pick<PlayerState, 'id' | 'stack'>,
-  gameState: Pick<SanitizedGameState, 'phase' | 'showdownResult' | 'secondShowdownResult'>,
+  gameState: Pick<
+    SanitizedGameState,
+    'phase' | 'showdownResult' | 'secondShowdownResult' | 'lastSquidSettlement'
+  >,
   settlementRevealed: boolean
 ): number {
   if (settlementRevealed || gameState.phase !== 'showdown') {
     return player.stack;
   }
-  return Math.max(0, player.stack - getPlayerPayout(gameState, player.id));
+  const pokerPayout = getPlayerPayout(gameState, player.id);
+  const squidDelta = getSquidNetDelta(gameState, player.id);
+  return Math.max(0, player.stack - pokerPayout - squidDelta);
 }
 
 export function aggregatePotAwards(
@@ -880,6 +897,32 @@ export function useTableChoreography(
       potAwardKey: null,
       potAwardTargets: EMPTY_POT_AWARD_TARGETS,
       potAwarded: false,
+    };
+  }
+
+  const hasUnrevealedRunoutCards = Boolean(
+    gameState &&
+      (gameState.communityCards.some(
+        (_, idx) => (state.communitySlots[idx] ?? 'empty') !== 'faceup'
+      ) ||
+        gameState.secondBoard?.some(
+          (_, idx) => (state.secondCommunitySlots[idx] ?? 'empty') !== 'faceup'
+        ))
+  );
+
+  const isShowdownRunoutPending = Boolean(
+    currentDealKey !== null &&
+      gameState &&
+      gameState.phase === 'showdown' &&
+      gameState.showdownResult?.endedByFold !== true &&
+      !prefersReducedMotion() &&
+      hasUnrevealedRunoutCards
+  );
+
+  if (isShowdownRunoutPending && state.settlementRevealed) {
+    return {
+      ...state,
+      settlementRevealed: false,
     };
   }
 

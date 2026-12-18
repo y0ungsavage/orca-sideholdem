@@ -14,6 +14,7 @@ import {
   aggregatePotAwards,
   createChoreographyController,
   getDisplayStack,
+  useTableChoreography,
 } from '../useTableChoreography';
 
 vi.mock('react', async (importOriginal) => ({
@@ -506,5 +507,110 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
       { playerId: 'p1', amount: 1500, delayMs: POT_AWARD_STAGGER_MS },
       { playerId: 'p2', amount: 500, delayMs: POT_AWARD_STAGGER_MS * 2 },
     ]);
+  });
+
+  it('returns settlementRevealed=false synchronously on first render transitioning into a runout showdown before effects flush', () => {
+    const showdownState = makeState({
+      handNumber: 1,
+      phase: 'showdown',
+      communityCards: FIVE_CARDS,
+      players: [
+        makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 4000, status: 'all_in', isDealer: true }),
+        makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, stack: 0, status: 'busted', isSmallBlind: true, holeCards: null }),
+        makePlayer({ id: 'p2', name: 'Bob', seatIndex: 2, stack: 2000, status: 'folded', isBigBlind: true, holeCards: null }),
+      ],
+      showdownResult: {
+        endedByFold: false,
+        handResults: [],
+        potPayouts: [],
+        totalPayouts: { p0: 4000 },
+      },
+    });
+
+    const initialStore = tableStore.useTableStore.getState();
+    const storeSpy = vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+      select({
+        ...initialStore,
+        mode: 'solo',
+        localPlayerId: 'p0',
+        dealSeq: 1,
+        gameState: showdownState,
+      })
+    );
+
+    let capturedRevealed: boolean | null = null;
+    function SyncShowdownWrapper() {
+      const state = useTableChoreography(showdownState, 'solo', 1, 'p0');
+      capturedRevealed = state.settlementRevealed;
+      return React.createElement(
+        TableChoreographyContext.Provider,
+        { value: state },
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(PlayerList),
+          React.createElement(ActionBar)
+        )
+      );
+    }
+
+    try {
+      // renderToStaticMarkup runs synchronous render only (no useEffect)
+      const html = renderToStaticMarkup(React.createElement(SyncShowdownWrapper));
+      expect(capturedRevealed).toBe(false);
+      expect(html).toContain('跑马发牌中…');
+      expect(html).not.toContain('摊牌结算完成');
+      expect(html).not.toContain('下一手');
+      expect(html).not.toContain('+4,000');
+
+      // Under prefers-reduced-motion, synchronous render reveals immediately
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+      const reducedHtml = renderToStaticMarkup(React.createElement(SyncShowdownWrapper));
+      expect(capturedRevealed).toBe(true);
+      expect(reducedHtml).toContain('摊牌结算完成');
+      expect(reducedHtml).toContain('下一手');
+    } finally {
+      vi.unstubAllGlobals();
+      storeSpy.mockRestore();
+    }
+  });
+
+  it('masks Squid Game net transfers alongside poker pot payouts during runout until settlementRevealed=true', () => {
+    const squidShowdown = makeState({
+      phase: 'showdown',
+      config: {
+        ...makeState().config,
+        mode: 'cash',
+        squidGameEnabled: true,
+      },
+      players: [
+        // Hero went all-in (0 left), won 4000 poker pot + 40 Squid transfer -> stack 4040
+        makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 4040, totalCommitted: 2000, status: 'all_in' }),
+        // Alice lost -40 Squid transfer from 500 remaining -> stack 460
+        makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, stack: 460, totalCommitted: 0, status: 'folded', holeCards: null }),
+      ],
+      showdownResult: {
+        endedByFold: false,
+        handResults: [],
+        potPayouts: [],
+        totalPayouts: { p0: 4000 },
+      },
+      lastSquidSettlement: {
+        round: 1,
+        loserId: 'p1',
+        loserName: 'Alice',
+        penaltyPerWinner: 40,
+        payouts: { p0: 40 },
+        totalPaid: 40,
+      },
+    });
+
+    // While settlementRevealed === false: both poker payout and Squid transfer are masked
+    expect(getDisplayStack(squidShowdown.players[0], squidShowdown, false)).toBe(0);
+    expect(getDisplayStack(squidShowdown.players[1], squidShowdown, false)).toBe(500);
+
+    // Once settlementRevealed === true: full post-Squid stacks are revealed
+    expect(getDisplayStack(squidShowdown.players[0], squidShowdown, true)).toBe(4040);
+    expect(getDisplayStack(squidShowdown.players[1], squidShowdown, true)).toBe(460);
   });
 });
