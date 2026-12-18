@@ -127,6 +127,7 @@ export interface NoticeItem {
   level: RoomNoticeLevel;
   message: string;
   timestamp: number;
+  squidSettlementHandNumber?: number; // CHANGED
 }
 
 export interface StartGameOptions {
@@ -361,12 +362,13 @@ export interface TableStoreState {
   getMyLegalActions: () => LegalActions | null;
 }
 
-function createNotice(level: RoomNoticeLevel, message: string): NoticeItem {
+function createNotice(level: RoomNoticeLevel, message: string, squidSettlementHandNumber?: number): NoticeItem { // CHANGED
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     level,
     message,
     timestamp: Date.now(),
+    squidSettlementHandNumber, // CHANGED
   };
 }
 
@@ -478,9 +480,9 @@ function sanitizePlayerName(rawName: unknown, peerId: string): string {
 }
 
 export const useTableStore = create<TableStoreState>((set, get) => {
-  const pushNotice = (level: RoomNoticeLevel, message: string) => {
+  const pushNotice = (level: RoomNoticeLevel, message: string, squidSettlementHandNumber?: number) => { // CHANGED
     set((s) => ({
-      notices: [...s.notices.slice(-3), createNotice(level, message)],
+      notices: [...s.notices.slice(-3), createNotice(level, message, squidSettlementHandNumber)], // CHANGED
     }));
   };
 
@@ -510,7 +512,8 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     if (alreadyNotified) return;
     pushNotice(
       'info',
-      `🦑 第 ${settlement.round} 轮鱿鱼结算！${settlement.loserName} 未获鱿鱼，共赔付 ${settlement.totalPaid} 分`
+      `🦑 第 ${settlement.round} 轮鱿鱼结算！${settlement.loserName} 未获鱿鱼，共赔付 ${settlement.totalPaid} 分`, // CHANGED
+      nextState.handNumber // CHANGED
     );
   };
 

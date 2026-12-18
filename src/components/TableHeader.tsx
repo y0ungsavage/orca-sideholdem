@@ -6,15 +6,19 @@ import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
 import { LogLedgerDrawer } from './LogLedgerDrawer';
 import { SquidToken } from './SquidToken';
+import { getDisplayedSquidPlayers, useTableChoreography } from './useTableChoreography'; // CHANGED
 
 export function TableHeader() {
   const mode = useTableStore((s) => s.mode);
   const roomCode = useTableStore((s) => s.roomCode);
   const peerCount = useTableStore((s) => s.peerCount);
   const gameState = useTableStore((s) => s.gameState);
+  const dealSeq = useTableStore((s) => s.dealSeq); // CHANGED
+  const localPlayerId = useTableStore((s) => s.localPlayerId); // CHANGED
   const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
   const updateSettings = useTableStore((s) => s.updateSettings);
   const leaveTable = useTableStore((s) => s.leaveTable);
+  const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId); // CHANGED
 
   const [copied, setCopied] = useState(false);
   const [peekOpen, setPeekOpen] = useState(false);
@@ -34,10 +38,10 @@ export function TableHeader() {
   const variant = gameState?.config.variant ?? 'standard';
   const isShortDeck = variant === 'short_deck';
   const squidEnabled = Boolean(gameState?.config.squidGameEnabled);
-  const zeroSquidCount =
-    squidEnabled && gameState
-      ? gameState.players.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length
-      : 0;
+  const squidPlayers = squidEnabled && gameState // CHANGED
+    ? getDisplayedSquidPlayers(gameState, dealSeq, choreography)
+    : [];
+  const zeroSquidCount = squidPlayers.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length; // CHANGED
 
   return (
     <header className="relative z-40 shrink-0 border-b border-slate-800/90 bg-slate-950/95 px-2 py-1.5 backdrop-blur">
@@ -112,7 +116,7 @@ export function TableHeader() {
 
         {/* Center: Compact Blinds / Level / Squid Pill */}
         <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
-          {squidEnabled && (
+          {squidEnabled && (choreography.settlementRevealed || squidPlayers.length > 0) && ( // CHANGED
             <span
               title="尚未获得鱿鱼的存活玩家数"
               className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"

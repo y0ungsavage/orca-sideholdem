@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { App } from '../../App'; // CHANGED
 import * as soundEngine from '../../audio/soundEngine';
 import type { Card, PlayerState, SanitizedGameState } from '../../engine/types';
 import * as tableStore from '../../store/useTableStore';
@@ -112,6 +113,17 @@ const SECOND_FIVE_CARDS: Card[] = [
   makeCard('T', 'diamonds'),
   makeCard('K', 'hearts'),
 ];
+
+// CHANGED: Render the live App tree against the controller's current reveal state.
+function renderRunoutApp(controller: ReturnType<typeof createChoreographyController>) {
+  return renderToStaticMarkup(
+    React.createElement(
+      TableChoreographyContext.Provider,
+      { value: controller.getState() },
+      React.createElement(App)
+    )
+  );
+}
 
 describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => {
   beforeEach(() => {
@@ -573,6 +585,90 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
       vi.unstubAllGlobals();
       storeSpy.mockRestore();
     }
+  });
+
+  // CHANGED: Keep both the earned badges and the remaining count stable through the runout.
+  it('reveals newly earned Squid badges only after the runout', () => {
+    const before = makeState({
+      config: { ...makeState().config, mode: 'cash', squidGameEnabled: true },
+      players: [
+        makePlayer(),
+        makePlayer({ id: 'p1', seatIndex: 1, squidCount: 1 }),
+        makePlayer({ id: 'p2', seatIndex: 2 }),
+        makePlayer({ id: 'p3', seatIndex: 3 }),
+      ],
+    });
+    const showdown = {
+      ...before,
+      phase: 'showdown' as const,
+      communityCards: FIVE_CARDS,
+      players: before.players.map((player, index) => ({
+        ...player,
+        squidCount: [1, 2, 0, 0][index],
+      })),
+    };
+    const initialStore = tableStore.useTableStore.getState();
+    vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+      select({ ...initialStore, mode: 'solo', dealSeq: 1, localPlayerId: 'p0', gameState: showdown })
+    );
+    const controller = createChoreographyController(() => {}, () => false);
+    controller.update(before, 'solo', 1, 'p0');
+    controller.update(showdown, 'solo', 1, 'p0');
+
+    expect(controller.getState().settlementRevealed).toBe(false);
+    const masked = renderRunoutApp(controller);
+    expect(masked).toContain('title="已获 1 枚鱿鱼"');
+    expect(masked).not.toContain('title="已获 2 枚鱿鱼"');
+    expect(masked).not.toContain('title="你已获 1 枚鱿鱼"');
+    expect(masked).toContain('剩 3');
+    expect(masked).not.toContain('尚未获得鱿鱼（危险）');
+
+    vi.runAllTimers();
+    expect(controller.getState().settlementRevealed).toBe(true);
+    const revealed = renderRunoutApp(controller);
+    expect(revealed).toContain('title="已获 2 枚鱿鱼"');
+    expect(revealed).toContain('title="你已获 1 枚鱿鱼"');
+    expect(revealed).toContain('剩 2');
+    expect(revealed).toContain('尚未获得鱿鱼（危险）');
+    controller.dispose();
+  });
+
+  // CHANGED: The same queued notice remains available when the reveal timer completes.
+  it('renders the Squid settlement toast once the runout is revealed', () => {
+    const before = makeState();
+    const showdown = { ...before, phase: 'showdown' as const, communityCards: FIVE_CARDS };
+    const squidNotice = {
+      id: 'squid',
+      level: 'info' as const,
+      timestamp: Date.now(),
+      message: '🦑 第 1 轮鱿鱼结算！Alice 未获鱿鱼，共赔付 40 分',
+      squidSettlementHandNumber: showdown.handNumber,
+    };
+    const normalNotice = { id: 'normal', level: 'warning' as const, timestamp: Date.now(), message: '连接提示' };
+    const initialStore = tableStore.useTableStore.getState();
+    vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+      select({
+        ...initialStore,
+        mode: 'solo',
+        dealSeq: 1,
+        gameState: showdown,
+        notices: [normalNotice, squidNotice],
+      })
+    );
+    const controller = createChoreographyController(() => {}, () => false);
+    controller.update(before, 'solo', 1);
+    controller.update(showdown, 'solo', 1);
+
+    const masked = renderRunoutApp(controller);
+    expect(masked).toContain('跑马发牌中…');
+    expect(masked).toContain(normalNotice.message);
+    expect(masked).not.toContain(squidNotice.message);
+
+    vi.runAllTimers();
+    const revealed = renderRunoutApp(controller);
+    expect(revealed).toContain('摊牌结算完成');
+    expect(revealed).toContain(squidNotice.message);
+    controller.dispose();
   });
 
   it('masks Squid Game net transfers alongside poker pot payouts during runout until settlementRevealed=true', () => {

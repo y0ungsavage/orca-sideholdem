@@ -115,15 +115,20 @@ export function App() {
       choreography.settlementRevealed
   );
 
+  // CHANGED: Leave the notice queued and dismissible once this hand's result is revealed.
+  const visibleNotices = gameState && !choreography.settlementRevealed
+    ? notices.filter((notice) => notice.squidSettlementHandNumber !== gameState.handNumber)
+    : notices;
+
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
       {/* Dismissible Toast Notices */}
-      {notices.length > 0 && (
+      {visibleNotices.length > 0 && ( // CHANGED
         <div
           aria-live="polite"
           className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto flex w-full max-w-[400px] flex-col gap-1.5 px-3"
         >
-          {notices.map((notice) => (
+          {visibleNotices.map((notice) => ( // CHANGED
             <div
               key={notice.id}
               className={`pointer-events-auto flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${NOTICE_STYLES[notice.level]}`}

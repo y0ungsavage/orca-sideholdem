@@ -7,7 +7,7 @@ import { CardView } from './CardView';
 import { prefersReducedMotion } from './dealing'; // CHANGED
 import { EMOTE_LIST } from './emotes';
 import { SquidToken } from './SquidToken';
-import { getDisplayStack, useTableChoreography } from './useTableChoreography';
+import { getDisplayedSquidPlayers, getDisplayStack, useTableChoreography } from './useTableChoreography'; // CHANGED
 import { useTurnCountdown } from './useTurnCountdown';
 
 export function canShowCardsForPlayer(params: {
@@ -96,6 +96,9 @@ export function ActionBar() {
   const isBetweenHands = gameState.phase === 'waiting' || gameState.phase === 'showdown';
   const isSettlementHidden =
     gameState.phase === 'showdown' && !choreography.settlementRevealed;
+  const heroSquid = gameState.config.squidGameEnabled // CHANGED
+    ? getDisplayedSquidPlayers(gameState, dealSeq, choreography).find((player) => player.id === me?.id)
+    : undefined;
   const isTournament = gameState.config.mode === 'tournament';
   const isBusted = Boolean(
     me &&
@@ -258,13 +261,13 @@ export function ActionBar() {
                       {getDisplayStack(me, gameState, !isSettlementHidden).toLocaleString('en-US')}
                     </span>
                   </span>
-                  {gameState.config.squidGameEnabled && (
+                  {heroSquid && ( // CHANGED
                     <span className="inline-flex items-center gap-0.5 rounded border border-amber-400/35 bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold text-amber-200">
-                      {me.squidCount > 0 ? (
+                      {heroSquid.squidCount > 0 ? ( // CHANGED
                         <SquidToken
                           size="sm"
-                          count={me.squidCount}
-                          title={`你已获 ${me.squidCount} 枚鱿鱼`}
+                          count={heroSquid.squidCount} // CHANGED
+                          title={`你已获 ${heroSquid.squidCount} 枚鱿鱼`} // CHANGED
                         />
                       ) : (
                         <>

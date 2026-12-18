@@ -9,6 +9,7 @@ import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
 import { EMOTE_META_MAP } from './emotes';
 import { SquidToken } from './SquidToken';
 import {
+  getDisplayedSquidPlayers, // CHANGED
   getDisplayStack,
   getPlayerPayout,
   isPlayerEliminated,
@@ -302,9 +303,9 @@ export function PlayerList() {
   const hasRabbitCards = !isRunItTwice && gameState.rabbitCards.length > 0;
   const isShortDeck = gameState.config.variant === 'short_deck';
   const squidEnabled = gameState.config.squidGameEnabled;
-  const zeroSquidCount = squidEnabled
-    ? gameState.players.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length
-    : 0;
+  const squidPlayers = squidEnabled ? getDisplayedSquidPlayers(gameState, dealSeq, choreography) : []; // CHANGED
+  const heroSquid = squidPlayers.find((player) => player.id === hero?.id); // CHANGED
+  const zeroSquidCount = squidPlayers.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length; // CHANGED
   const squidSettlement =
     squidEnabled && (gameState.phase !== 'showdown' || choreography.settlementRevealed)
       ? gameState.lastSquidSettlement
@@ -561,6 +562,7 @@ export function PlayerList() {
 
         {/* Wrap-around Opponent Seats */}
         {opponents.map((player, idx) => {
+          const squidPlayer = squidPlayers.find((p) => p.id === player.id); // CHANGED
           const pos = positions[idx] ?? positions[positions.length - 1];
           const isActiveTurn = gameState.activePlayerId === player.id;
           const isFolded = player.status === 'folded';
@@ -635,17 +637,15 @@ export function PlayerList() {
                   >
                     {player.name}
                   </span>
-                  {squidEnabled && player.squidCount > 0 ? (
+                  {squidPlayer && squidPlayer.squidCount > 0 ? ( // CHANGED
                     <SquidToken
                       size="sm"
-                      count={player.squidCount}
-                      title={`已获 ${player.squidCount} 枚鱿鱼`}
+                      count={squidPlayer.squidCount} // CHANGED
+                      title={`已获 ${squidPlayer.squidCount} 枚鱿鱼`} // CHANGED
                     />
-                  ) : squidEnabled &&
-                    player.squidCount === 0 &&
-                    player.stack > 0 &&
-                    player.status !== 'busted' &&
-                    player.status !== 'sitting_out' &&
+                  ) : squidPlayer && // CHANGED
+                    squidPlayer.squidCount === 0 && // CHANGED
+                    isSquidAlivePlayer(squidPlayer) && // CHANGED
                     zeroSquidCount <= 2 ? (
                     <span
                       title="尚未获得鱿鱼（危险）"
@@ -845,17 +845,15 @@ export function PlayerList() {
                 {hero.name}
               </span>
 
-              {squidEnabled && hero.squidCount > 0 ? (
+              {heroSquid && heroSquid.squidCount > 0 ? ( // CHANGED
                 <SquidToken
                   size="md"
-                  count={hero.squidCount}
-                  title={`你已获 ${hero.squidCount} 枚鱿鱼`}
+                  count={heroSquid.squidCount} // CHANGED
+                  title={`你已获 ${heroSquid.squidCount} 枚鱿鱼`} // CHANGED
                 />
-              ) : squidEnabled &&
-                hero.squidCount === 0 &&
-                hero.stack > 0 &&
-                hero.status !== 'busted' &&
-                hero.status !== 'sitting_out' &&
+              ) : heroSquid && // CHANGED
+                heroSquid.squidCount === 0 && // CHANGED
+                isSquidAlivePlayer(heroSquid) && // CHANGED
                 zeroSquidCount <= 2 ? (
                 <span
                   title="你尚未获得鱿鱼（危险）"

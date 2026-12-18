@@ -33,6 +33,8 @@ export interface PotAwardTarget {
   delayMs: number;
 }
 
+type SquidPlayer = Pick<PlayerState, 'id' | 'squidCount' | 'stack' | 'status'>; // CHANGED
+
 export interface TableChoreographyState {
   /** Keyed by `${playerId}:${cardIndex}` -> true once the card has been dealt */
   dealtHoleKeys: ReadonlySet<string>;
@@ -56,6 +58,8 @@ export interface TableChoreographyState {
   localEliminatedVignette: boolean;
   /** False while an all-in runout's community cards are still flipping; true once settled/revealed */
   settlementRevealed: boolean;
+  /** CHANGED: Player stats from the last active snapshot of this hand, before Squid settlement. */
+  squidSnapshot: { dealSeq: number; handNumber: number; players: readonly SquidPlayer[] } | null;
   /** Unique key for the active pot-to-winner chip flight animation, or null when idle */
   potAwardKey: string | null;
   /** Winning players receiving animated 3D chip stacks from the center pot */
@@ -117,6 +121,18 @@ export function getDisplayStack(
   const pokerPayout = getPlayerPayout(gameState, player.id);
   const squidDelta = getSquidNetDelta(gameState, player.id);
   return Math.max(0, player.stack - pokerPayout - squidDelta);
+}
+
+// CHANGED: Use only a same-hand snapshot during runout, including when joining mid-showdown.
+export function getDisplayedSquidPlayers(
+  gameState: Pick<SanitizedGameState, 'phase' | 'handNumber' | 'players'>,
+  dealSeq: number,
+  { settlementRevealed, squidSnapshot }: TableChoreographyState
+): readonly SquidPlayer[] {
+  if (settlementRevealed || gameState.phase !== 'showdown') return gameState.players;
+  return squidSnapshot?.handNumber === gameState.handNumber && squidSnapshot.dealSeq === dealSeq
+    ? squidSnapshot.players
+    : [];
 }
 
 export function aggregatePotAwards(
@@ -191,6 +207,7 @@ function createInitialState(): TableChoreographyState {
     eliminationBanner: null,
     localEliminatedVignette: false,
     settlementRevealed: true,
+    squidSnapshot: null, // CHANGED
     potAwardKey: null,
     potAwardTargets: EMPTY_POT_AWARD_TARGETS,
     potAwarded: false,
@@ -805,6 +822,12 @@ export function createChoreographyController(
       prevHandNumber === 0 &&
       gameState.handNumber > 0 &&
       gameState.phase === 'showdown';
+    // CHANGED: A settled state may have added tokens or reset the whole Squid round.
+    if (gameState.config.squidGameEnabled && gameState.phase !== 'showdown') {
+      emit({
+        squidSnapshot: { dealSeq, handNumber: gameState.handNumber, players: gameState.players },
+      });
+    }
     const reduced = isReducedMotion();
     updateBoardAndDeal(gameState, dealSeq, reduced);
     processEliminations(gameState, localPlayerId, reduced);
@@ -894,6 +917,7 @@ export function useTableChoreography(
       eliminationBanner: null,
       localEliminatedVignette: false,
       settlementRevealed: true,
+      squidSnapshot: null, // CHANGED
       potAwardKey: null,
       potAwardTargets: EMPTY_POT_AWARD_TARGETS,
       potAwarded: false,
