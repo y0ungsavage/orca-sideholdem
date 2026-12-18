@@ -4,6 +4,7 @@ import {
   playCardFlip,
   playDeal,
   playDealerKnock,
+  playElimination,
   playRiverSettle,
   setSoundEnabled,
 } from '../soundEngine';
@@ -133,5 +134,22 @@ describe('soundEngine', () => {
 
     expect(createdOscillators).toHaveLength(0);
     expect(createdSources).toHaveLength(0);
+  });
+
+  it('synthesizes damped stamp thud for playElimination when unmuted and safely no-ops when muted or unsupported', () => {
+    vi.stubGlobal('window', {});
+    expect(() => playElimination()).not.toThrow();
+
+    const { MockAudioContext, createdOscillators, createdSources } = createMockAudioContext();
+    vi.stubGlobal('window', { AudioContext: MockAudioContext });
+
+    playElimination();
+    expect(createdOscillators).toHaveLength(1);
+    expect(createdSources).toHaveLength(1);
+
+    setSoundEnabled(false);
+    playElimination();
+    expect(createdOscillators).toHaveLength(1);
+    expect(createdSources).toHaveLength(1);
   });
 });

@@ -39,7 +39,7 @@ export function App() {
 
   const prevActionKeyRef = useRef<string | null>(null);
   const prevActivePlayerRef = useRef<string | null>(null);
-  const choreography = useTableChoreography(gameState, mode, dealSeq);
+  const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
   useEffect(() => {
     void initSettings();

@@ -3,9 +3,10 @@ import {
   playCardFlip,
   playDeal,
   playDealerKnock,
+  playElimination,
   playRiverSettle,
 } from '../audio/soundEngine';
-import type { SanitizedGameState } from '../engine/types';
+import type { GamePhase, PlayerState, SanitizedGameState } from '../engine/types';
 import {
   ALL_IN_RUNOUT_SUSPENSE_MS,
   computeHoleDealOrder,
@@ -17,6 +18,12 @@ import {
 } from './dealing';
 
 export type CommunitySlotVisual = 'empty' | 'back' | 'faceup';
+
+export interface EliminationBannerState {
+  key: string;
+  playerNames: readonly string[];
+  displayText: string;
+}
 
 export interface TableChoreographyState {
   /** Keyed by `${playerId}:${cardIndex}` -> true once the card has been dealt */
@@ -33,6 +40,12 @@ export interface TableChoreographyState {
   secondRiverSettled: boolean;
   /** True while cards are actively flying from the Deck Stack */
   deckActive: boolean;
+  /** Player IDs currently playing the newly-eliminated slash + stamp animation */
+  newlyEliminatedIds: ReadonlySet<string>;
+  /** Active top frosted-glass KO banner, or null when hidden */
+  eliminationBanner: EliminationBannerState | null;
+  /** True while the local human player bust-out edge vignette is pulsing */
+  localEliminatedVignette: boolean;
 }
 
 const INITIAL_SLOTS: readonly CommunitySlotVisual[] = [
@@ -43,6 +56,32 @@ const INITIAL_SLOTS: readonly CommunitySlotVisual[] = [
   'empty',
 ];
 const EMPTY_HOLE_KEYS: ReadonlySet<string> = new Set();
+const EMPTY_ELIM_IDS: ReadonlySet<string> = new Set();
+
+export const ELIMINATION_BANNER_MS = 1400;
+export const ELIMINATION_VIGNETTE_MS = 950;
+
+export function isPlayerEliminated(
+  player: Pick<PlayerState, 'status' | 'stack'>,
+  phase: GamePhase
+): boolean {
+  if (player.status === 'busted') return true;
+  if (
+    (phase === 'showdown' || phase === 'waiting') &&
+    player.stack <= 0 &&
+    player.status !== 'sitting_out'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function formatEliminationNames(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} & ${names[1]}`;
+  return names.join(', ');
+}
 
 function createInitialState(): TableChoreographyState {
   return {
@@ -53,12 +92,20 @@ function createInitialState(): TableChoreographyState {
     riverSettled: false,
     secondRiverSettled: false,
     deckActive: false,
+    newlyEliminatedIds: new Set(),
+    eliminationBanner: null,
+    localEliminatedVignette: false,
   };
 }
 
 export interface ChoreographyController {
   getState: () => TableChoreographyState;
-  update: (gameState: SanitizedGameState | null, activeMode: string, dealSeq?: number) => void;
+  update: (
+    gameState: SanitizedGameState | null,
+    activeMode: string,
+    dealSeq?: number,
+    localPlayerId?: string
+  ) => void;
   dispose: () => void;
 }
 
@@ -78,6 +125,9 @@ export function createChoreographyController(
   let prevSecondCount = 0;
   let timelineEndAt = 0;
   let timers: Array<ReturnType<typeof setTimeout>> = [];
+  let elimInitialized = false;
+  let knownEliminatedIds = new Set<string>();
+  let elimTimers: Array<ReturnType<typeof setTimeout>> = [];
 
   const emit = (patch: Partial<TableChoreographyState>) => {
     state = { ...state, ...patch };
@@ -91,9 +141,21 @@ export function createChoreographyController(
     timers = [];
   };
 
+  const clearElimTimers = () => {
+    for (const id of elimTimers) {
+      clearTimeout(id);
+    }
+    elimTimers = [];
+  };
+
   const schedule = (fn: () => void, ms: number) => {
     const id = setTimeout(fn, Math.max(0, ms));
     timers.push(id);
+  };
+
+  const scheduleElim = (fn: () => void, ms: number) => {
+    const id = setTimeout(fn, Math.max(0, ms));
+    elimTimers.push(id);
   };
 
   const setSlot = (
@@ -114,26 +176,93 @@ export function createChoreographyController(
 
   const reset = () => {
     clearAllTimers();
+    clearElimTimers();
     prevHandNumber = 0;
     prevDealSeq = 0;
     prevCommunityCount = 0;
     prevSecondCount = 0;
     timelineEndAt = 0;
+    elimInitialized = false;
+    knownEliminatedIds = new Set();
     state = createInitialState();
     onChange(state);
   };
 
-  const update = (
-    gameState: SanitizedGameState | null,
-    activeMode: string,
-    dealSeq = 0
+  const processEliminations = (
+    gameState: SanitizedGameState,
+    localPlayerId: string,
+    reduced: boolean
   ) => {
-    if (!gameState || activeMode === 'lobby') {
-      reset();
+    const currentlyEliminated = gameState.players.filter((p) =>
+      isPlayerEliminated(p, gameState.phase)
+    );
+    const currentElimSet = new Set(currentlyEliminated.map((p) => p.id));
+
+    if (!elimInitialized) {
+      elimInitialized = true;
+      knownEliminatedIds = currentElimSet;
       return;
     }
 
-    const reduced = isReducedMotion();
+    const newlyEliminated = currentlyEliminated.filter(
+      (p) => !knownEliminatedIds.has(p.id)
+    );
+    knownEliminatedIds = currentElimSet;
+
+    if (newlyEliminated.length === 0) {
+      return;
+    }
+
+    const triggerEliminationFx = () => {
+      playElimination();
+      if (isReducedMotion()) {
+        return;
+      }
+
+      clearElimTimers();
+      const elimIds = new Set(newlyEliminated.map((p) => p.id));
+      const hasLocal = Boolean(localPlayerId && elimIds.has(localPlayerId));
+      const names = newlyEliminated.map((p) => p.name);
+      const bannerKey = `elim-${gameState.handNumber}-${newlyEliminated.map((p) => p.id).join(',')}`;
+
+      emit({
+        newlyEliminatedIds: elimIds,
+        eliminationBanner: {
+          key: bannerKey,
+          playerNames: names,
+          displayText: formatEliminationNames(names),
+        },
+        localEliminatedVignette: hasLocal,
+      });
+
+      if (hasLocal) {
+        scheduleElim(() => {
+          emit({ localEliminatedVignette: false });
+        }, ELIMINATION_VIGNETTE_MS);
+      }
+
+      scheduleElim(() => {
+        emit({
+          newlyEliminatedIds: new Set(),
+          eliminationBanner: null,
+          localEliminatedVignette: false,
+        });
+      }, ELIMINATION_BANNER_MS);
+    };
+
+    const revealDelayMs = reduced ? 0 : Math.max(0, timelineEndAt - Date.now());
+    if (revealDelayMs <= 0) {
+      triggerEliminationFx();
+    } else {
+      scheduleElim(triggerEliminationFx, revealDelayMs);
+    }
+  };
+
+  const updateBoardAndDeal = (
+    gameState: SanitizedGameState,
+    dealSeq: number,
+    reduced: boolean
+  ) => {
     const isInitialMidHandJoin =
       prevHandNumber === 0 &&
       gameState.handNumber > 0 &&
@@ -146,6 +275,7 @@ export function createChoreographyController(
 
     if (handChanged) {
       clearAllTimers();
+      clearElimTimers();
       prevHandNumber = gameState.handNumber;
       prevDealSeq = dealSeq;
       prevCommunityCount = 0;
@@ -156,6 +286,9 @@ export function createChoreographyController(
         secondCommunitySlots: [...INITIAL_SLOTS],
         riverSettled: false,
         secondRiverSettled: false,
+        newlyEliminatedIds: new Set(),
+        eliminationBanner: null,
+        localEliminatedVignette: false,
       });
 
       if (gameState.handNumber > 0) {
@@ -359,11 +492,28 @@ export function createChoreographyController(
     }, cursorMs);
   };
 
+  const update = (
+    gameState: SanitizedGameState | null,
+    activeMode: string,
+    dealSeq = 0,
+    localPlayerId = ''
+  ) => {
+    if (!gameState || activeMode === 'lobby') {
+      reset();
+      return;
+    }
+
+    const reduced = isReducedMotion();
+    updateBoardAndDeal(gameState, dealSeq, reduced);
+    processEliminations(gameState, localPlayerId, reduced);
+  };
+
   return {
     getState: () => state,
     update,
     dispose: () => {
       clearAllTimers();
+      clearElimTimers();
       timelineEndAt = 0;
       prevHandNumber = 0; // CHANGED: Restart the current deal if React replays the effects.
     },
@@ -376,7 +526,8 @@ export const TableChoreographyContext =
 export function useTableChoreography(
   gameState: SanitizedGameState | null,
   activeMode: string,
-  dealSeq = 0
+  dealSeq = 0,
+  localPlayerId = ''
 ): TableChoreographyState {
   const shared = useContext(TableChoreographyContext);
   const [state, setState] = useState<TableChoreographyState>(createInitialState);
@@ -403,8 +554,8 @@ export function useTableChoreography(
   useEffect(() => {
     if (shared) return;
     renderedDealKeyRef.current = currentDealKey;
-    controllerRef.current?.update(gameState, activeMode, dealSeq);
-  }, [shared, gameState, activeMode, dealSeq, currentDealKey]);
+    controllerRef.current?.update(gameState, activeMode, dealSeq, localPlayerId);
+  }, [shared, gameState, activeMode, dealSeq, localPlayerId, currentDealKey]);
 
   if (shared) {
     return shared;
@@ -430,6 +581,9 @@ export function useTableChoreography(
       riverSettled: false,
       secondRiverSettled: false,
       deckActive: true,
+      newlyEliminatedIds: EMPTY_ELIM_IDS,
+      eliminationBanner: null,
+      localEliminatedVignette: false,
     };
   }
 

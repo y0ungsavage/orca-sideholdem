@@ -8,7 +8,7 @@ import { CardView, DeckStack, FlippableCard } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
 import { EMOTE_META_MAP } from './emotes';
 import { SquidToken } from './SquidToken';
-import { useTableChoreography } from './useTableChoreography';
+import { isPlayerEliminated, useTableChoreography } from './useTableChoreography';
 import { useTurnCountdown } from './useTurnCountdown';
 
 interface SeatPosition {
@@ -142,7 +142,7 @@ export function PlayerList() {
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
   const countdown = useTurnCountdown(turnDeadlineAt);
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
-  const choreography = useTableChoreography(gameState, mode, dealSeq);
+  const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
   const feltRef = useRef<HTMLDivElement | null>(null); // CHANGED
   const deckStackRef = useRef<HTMLDivElement | null>(null);
@@ -249,7 +249,9 @@ export function PlayerList() {
     ? (showdown?.totalPayouts[hero.id] ?? 0) + (secondShowdown?.totalPayouts[hero.id] ?? 0)
     : 0;
   const heroIsWinner = heroPayout > 0;
-  const heroStatus = hero ? getCompactStatus(hero) : null;
+  const heroEliminated = Boolean(hero && isPlayerEliminated(hero, gameState.phase));
+  const heroNewlyEliminated = Boolean(hero && choreography.newlyEliminatedIds.has(hero.id));
+  const heroStatus = hero && !heroEliminated ? getCompactStatus(hero) : null;
   const handActive = gameState.phase !== 'waiting' && gameState.phase !== 'showdown';
 
   const allInActor = activeAllInVfx
@@ -458,12 +460,14 @@ export function PlayerList() {
           const pos = positions[idx] ?? positions[positions.length - 1];
           const isActiveTurn = gameState.activePlayerId === player.id;
           const isFolded = player.status === 'folded';
-          const isDimmed = isFolded || player.status === 'busted' || player.status === 'sitting_out';
+          const isEliminated = isPlayerEliminated(player, gameState.phase);
+          const isNewlyEliminated = choreography.newlyEliminatedIds.has(player.id);
+          const isDimmed = isFolded || isEliminated || player.status === 'sitting_out';
           const payout =
             (showdown?.totalPayouts[player.id] ?? 0) +
             (secondShowdown?.totalPayouts[player.id] ?? 0);
           const isWinner = payout > 0;
-          const statusBadge = getCompactStatus(player);
+          const statusBadge = isEliminated ? null : getCompactStatus(player);
           const showHoleCards = player.holeCards !== null;
           const showCardBacks = !showHoleCards && player.holeCardCount > 0;
 
@@ -477,18 +481,39 @@ export function PlayerList() {
 
               {/* Opponent Seat Pill */}
               <div
-                className={`relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition ${
-                  isWinner
-                    ? 'border-amber-400 bg-amber-950/80 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
-                    : player.status === 'all_in' && handActive
-                      ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
-                      : isActiveTurn
-                        ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
-                        : isDimmed
-                          ? 'border-slate-700/70 bg-slate-950/70 opacity-65'
-                          : 'border-slate-700/90 bg-slate-950/85 shadow-md'
+                className={`relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 ${
+                  isNewlyEliminated ? 'animate-seat-elim-pulse ' : ''
+                }${
+                  isEliminated
+                    ? 'border-[#FF3B30]/45 bg-slate-950/75 opacity-65 grayscale-[75%]'
+                    : isWinner
+                      ? 'border-amber-400 bg-amber-950/80 shadow-[0_0_12px_rgba(251,191,36,0.45)]'
+                      : player.status === 'all_in' && handActive
+                        ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
+                        : isActiveTurn
+                          ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                          : isDimmed
+                            ? 'border-slate-700/70 bg-slate-950/70 opacity-65'
+                            : 'border-slate-700/90 bg-slate-950/85 shadow-md'
                 }`}
               >
+                {/* Clipped Crimson Diagonal Slash for Newly Eliminated Seat */}
+                {isNewlyEliminated && (
+                  <div
+                    key={`elim-slash-${player.id}`}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-xl"
+                  >
+                    <div
+                      className="animate-elim-crimson-slash absolute -left-1/2 top-1/2 h-[2.5px] w-[200%] -translate-y-1/2"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, transparent 0%, rgba(255,59,48,0.95) 50%, transparent 100%)',
+                        boxShadow: '0 0 8px rgba(255, 59, 48, 0.85)',
+                      }}
+                    />
+                  </div>
+                )}
                 {/* Role Chip (D / SB / BB) */}
                 {(player.isDealer || player.isSmallBlind || player.isBigBlind) && (
                   <div className="absolute -right-1.5 -top-1.5 z-10 flex items-center gap-0.5">
@@ -581,10 +606,18 @@ export function PlayerList() {
                   </div>
                 </div>
 
-                {/* Status / Winner Payout Badge */}
+                {/* Status / Winner Payout / ELIMINATED Stamp Badge */}
                 {isWinner ? (
                   <div className="mt-0.5 truncate rounded bg-amber-400/20 px-1 text-center font-mono text-[9px] font-bold text-amber-300">
                     +{payout.toLocaleString('en-US')}
+                  </div>
+                ) : isEliminated ? (
+                  <div
+                    className={`mt-0.5 -rotate-[4deg] truncate rounded border border-[#FF3B30]/80 bg-slate-950/90 px-1 py-[0.5px] text-center text-[7px] font-bold uppercase tracking-[0.12em] text-[#FF3B30] ${
+                      isNewlyEliminated ? 'animate-elim-stamp-in' : ''
+                    }`}
+                  >
+                    ELIMINATED
                   </div>
                 ) : statusBadge ? (
                   <div
@@ -670,16 +703,36 @@ export function PlayerList() {
             )}
 
             <div
-              className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md transition ${
-                heroIsWinner
-                  ? 'border-amber-400 bg-amber-950/85 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
-                  : hero.status === 'all_in' && handActive
-                    ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
-                    : heroIsTurn
-                      ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
-                      : 'border-slate-700/90 bg-slate-950/90 shadow-lg'
+              className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 ${
+                heroNewlyEliminated ? 'animate-seat-elim-pulse ' : ''
+              }${
+                heroEliminated
+                  ? 'border-[#FF3B30]/50 bg-slate-950/80 opacity-70 grayscale-[75%]'
+                  : heroIsWinner
+                    ? 'border-amber-400 bg-amber-950/85 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
+                    : hero.status === 'all_in' && handActive
+                      ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
+                      : heroIsTurn
+                        ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                        : 'border-slate-700/90 bg-slate-950/90 shadow-lg'
               }`}
             >
+              {heroNewlyEliminated && (
+                <div
+                  key={`elim-slash-${hero.id}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-full"
+                >
+                  <div
+                    className="animate-elim-crimson-slash absolute -left-1/2 top-1/2 h-[2.5px] w-[200%] -translate-y-1/2"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent 0%, rgba(255,59,48,0.95) 50%, transparent 100%)',
+                      boxShadow: '0 0 8px rgba(255, 59, 48, 0.85)',
+                    }}
+                  />
+                </div>
+              )}
               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
                 你
               </span>
@@ -721,6 +774,14 @@ export function PlayerList() {
                 <span className="font-mono text-[10px] font-bold text-amber-300">
                   +{heroPayout.toLocaleString('en-US')}
                 </span>
+              ) : heroEliminated ? (
+                <span
+                  className={`-rotate-[4deg] rounded border border-[#FF3B30]/80 bg-slate-950/90 px-1.5 py-[0.5px] text-[8px] font-bold uppercase tracking-[0.1em] text-[#FF3B30] ${
+                    heroNewlyEliminated ? 'animate-elim-stamp-in' : ''
+                  }`}
+                >
+                  ELIMINATED
+                </span>
               ) : heroStatus ? (
                 <span
                   className={`rounded border px-1 text-[9px] font-semibold ${heroStatus.className}`}
@@ -743,6 +804,36 @@ export function PlayerList() {
           />
         )}
       </div>
+
+      {/* Top Frosted-Glass KO Banner (Apple Minimalist Red, pointer-events-none) */}
+      {choreography.eliminationBanner && (
+        <div
+          key={choreography.eliminationBanner.key}
+          aria-hidden="true"
+          className="animate-elim-ko-banner pointer-events-none absolute left-1/2 top-2.5 z-40 flex max-w-[calc(100%-24px)] items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-slate-950/75 py-1.5 pl-2.5 pr-3 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-md"
+        >
+          <span className="h-3.5 w-[2.5px] shrink-0 rounded-full bg-[#FF3B30]" />
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.85)]" />
+          <span className="min-w-0 truncate text-[11px] font-semibold text-white">
+            {choreography.eliminationBanner.displayText}
+          </span>
+          <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.14em] text-[#FF3B30]">
+            ELIMINATED
+          </span>
+        </div>
+      )}
+
+      {/* Local Human Player Bust-Out Crimson Edge Vignette (pointer-events-none) */}
+      {choreography.localEliminatedVignette && (
+        <div
+          aria-hidden="true"
+          className="animate-elim-local-vignette pointer-events-none absolute inset-0 z-40"
+          style={{
+            boxShadow:
+              'inset 0 0 42px 8px rgba(255, 59, 48, 0.36), inset 0 0 14px 2px rgba(255, 59, 48, 0.5)',
+          }}
+        />
+      )}
     </div>
   );
 }

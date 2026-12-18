@@ -385,3 +385,48 @@ export function playRiverSettle(): void {
   osc.start(now + 0.012);
   osc.stop(now + 0.125);
 }
+
+/** Crisp, low-frequency damped "stamp thud" for player elimination (~185ms). */
+export function playElimination(): void {
+  const ctx = ensureContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+
+  // Deep damped bass punch
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(125, now);
+  osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+
+  const oscGain = ctx.createGain();
+  oscGain.gain.setValueAtTime(0.0001, now);
+  oscGain.gain.linearRampToValueAtTime(0.2, now + 0.006);
+  oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+  osc.connect(oscGain);
+  oscGain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.19);
+
+  // Brief crisp muted stamp snap
+  const noise = ctx.createBufferSource();
+  noise.buffer = getNoiseBuffer(ctx);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1150, now);
+  filter.frequency.exponentialRampToValueAtTime(480, now + 0.045);
+  filter.Q.value = 1.4;
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, now);
+  noiseGain.gain.linearRampToValueAtTime(0.09, now + 0.004);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+
+  noise.connect(filter);
+  filter.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+  noise.start(now);
+  noise.stop(now + 0.06);
+}
