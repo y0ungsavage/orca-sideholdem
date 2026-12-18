@@ -16,6 +16,7 @@ export interface HoleDealPlan {
 
 export const HOLE_CARD_FLIGHT_MS = 240;
 export const FLOP_TOTAL_MS = 820;
+export const FLOP_WITHOUT_KNOCK_MS = 660; // CHANGED
 export const TURN_TOTAL_MS = 460;
 export const RIVER_TOTAL_MS = 660;
 export const ALL_IN_RUNOUT_SUSPENSE_MS = 150;
@@ -120,8 +121,20 @@ export interface TransitionSnapshot {
   handNumber: number;
   phase: GamePhase;
   communityCardsCount: number;
+  secondCommunityCardsCount?: number; // CHANGED
   activePlayersCount: number;
   eligiblePlayersCount: number;
+}
+
+function getBoardAnimationDurationMs( // CHANGED
+  fromCount: number,
+  toCount: number,
+  flopMs: number,
+  runoutBonus: number
+): number {
+  return (fromCount < 3 && toCount >= 3 ? flopMs : 0)
+    + (fromCount < 4 && toCount >= 4 ? TURN_TOTAL_MS + runoutBonus : 0)
+    + (fromCount < 5 && toCount >= 5 ? RIVER_TOTAL_MS + runoutBonus : 0);
 }
 
 /**
@@ -136,41 +149,31 @@ export function getTransitionAnimationDurationMs(
 ): number {
   if (reducedMotion) return 0;
 
-  // New hand dealt (preflop hole cards)
-  if (
-    next.handNumber > 0 &&
-    next.phase === 'preflop' &&
-    (!prev || prev.handNumber !== next.handNumber)
-  ) {
-    const totalCards = Math.max(2, next.eligiblePlayersCount) * 2;
+  const sameHand = prev?.handNumber === next.handNumber; // CHANGED
+  let holeMs = 0;
+  if (!sameHand && next.handNumber > 0 && next.eligiblePlayersCount > 0) {
+    const totalCards = next.eligiblePlayersCount * 2;
     const staggerMs =
       totalCards <= 12
         ? 60
         : Math.max(36, Math.floor(620 / Math.max(1, totalCards - 1)));
-    return (totalCards - 1) * staggerMs + HOLE_CARD_FLIGHT_MS;
-  }
-
-  if (!prev || prev.handNumber !== next.handNumber) {
-    return 0;
+    holeMs = (totalCards - 1) * staggerMs + HOLE_CARD_FLIGHT_MS;
   }
 
   const isAllInRunout = next.activePlayersCount <= 1;
   const runoutBonus = isAllInRunout ? ALL_IN_RUNOUT_SUSPENSE_MS : 0;
 
-  // Flop revealed
-  if (prev.communityCardsCount < 3 && next.communityCardsCount >= 3) {
-    return FLOP_TOTAL_MS;
-  }
-
-  // Turn revealed
-  if (prev.communityCardsCount === 3 && next.communityCardsCount >= 4) {
-    return TURN_TOTAL_MS + runoutBonus;
-  }
-
-  // River revealed
-  if (prev.communityCardsCount === 4 && next.communityCardsCount >= 5) {
-    return RIVER_TOTAL_MS + runoutBonus;
-  }
-
-  return 0;
+  const primaryMs = getBoardAnimationDurationMs(
+    sameHand ? prev.communityCardsCount : 0,
+    next.communityCardsCount,
+    FLOP_TOTAL_MS,
+    runoutBonus
+  );
+  const secondMs = getBoardAnimationDurationMs(
+    sameHand ? prev.secondCommunityCardsCount ?? 0 : 0,
+    next.secondCommunityCardsCount ?? 0,
+    primaryMs > 0 ? FLOP_WITHOUT_KNOCK_MS : FLOP_TOTAL_MS,
+    runoutBonus
+  );
+  return holeMs + primaryMs + secondMs;
 }

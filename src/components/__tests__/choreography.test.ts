@@ -1,9 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as React from 'react'; // CHANGED
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { Card, SanitizedGameState } from '../../engine/types';
+import * as tableStore from '../../store/useTableStore';
+import { FlippableCard } from '../CardView';
+import { PlayerList } from '../PlayerList';
+import * as choreography from '../useTableChoreography';
 import { createChoreographyController } from '../useTableChoreography';
+
+vi.mock('react', async (importOriginal) => ({ // CHANGED
+  ...await importOriginal<typeof React>(),
+  useLayoutEffect: () => {},
+}));
 
 function makeCard(rank: Card['rank'], suit: Card['suit'] = 'spades'): Card {
   return { rank, suit };
+}
+
+function getFlopPaths(node: React.ReactNode, path: string[] = []): string[][] { // CHANGED
+  return (Array.isArray(node) ? node : [node]).flatMap((child, index) => {
+    if (Array.isArray(child)) return getFlopPaths(child, [...path, String(index)]);
+    if (!React.isValidElement<{ children?: React.ReactNode; faceUp?: boolean }>(child)) return [];
+    const type = typeof child.type === 'string' ? child.type : child.type.name;
+    const childPath = [...path, `${type}:${child.key ?? index}`];
+    if (child.type === FlippableCard) {
+      expect(child.props.faceUp).toBe(true);
+      return [childPath];
+    }
+    return getFlopPaths(child.props.children, childPath);
+  });
 }
 
 function makeState(overrides: Partial<SanitizedGameState> = {}): SanitizedGameState {
@@ -198,5 +223,53 @@ describe('createChoreographyController monotonic queue', () => {
     expect(controller.getState().deckActive).toBe(false);
 
     controller.dispose();
+  });
+
+  it('keeps settled Board 1 flop cards mounted and face-up when Board 2 appears', () => { // CHANGED
+    const flop = [makeCard('2'), makeCard('5', 'hearts'), makeCard('8', 'clubs')];
+    let flopSettled = false;
+    const controller = createChoreographyController((next) => {
+      if (flopSettled) expect(next.communitySlots.slice(0, 3)).toEqual(['faceup', 'faceup', 'faceup']);
+    }, () => false);
+    let gameState = makeState({ phase: 'flop', communityCards: flop });
+    const initialStore = tableStore.useTableStore.getState();
+    const renderFlop = () => {
+      let paths: string[][] = [];
+      function CapturePlayerList() {
+        paths = getFlopPaths(PlayerList());
+        return null;
+      }
+      renderToStaticMarkup(React.createElement(CapturePlayerList));
+      return paths;
+    };
+    const hooks = [
+      vi.spyOn(choreography, 'useTableChoreography').mockImplementation(controller.getState),
+      vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) => select({
+        ...initialStore,
+        mode: 'solo',
+        localPlayerId: 'p0',
+        gameState,
+      })),
+    ];
+    try {
+      controller.update(gameState, 'solo');
+      vi.advanceTimersByTime(2_000);
+      flopSettled = true;
+      const before = renderFlop();
+      expect(before).toHaveLength(3);
+
+      gameState = makeState({
+        phase: 'showdown',
+        communityCards: [...flop, makeCard('T'), makeCard('A')],
+        secondBoard: [...flop, makeCard('J'), makeCard('K')],
+      });
+      controller.update(gameState, 'solo');
+      expect(renderFlop()).toEqual(before);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+    } finally {
+      controller.dispose();
+      hooks.forEach((hook) => hook.mockRestore());
+    }
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -869,11 +869,13 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     handNumber: number;
     phase: GameState['phase'];
     communityCards: readonly unknown[];
+    secondBoard: readonly unknown[] | null; // CHANGED
     players: readonly { status: string; stack: number }[];
   }): TransitionSnapshot => ({
     handNumber: s.handNumber,
     phase: s.phase,
     communityCardsCount: s.communityCards.length,
+    secondCommunityCardsCount: s.secondBoard?.length ?? 0, // CHANGED
     activePlayersCount: s.players.filter((p) => p.status === 'active').length,
     eligiblePlayersCount: s.players.filter(
       (p) => p.status === 'active' || p.status === 'all_in'
@@ -890,11 +892,13 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       return;
     }
 
-    const delayMs = nextState.showdownResult?.endedByFold
+    const settlementMs = nextState.showdownResult?.endedByFold // CHANGED
       ? SOLO_AUTO_DEAL_FOLD_MS
       : SOLO_AUTO_DEAL_SHOWDOWN_MS;
     const expectedHandNumber = nextState.handNumber;
-    const deadline = Date.now() + delayMs;
+    const now = Date.now(); // CHANGED
+    const delayMs = settlementMs + Math.max(0, runtime.animationLockUntil - now);
+    const deadline = now + delayMs;
     set({ autoNextHandDeadlineAt: deadline });
 
     runtime.autoNextHandTimerId = setTimeout(() => {
@@ -918,17 +922,18 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     const { localPlayerId, mode, gameState: prevState } = get();
     const sanitizedForLocal = sanitizeStateForPlayer(nextState, localPlayerId);
 
-    if (mode === 'solo' && runtime.botDelayOverrideMs === null) {
+    if (mode === 'solo') { // CHANGED
+      const reducedMotion = prefersReducedMotion();
+      if (reducedMotion || prevState?.handNumber !== sanitizedForLocal.handNumber) {
+        runtime.animationLockUntil = 0;
+      }
       const animMs = getTransitionAnimationDurationMs(
         prevState ? toTransitionSnapshot(prevState) : null,
         toTransitionSnapshot(sanitizedForLocal),
-        prefersReducedMotion()
+        reducedMotion
       );
       if (animMs > 0) {
-        runtime.animationLockUntil = Math.max(
-          runtime.animationLockUntil,
-          Date.now() + animMs
-        );
+        runtime.animationLockUntil = Math.max(runtime.animationLockUntil, Date.now()) + animMs;
       }
     }
 

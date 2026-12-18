@@ -9,7 +9,11 @@ import type { SanitizedGameState } from '../engine/types';
 import {
   ALL_IN_RUNOUT_SUSPENSE_MS,
   computeHoleDealOrder,
+  FLOP_TOTAL_MS, // CHANGED
+  FLOP_WITHOUT_KNOCK_MS,
   prefersReducedMotion,
+  RIVER_TOTAL_MS,
+  TURN_TOTAL_MS,
 } from './dealing';
 
 export type CommunitySlotVisual = 'empty' | 'back' | 'faceup';
@@ -279,7 +283,7 @@ export function createChoreographyController(
           }, flopStart + flipOffset + i * 90);
         });
 
-        cursorMs = flopStart + (withDealerKnock ? 820 : 660);
+        cursorMs = flopStart + (withDealerKnock ? FLOP_TOTAL_MS : FLOP_WITHOUT_KNOCK_MS); // CHANGED
       }
 
       // Turn (slot 3)
@@ -295,7 +299,7 @@ export function createChoreographyController(
           setSlot(board, 3, 'faceup');
         }, turnStart + 160);
 
-        cursorMs = turnStart + 460;
+        cursorMs = turnStart + TURN_TOTAL_MS; // CHANGED
       }
 
       // River (slot 4)
@@ -318,7 +322,7 @@ export function createChoreographyController(
           }
         }, riverStart + 160 + dramaticBeat);
 
-        cursorMs = riverStart + 160 + dramaticBeat + 380;
+        cursorMs = riverStart + RIVER_TOTAL_MS + runoutSuspense; // CHANGED
       }
     };
 
@@ -345,6 +349,7 @@ export function createChoreographyController(
     dispose: () => {
       clearAllTimers();
       timelineEndAt = 0;
+      prevHandNumber = 0; // CHANGED: Restart the current deal if React replays the effects.
     },
   };
 }

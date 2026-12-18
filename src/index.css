@@ -398,6 +398,13 @@ body,
 }
 
 /* v0.6.3 Dealing & 3D Card Flip Choreography */
+/* CHANGED: Match the opponent's xs card footprint before the card is dealt. */
+.opponent-hole-card-slot {
+  width: 18px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
 @keyframes deal-card-fly {
   0% {
     transform: translate3d(var(--deal-from-x, 0px), var(--deal-from-y, 0px), 0) scale(0.76);

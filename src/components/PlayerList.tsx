@@ -143,6 +143,7 @@ export function PlayerList() {
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode);
 
+  const feltRef = useRef<HTMLDivElement | null>(null); // CHANGED
   const deckStackRef = useRef<HTMLDivElement | null>(null);
   const targetRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [dealDeltas, setDealDeltas] = useState<Record<string, { x: number; y: number }>>({});
@@ -157,30 +158,30 @@ export function PlayerList() {
 
   useLayoutEffect(() => {
     const deckEl = deckStackRef.current;
-    if (!deckEl) return;
-    const deckRect = deckEl.getBoundingClientRect();
-    if (deckRect.width === 0 && deckRect.height === 0) {
-      return;
-    }
-    const deckCenterX = deckRect.left + deckRect.width / 2;
-    const deckCenterY = deckRect.top + deckRect.height / 2;
+    const feltEl = feltRef.current; // CHANGED
+    if (!deckEl || !feltEl) return;
+    const measure = () => {
+      const deckRect = deckEl.getBoundingClientRect();
+      if (deckRect.width === 0 && deckRect.height === 0) return;
+      const deckCenterX = deckRect.left + deckRect.width / 2;
+      const deckCenterY = deckRect.top + deckRect.height / 2;
 
-    const nextDeltas: Record<string, { x: number; y: number }> = {};
-    for (const [key, el] of targetRefs.current.entries()) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) continue;
-      nextDeltas[key] = {
-        x: Math.round(deckCenterX - (r.left + r.width / 2)),
-        y: Math.round(deckCenterY - (r.top + r.height / 2)),
-      };
-    }
-    setDealDeltas(nextDeltas);
-  }, [
-    gameState?.handNumber,
-    gameState?.communityCards.length,
-    gameState?.secondBoard?.length,
-    gameState?.players.length,
-  ]);
+      const nextDeltas: Record<string, { x: number; y: number }> = {};
+      for (const [key, el] of targetRefs.current.entries()) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        nextDeltas[key] = {
+          x: Math.round(deckCenterX - (r.left + r.width / 2)),
+          y: Math.round(deckCenterY - (r.top + r.height / 2)),
+        };
+      }
+      setDealDeltas(nextDeltas);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(feltEl);
+    return () => observer?.disconnect();
+  }, [gameState, choreography.dealtHoleKeys]);
 
   const getDealOriginStyle = (
     key: string,
@@ -227,6 +228,7 @@ export function PlayerList() {
   const showdown = gameState.showdownResult;
   const secondShowdown = gameState.secondShowdownResult;
   const isRunItTwice = gameState.secondBoard !== null;
+  const primaryCardSize = isRunItTwice ? 'mini' : 'sm'; // CHANGED
   const hasRabbitCards = !isRunItTwice && gameState.rabbitCards.length > 0;
   const isShortDeck = gameState.config.variant === 'short_deck';
   const squidEnabled = gameState.config.squidGameEnabled;
@@ -273,8 +275,9 @@ export function PlayerList() {
         >
           {/* Inner Golden-Emerald Trim */}
           <div className="h-full w-full rounded-[109px] border border-amber-400/25 p-[2.5px]">
-            {/* Deep Emerald Casino Felt */}
+            {/* Deep Emerald Casino Felt. CHANGED: Observe table size for deal origins. */}
             <div
+              ref={feltRef}
               className="relative h-full w-full overflow-hidden rounded-[106px]"
               style={{
                 background:
@@ -307,27 +310,31 @@ export function PlayerList() {
                 </div>
 
                 {/* Community Cards: Single Board (+ Rabbit Hunt) or Run It Twice Dual Board */}
-                {isRunItTwice ? (
-                  <div className="flex flex-col items-center gap-1">
-                    <div className="flex flex-col items-center gap-0.5">
+                <div className="flex flex-col items-center gap-1">{/* CHANGED: Keep Board 1 in the same slot. */}
+                  <div className="flex flex-col items-center gap-0.5">
+                    {isRunItTwice && (
                       <span className="text-[7px] font-semibold tracking-wider text-emerald-200/75">
                         第 1 组
                       </span>
-                      <div className="flex items-center justify-center gap-[2.5px]">
-                        {[0, 1, 2, 3, 4].map((idx) => {
-                          const liveCard = gameState.communityCards[idx];
+                    )}
+                    <div className={`flex items-center justify-center ${isRunItTwice ? 'gap-[2.5px]' : 'gap-[3px]'}`}>
+                      {[0, 1, 2, 3, 4].map((idx) => {
+                        const liveCard = gameState.communityCards[idx];
+                        if (liveCard) {
                           const slotState = choreography.communitySlots[idx] ?? 'faceup';
                           return (
-                            <div key={`b1-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
-                              {liveCard && slotState !== 'empty' ? (
+                            <div key={`cc-wrap-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
+                              {slotState === 'empty' ? (
+                                <CardView card={null} size={primaryCardSize} />
+                              ) : (
                                 <div
-                                  key={`${gameState.handNumber}-b1-${idx}`}
+                                  key={`${gameState.handNumber}-cc-${idx}`}
                                   style={getDealOriginStyle(`b1-${idx}`, (2 - idx) * 10, -26)}
                                   className="animate-community-slide-in"
                                 >
                                   <FlippableCard
                                     card={liveCard}
-                                    size="mini"
+                                    size={primaryCardSize}
                                     faceUp={slotState === 'faceup'}
                                     isRiver={idx === 4}
                                     settledHighlight={
@@ -337,14 +344,39 @@ export function PlayerList() {
                                     }
                                   />
                                 </div>
-                              ) : (
-                                <CardView card={null} size="mini" />
                               )}
                             </div>
                           );
-                        })}
-                      </div>
+                        }
+                        const rabbitIdx = idx - gameState.communityCards.length;
+                        const rabbitCard =
+                          hasRabbitCards && rabbitIdx >= 0
+                            ? gameState.rabbitCards[rabbitIdx]
+                            : undefined;
+                        if (rabbitCard) {
+                          return (
+                            <div
+                              key={idx}
+                              className="rounded-[5px] border border-dashed border-cyan-400/70 bg-emerald-950/35 p-[1px] opacity-90"
+                            >
+                              <CardView card={rabbitCard} size={primaryCardSize} />
+                            </div>
+                          );
+                        }
+                        return (
+                          <div key={`cc-empty-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
+                            <CardView card={null} size={primaryCardSize} />
+                          </div>
+                        );
+                      })}
                     </div>
+                    {hasRabbitCards && (
+                      <span className="rounded-full border border-cyan-400/40 bg-slate-950/75 px-1.5 py-[1px] text-[8px] font-semibold text-cyan-200">
+                        🐰 猎兔
+                      </span>
+                    )}
+                  </div>
+                  {isRunItTwice && (
                     <div className="flex flex-col items-center gap-0.5">
                       <span className="text-[7px] font-semibold tracking-wider text-amber-200/80">
                         第 2 组
@@ -382,69 +414,8 @@ export function PlayerList() {
                         })}
                       </div>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-0.5">
-                    <div className="flex items-center justify-center gap-[3px]">
-                      {[0, 1, 2, 3, 4].map((idx) => {
-                        const liveCard = gameState.communityCards[idx];
-                        if (liveCard) {
-                          const slotState = choreography.communitySlots[idx] ?? 'faceup';
-                          return (
-                            <div key={`cc-wrap-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
-                              {slotState === 'empty' ? (
-                                <CardView card={null} size="sm" />
-                              ) : (
-                                <div
-                                  key={`${gameState.handNumber}-cc-${idx}`}
-                                  style={getDealOriginStyle(`b1-${idx}`, (2 - idx) * 10, -26)}
-                                  className="animate-community-slide-in"
-                                >
-                                  <FlippableCard
-                                    card={liveCard}
-                                    size="sm"
-                                    faceUp={slotState === 'faceup'}
-                                    isRiver={idx === 4}
-                                    settledHighlight={
-                                      idx === 4 &&
-                                      choreography.riverSettled &&
-                                      slotState === 'faceup'
-                                    }
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          );
-                        }
-                        const rabbitIdx = idx - gameState.communityCards.length;
-                        const rabbitCard =
-                          hasRabbitCards && rabbitIdx >= 0
-                            ? gameState.rabbitCards[rabbitIdx]
-                            : undefined;
-                        if (rabbitCard) {
-                          return (
-                            <div
-                              key={idx}
-                              className="rounded-[5px] border border-dashed border-cyan-400/70 bg-emerald-950/35 p-[1px] opacity-90"
-                            >
-                              <CardView card={rabbitCard} size="sm" />
-                            </div>
-                          );
-                        }
-                        return (
-                          <div key={`cc-empty-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
-                            <CardView card={null} size="sm" />
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {hasRabbitCards && (
-                      <span className="rounded-full border border-cyan-400/40 bg-slate-950/75 px-1.5 py-[1px] text-[8px] font-semibold text-cyan-200">
-                        🐰 猎兔
-                      </span>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Showdown Winner Banner */}
                 {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
@@ -558,82 +529,54 @@ export function PlayerList() {
                   )}
                 </div>
 
-                {/* Stack + Cards Row */}
+                {/* Stack + Cards Row. CHANGED: Reserve one anchor for each card. */}
                 <div className="mt-0.5 flex items-center justify-between gap-1">
                   <span className="font-mono text-[10px] font-bold tabular-nums text-emerald-300">
                     {player.stack.toLocaleString('en-US')}
                   </span>
 
-                  <div
-                    ref={registerTargetRef(`seat-${player.id}`)}
-                    className="flex shrink-0 items-center gap-[1.5px]"
-                  >
-                    {showHoleCards && player.holeCards ? (
-                      ([0, 1] as const).map((cardIdx) => {
-                        const isDealt =
-                          !choreography.isDealingHoleCards ||
-                          choreography.dealtHoleKeys.has(`${player.id}:${cardIdx}`);
-                        if (!isDealt) return null;
-                        const dealFromX = Math.round((50 - pos.left) * 2.4);
-                        const dealFromY = Math.round((38 - pos.top) * 2.4);
-                        return (
-                          <div
-                            key={`${gameState.handNumber}-hc-${cardIdx}`}
-                            style={
-                              choreography.isDealingHoleCards
-                                ? getDealOriginStyle(
-                                    `seat-${player.id}`,
-                                    dealFromX,
-                                    dealFromY
-                                  )
-                                : undefined
-                            }
-                            className={
-                              choreography.isDealingHoleCards
-                                ? 'animate-deal-card-fly'
-                                : undefined
-                            }
-                          >
-                            <CardView
-                              card={player.holeCards![cardIdx]}
-                              size="xs"
-                              highlighted={isWinner}
-                              dimmed={isFolded}
-                            />
-                          </div>
-                        );
-                      })
-                    ) : showCardBacks ? (
-                      ([0, 1] as const).map((cardIdx) => {
-                        const isDealt =
-                          !choreography.isDealingHoleCards ||
-                          choreography.dealtHoleKeys.has(`${player.id}:${cardIdx}`);
-                        if (!isDealt) return null;
-                        const dealFromX = Math.round((50 - pos.left) * 2.4);
-                        const dealFromY = Math.round((38 - pos.top) * 2.4);
-                        return (
-                          <div
-                            key={`${gameState.handNumber}-hb-${cardIdx}`}
-                            style={
-                              choreography.isDealingHoleCards
-                                ? getDealOriginStyle(
-                                    `seat-${player.id}`,
-                                    dealFromX,
-                                    dealFromY
-                                  )
-                                : undefined
-                            }
-                            className={
-                              choreography.isDealingHoleCards
-                                ? 'animate-deal-card-fly'
-                                : undefined
-                            }
-                          >
-                            <CardView hidden size="xs" dimmed={isFolded} />
-                          </div>
-                        );
-                      })
-                    ) : null}
+                  <div className="flex shrink-0 items-center gap-[1.5px]">
+                    {(showHoleCards || showCardBacks) && ([0, 1] as const).map((cardIdx) => {
+                      const slotKey = `${player.id}:${cardIdx}`;
+                      const isDealt =
+                        !choreography.isDealingHoleCards ||
+                        choreography.dealtHoleKeys.has(slotKey);
+                      return (
+                        <div
+                          key={slotKey}
+                          ref={registerTargetRef(slotKey)}
+                          className="opponent-hole-card-slot"
+                        >
+                          {isDealt && (
+                            <div
+                              key={gameState.handNumber}
+                              style={
+                                choreography.isDealingHoleCards
+                                  ? getDealOriginStyle(
+                                      slotKey,
+                                      Math.round((50 - pos.left) * 2.4),
+                                      Math.round((38 - pos.top) * 2.4)
+                                    )
+                                  : undefined
+                              }
+                              className={
+                                choreography.isDealingHoleCards
+                                  ? 'animate-deal-card-fly'
+                                  : undefined
+                              }
+                            >
+                              <CardView
+                                card={player.holeCards?.[cardIdx]}
+                                hidden={showCardBacks}
+                                size="xs"
+                                highlighted={isWinner}
+                                dimmed={isFolded}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
