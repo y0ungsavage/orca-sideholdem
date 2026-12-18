@@ -29,6 +29,7 @@ const NOTICE_STYLES = {
 export function App() {
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
+  const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const notices = useTableStore((s) => s.notices);
   const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
@@ -38,7 +39,7 @@ export function App() {
 
   const prevActionKeyRef = useRef<string | null>(null);
   const prevActivePlayerRef = useRef<string | null>(null);
-  const choreography = useTableChoreography(gameState, mode);
+  const choreography = useTableChoreography(gameState, mode, dealSeq);
 
   useEffect(() => {
     void initSettings();

@@ -134,6 +134,7 @@ function EmoteBubble({
 
 export function PlayerList() {
   const gameState = useTableStore((s) => s.gameState);
+  const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const mode = useTableStore((s) => s.mode);
   const hostOffline = useTableStore((s) => s.hostOffline);
@@ -141,7 +142,7 @@ export function PlayerList() {
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
   const countdown = useTurnCountdown(turnDeadlineAt);
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
-  const choreography = useTableChoreography(gameState, mode);
+  const choreography = useTableChoreography(gameState, mode, dealSeq);
 
   const feltRef = useRef<HTMLDivElement | null>(null); // CHANGED
   const deckStackRef = useRef<HTMLDivElement | null>(null);

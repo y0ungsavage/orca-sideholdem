@@ -337,6 +337,7 @@ export interface TableStoreState {
   preAction: PreActionMode;
   preActionCallSnapshot: number | null;
   turnDeadlineAt: number | null;
+  dealSeq: number;
   activeEmotes: Record<string, ActiveEmote>;
 
   initSettings: () => Promise<void>;
@@ -1189,6 +1190,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       try {
         let next = seatPendingPeersIfPossible(authState);
         next = startHand(next);
+        set((s) => ({ dealSeq: s.dealSeq + 1 }));
         syncAuthoritativeState(next);
         notifyBlindLevelUpIfNeeded(authState, next);
         scheduleBotTurnIfNeeded();
@@ -1336,6 +1338,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     preAction: null,
     preActionCallSnapshot: null,
     turnDeadlineAt: null,
+    dealSeq: 0,
     activeEmotes: {},
 
     initSettings: async () => {
@@ -1440,20 +1443,22 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       });
 
       const started = startHand(initialTable);
-      set({
+      set((s) => ({
         mode: 'solo',
         roomCode: null,
         p2pState: null,
         peerCount: 0,
         hostOffline: false,
+        gameState: null,
         notices: [],
         handLog: [],
         ledger: reconcileLedger([], initialTable),
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
+        dealSeq: s.dealSeq + 1,
         activeEmotes: {},
-      });
+      }));
       syncAuthoritativeState(started);
       scheduleBotTurnIfNeeded();
     },
@@ -1754,6 +1759,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       try {
         let next = seatPendingPeersIfPossible(authState);
         next = startHand(next);
+        set((s) => ({ dealSeq: s.dealSeq + 1 }));
         syncAuthoritativeState(next);
         notifyBlindLevelUpIfNeeded(authState, next);
         scheduleBotTurnIfNeeded();

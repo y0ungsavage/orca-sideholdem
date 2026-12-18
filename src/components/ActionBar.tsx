@@ -11,6 +11,7 @@ import { useTurnCountdown } from './useTurnCountdown';
 export function ActionBar() {
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
+  const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const hostOffline = useTableStore((s) => s.hostOffline);
   const preAction = useTableStore((s) => s.preAction);
@@ -45,7 +46,7 @@ export function ActionBar() {
       !hostOffline
   );
   const countdown = useTurnCountdown(isHeroTurnDeadline ? turnDeadlineAt : null);
-  const choreography = useTableChoreography(gameState, mode);
+  const choreography = useTableChoreography(gameState, mode, dealSeq);
 
   useEffect(() => {
     setBetTarget(minSlider);

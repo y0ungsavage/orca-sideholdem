@@ -10,6 +10,7 @@ import * as choreography from '../useTableChoreography';
 import {
   TableChoreographyContext,
   createChoreographyController,
+  useTableChoreography,
 } from '../useTableChoreography';
 
 vi.mock('react', async (importOriginal) => ({ // CHANGED
@@ -337,4 +338,83 @@ describe('createChoreographyController monotonic queue', () => {
       controller.dispose();
     }
   );
+
+  it('starts synchronously with 0 visible hole cards on initial fresh preflop render (never 2 -> 0 -> 1 -> 2)', () => {
+    const gameState = makeState({ handNumber: 1, phase: 'preflop', communityCards: [], lastAction: null });
+    const initialStore = tableStore.useTableStore.getState();
+    const storeSpy = vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+      select({
+        ...initialStore,
+        mode: 'solo',
+        localPlayerId: 'p0',
+        dealSeq: 1,
+        gameState,
+      })
+    );
+
+    function SynchronousWrapper() {
+      const state = useTableChoreography(gameState, 'solo', 1);
+      return React.createElement(
+        TableChoreographyContext.Provider,
+        { value: state },
+        React.createElement(ActionBar)
+      );
+    }
+
+    try {
+      // renderToStaticMarkup runs synchronous render only (no useEffect)
+      const html = renderToStaticMarkup(React.createElement(SynchronousWrapper));
+      expect(html).not.toContain('aria-label="♠A"');
+      expect(html).not.toContain('aria-label="♠K"');
+
+      // With prefers-reduced-motion, synchronous render shows both cards immediately
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+      const reducedHtml = renderToStaticMarkup(React.createElement(SynchronousWrapper));
+      expect(reducedHtml).toContain('aria-label="♠A"');
+      expect(reducedHtml).toContain('aria-label="♠K"');
+    } finally {
+      vi.unstubAllGlobals();
+      storeSpy.mockRestore();
+    }
+  });
+
+  it('triggers a fresh hole-card deal when restarting Solo from Hand 1 to a new Hand 1', () => {
+    const controller = createChoreographyController(() => {}, () => false);
+    const hand1 = makeState({ handNumber: 1, phase: 'preflop', communityCards: [], lastAction: null });
+
+    try {
+      controller.update(hand1, 'solo', 1);
+      vi.advanceTimersByTime(1500);
+      expect(controller.getState().isDealingHoleCards).toBe(false);
+      expect(controller.getState().dealtHoleKeys.has('p0:0')).toBe(true);
+      expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(true);
+
+      // Restart back to Hand 1 with incremented dealSeq=2
+      const restartedHand1 = makeState({ handNumber: 1, phase: 'preflop', communityCards: [], lastAction: null });
+      controller.update(restartedHand1, 'solo', 2);
+      expect(controller.getState().isDealingHoleCards).toBe(true);
+      expect(controller.getState().dealtHoleKeys.size).toBe(0);
+
+      vi.advanceTimersByTime(180);
+      expect(controller.getState().dealtHoleKeys.has('p0:0')).toBe(true);
+      expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(false);
+
+      vi.advanceTimersByTime(360);
+      expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+
+    // Also verify useTableStore increments dealSeq on Hand 1 -> Hand 1 restart
+    const store = tableStore.useTableStore.getState();
+    store.startSoloGame({ botDelayMs: 10 });
+    const firstSeq = tableStore.useTableStore.getState().dealSeq;
+    expect(tableStore.useTableStore.getState().gameState?.handNumber).toBe(1);
+
+    store.startSoloGame({ botDelayMs: 10 });
+    const secondSeq = tableStore.useTableStore.getState().dealSeq;
+    expect(tableStore.useTableStore.getState().gameState?.handNumber).toBe(1);
+    expect(secondSeq).toBeGreaterThan(firstSeq);
+    tableStore.useTableStore.getState().leaveTable();
+  });
 });

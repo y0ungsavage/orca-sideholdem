@@ -42,6 +42,7 @@ const INITIAL_SLOTS: readonly CommunitySlotVisual[] = [
   'empty',
   'empty',
 ];
+const EMPTY_HOLE_KEYS: ReadonlySet<string> = new Set();
 
 function createInitialState(): TableChoreographyState {
   return {
@@ -57,7 +58,7 @@ function createInitialState(): TableChoreographyState {
 
 export interface ChoreographyController {
   getState: () => TableChoreographyState;
-  update: (gameState: SanitizedGameState | null, activeMode: string) => void;
+  update: (gameState: SanitizedGameState | null, activeMode: string, dealSeq?: number) => void;
   dispose: () => void;
 }
 
@@ -72,6 +73,7 @@ export function createChoreographyController(
 ): ChoreographyController {
   let state: TableChoreographyState = createInitialState();
   let prevHandNumber = 0;
+  let prevDealSeq = 0;
   let prevCommunityCount = 0;
   let prevSecondCount = 0;
   let timelineEndAt = 0;
@@ -113,6 +115,7 @@ export function createChoreographyController(
   const reset = () => {
     clearAllTimers();
     prevHandNumber = 0;
+    prevDealSeq = 0;
     prevCommunityCount = 0;
     prevSecondCount = 0;
     timelineEndAt = 0;
@@ -120,7 +123,11 @@ export function createChoreographyController(
     onChange(state);
   };
 
-  const update = (gameState: SanitizedGameState | null, activeMode: string) => {
+  const update = (
+    gameState: SanitizedGameState | null,
+    activeMode: string,
+    dealSeq = 0
+  ) => {
     if (!gameState || activeMode === 'lobby') {
       reset();
       return;
@@ -133,11 +140,14 @@ export function createChoreographyController(
       (gameState.phase !== 'preflop' ||
         gameState.communityCards.length > 0 ||
         gameState.lastAction !== null);
-    const handChanged = gameState.handNumber !== prevHandNumber;
+    const handChanged =
+      gameState.handNumber !== prevHandNumber ||
+      (gameState.handNumber > 0 && dealSeq !== prevDealSeq);
 
     if (handChanged) {
       clearAllTimers();
       prevHandNumber = gameState.handNumber;
+      prevDealSeq = dealSeq;
       prevCommunityCount = 0;
       prevSecondCount = 0;
       timelineEndAt = 0;
@@ -365,17 +375,24 @@ export const TableChoreographyContext =
 
 export function useTableChoreography(
   gameState: SanitizedGameState | null,
-  activeMode: string
+  activeMode: string,
+  dealSeq = 0
 ): TableChoreographyState {
   const shared = useContext(TableChoreographyContext);
   const [state, setState] = useState<TableChoreographyState>(createInitialState);
   const controllerRef = useRef<ChoreographyController | null>(null);
+  const renderedDealKeyRef = useRef<string | null>(null);
 
   if (!shared && !controllerRef.current) {
     controllerRef.current = createChoreographyController((next) => {
       setState(next);
     });
   }
+
+  const currentDealKey =
+    gameState && activeMode !== 'lobby' && gameState.handNumber > 0
+      ? `${dealSeq}:${gameState.handNumber}`
+      : null;
 
   useEffect(() => {
     return () => {
@@ -385,8 +402,36 @@ export function useTableChoreography(
 
   useEffect(() => {
     if (shared) return;
-    controllerRef.current?.update(gameState, activeMode);
-  }, [shared, gameState, activeMode]);
+    renderedDealKeyRef.current = currentDealKey;
+    controllerRef.current?.update(gameState, activeMode, dealSeq);
+  }, [shared, gameState, activeMode, dealSeq, currentDealKey]);
 
-  return shared ?? state;
+  if (shared) {
+    return shared;
+  }
+
+  const isFreshPreflopPending = Boolean(
+    currentDealKey !== null &&
+      currentDealKey !== renderedDealKeyRef.current &&
+      gameState &&
+      gameState.phase === 'preflop' &&
+      gameState.communityCards.length === 0 &&
+      gameState.lastAction === null &&
+      !prefersReducedMotion() &&
+      gameState.players.some((p) => p.status === 'active' || p.status === 'all_in')
+  );
+
+  if (isFreshPreflopPending) {
+    return {
+      dealtHoleKeys: EMPTY_HOLE_KEYS,
+      isDealingHoleCards: true,
+      communitySlots: INITIAL_SLOTS,
+      secondCommunitySlots: INITIAL_SLOTS,
+      riverSettled: false,
+      secondRiverSettled: false,
+      deckActive: true,
+    };
+  }
+
+  return state;
 }
