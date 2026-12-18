@@ -874,7 +874,7 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   }
 
   const isFirstHand = next.handNumber === 0;
-  const dealerPlayer = findNextPlayerClockwise(
+  let dealerPlayer = findNextPlayerClockwise(
     next.players,
     next.dealerSeatIndex,
     next.config.maxPlayers,
@@ -883,6 +883,22 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   );
   if (!dealerPlayer) {
     throw new Error('Failed to select dealer');
+  }
+
+  // CHANGED: Poker TDA Rule 36-C — starting heads-up play, adjust the button so
+  // no player posts the big blind twice in a row. The heads-up dealer posts the
+  // small blind, so if the naive button move would give the big blind to the
+  // previous hand's big blind, that player takes the button instead.
+  if (eligible.length === 2 && !isFirstHand && state.bigBlindSeatIndex !== null) {
+    const naiveBigBlind = findNextPlayerClockwise(
+      next.players,
+      dealerPlayer.seatIndex,
+      next.config.maxPlayers,
+      (p) => p.status === 'active'
+    );
+    if (naiveBigBlind && naiveBigBlind.seatIndex === state.bigBlindSeatIndex) {
+      dealerPlayer = naiveBigBlind;
+    }
   }
 
   dealerPlayer.isDealer = true;
