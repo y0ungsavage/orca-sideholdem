@@ -3,6 +3,7 @@ import { Eye, Home, Play, RotateCcw } from 'lucide-react';
 import { useTableStore } from '../store/useTableStore';
 import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
+import { prefersReducedMotion } from './dealing'; // CHANGED
 import { EMOTE_LIST } from './emotes';
 import { SquidToken } from './SquidToken';
 import { useTableChoreography } from './useTableChoreography';
@@ -188,7 +189,7 @@ export function ActionBar() {
                 return isDealt && card ? (
                   <div
                     key={`${gameState.handNumber}:${cardIdx}`}
-                    className={`${holeAuraClass} animate-hole-card-reveal`}
+                    className={`${holeAuraClass}${choreography.isDealingHoleCards && !prefersReducedMotion() ? ' animate-hole-card-reveal' : ''}`} // CHANGED
                   >
                     <CardView card={card} size="lg" />
                   </div>

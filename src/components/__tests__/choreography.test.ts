@@ -311,19 +311,25 @@ describe('createChoreographyController monotonic queue', () => {
       const htmlAfterRound1 = renderActionBar();
       expect(htmlAfterRound1).toContain('aria-label="♠A"');
       expect(htmlAfterRound1).not.toContain('aria-label="♠K"');
+      expect(htmlAfterRound1.match(/animate-hole-card-reveal/g)).toHaveLength(1); // CHANGED
 
       vi.advanceTimersByTime(360);
       const htmlAfterRound2 = renderActionBar();
       expect(htmlAfterRound2).toContain('aria-label="♠A"');
       expect(htmlAfterRound2).toContain('aria-label="♠K"');
+      expect(htmlAfterRound2.match(/animate-hole-card-reveal/g)).toHaveLength(2); // CHANGED
+
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) }); // CHANGED
+      expect(renderActionBar()).not.toContain('animate-hole-card-reveal');
     } finally {
+      vi.unstubAllGlobals(); // CHANGED
       controller.dispose();
       storeSpy.mockRestore();
     }
   });
 
   it.each([false, true])(
-    'shows both human hole cards immediately on reduced-motion (%s) or mid-hand join',
+    'shows both human hole cards immediately without a fade on reduced-motion (%s) or mid-hand join', // CHANGED
     (reduced) => {
       const controller = createChoreographyController(() => {}, () => reduced);
       const flop = [makeCard('2'), makeCard('7', 'hearts'), makeCard('9', 'clubs')];
@@ -331,11 +337,34 @@ describe('createChoreographyController monotonic queue', () => {
         ? makeState({ handNumber: 1, phase: 'preflop', communityCards: [] })
         : makeState({ handNumber: 2, phase: 'flop', communityCards: flop });
 
-      controller.update(gameState, 'guest');
-      expect(controller.getState().isDealingHoleCards).toBe(false);
-      expect(controller.getState().dealtHoleKeys.has('p0:0')).toBe(true);
-      expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(true);
-      controller.dispose();
+      const initialStore = tableStore.useTableStore.getState(); // CHANGED
+      const storeSpy = vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+        select({ ...initialStore, mode: 'guest', localPlayerId: 'p0', gameState })
+      );
+      const expectCardsWithoutFade = () => {
+        const html = renderToStaticMarkup(
+          React.createElement(
+            TableChoreographyContext.Provider,
+            { value: controller.getState() },
+            React.createElement(ActionBar)
+          )
+        );
+        expect(html).toContain('aria-label="♠A"');
+        expect(html).toContain('aria-label="♠K"');
+        expect(html).not.toContain('animate-hole-card-reveal');
+      };
+
+      try {
+        expectCardsWithoutFade(); // CHANGED: Initial render before the controller update effect.
+        controller.update(gameState, 'guest');
+        expect(controller.getState().isDealingHoleCards).toBe(false);
+        expect(controller.getState().dealtHoleKeys.has('p0:0')).toBe(true);
+        expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(true);
+        expectCardsWithoutFade();
+      } finally {
+        controller.dispose();
+        storeSpy.mockRestore();
+      }
     }
   );
 
