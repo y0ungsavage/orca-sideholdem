@@ -111,7 +111,8 @@ export function App() {
     gameState &&
       gameState.config.mode === 'tournament' &&
       gameState.tournamentWinnerId !== null &&
-      gameState.tournamentWinnerId === localPlayerId
+      gameState.tournamentWinnerId === localPlayerId &&
+      choreography.settlementRevealed
   );
 
   return (

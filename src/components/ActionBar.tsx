@@ -7,7 +7,7 @@ import { CardView } from './CardView';
 import { prefersReducedMotion } from './dealing'; // CHANGED
 import { EMOTE_LIST } from './emotes';
 import { SquidToken } from './SquidToken';
-import { useTableChoreography } from './useTableChoreography';
+import { getDisplayStack, useTableChoreography } from './useTableChoreography';
 import { useTurnCountdown } from './useTurnCountdown';
 
 export function canShowCardsForPlayer(params: {
@@ -66,7 +66,7 @@ export function ActionBar() {
       !hostOffline
   );
   const countdown = useTurnCountdown(isHeroTurnDeadline ? turnDeadlineAt : null);
-  const choreography = useTableChoreography(gameState, mode, dealSeq);
+  const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
   useEffect(() => {
     setBetTarget(minSlider);
@@ -94,8 +94,15 @@ export function ActionBar() {
   }
 
   const isBetweenHands = gameState.phase === 'waiting' || gameState.phase === 'showdown';
+  const isSettlementHidden =
+    gameState.phase === 'showdown' && !choreography.settlementRevealed;
   const isTournament = gameState.config.mode === 'tournament';
-  const isBusted = Boolean(me && (me.status === 'busted' || me.stack <= 0) && isBetweenHands);
+  const isBusted = Boolean(
+    me &&
+      (me.status === 'busted' || me.stack <= 0) &&
+      isBetweenHands &&
+      !isSettlementHidden
+  );
   const isTournamentEliminated =
     isTournament && isBusted && gameState.tournamentWinnerId !== localPlayerId;
   const survivorsCount = gameState.players.filter(
@@ -106,7 +113,11 @@ export function ActionBar() {
     (p) => p.status !== 'sitting_out' && p.stack > 0
   ).length;
   const canStartHand =
-    isBetweenHands && eligibleCount >= 2 && !hostOffline && !isTournamentEliminated;
+    isBetweenHands &&
+    !isSettlementHidden &&
+    eligibleCount >= 2 &&
+    !hostOffline &&
+    !isTournamentEliminated;
 
   const showPreActionBar = Boolean(
     !isBetweenHands &&
@@ -117,14 +128,17 @@ export function ActionBar() {
 
   const endedByFold =
     gameState.phase === 'showdown' && gameState.showdownResult?.endedByFold === true;
-  const canShowCards = canShowCardsForPlayer({
-    mode,
-    gameState,
-    localPlayerId,
-    hostOffline,
-  });
+  const canShowCards =
+    !isSettlementHidden &&
+    canShowCardsForPlayer({
+      mode,
+      gameState,
+      localPlayerId,
+      hostOffline,
+    });
   const canRabbitHunt = Boolean(
-    endedByFold &&
+    !isSettlementHidden &&
+      endedByFold &&
       !hostOffline &&
       gameState.communityCards.length < 5 &&
       gameState.rabbitCards.length === 0
@@ -167,9 +181,11 @@ export function ActionBar() {
         ? '等待至少 2 位有积分玩家入座'
         : '准备就绪，可以开始发牌'
       : gameState.phase === 'showdown'
-        ? gameState.showdownResult?.endedByFold
-          ? '其余玩家弃牌，本手结束'
-          : '摊牌结算完成'
+        ? isSettlementHidden
+          ? '跑马发牌中…'
+          : gameState.showdownResult?.endedByFold
+            ? '其余玩家弃牌，本手结束'
+            : '摊牌结算完成'
         : legal
           ? '轮到你行动'
           : activePlayer
@@ -239,7 +255,7 @@ export function ActionBar() {
                   <span>
                     你的积分:{' '}
                     <span className="font-semibold text-amber-300">
-                      {me.stack.toLocaleString('en-US')}
+                      {getDisplayStack(me, gameState, !isSettlementHidden).toLocaleString('en-US')}
                     </span>
                   </span>
                   {gameState.config.squidGameEnabled && (

@@ -4,6 +4,7 @@ import {
   playDeal,
   playDealerKnock,
   playElimination,
+  playPotAward,
   playRiverSettle,
 } from '../audio/soundEngine';
 import type { GamePhase, PlayerState, SanitizedGameState } from '../engine/types';
@@ -24,6 +25,12 @@ export interface EliminationBannerState {
   playerIds: readonly string[];
   playerNames: readonly string[];
   displayText: string;
+}
+
+export interface PotAwardTarget {
+  playerId: string;
+  amount: number;
+  delayMs: number;
 }
 
 export interface TableChoreographyState {
@@ -47,6 +54,14 @@ export interface TableChoreographyState {
   eliminationBanner: EliminationBannerState | null;
   /** True while the local human player bust-out edge vignette is pulsing */
   localEliminatedVignette: boolean;
+  /** False while an all-in runout's community cards are still flipping; true once settled/revealed */
+  settlementRevealed: boolean;
+  /** Unique key for the active pot-to-winner chip flight animation, or null when idle */
+  potAwardKey: string | null;
+  /** Winning players receiving animated 3D chip stacks from the center pot */
+  potAwardTargets: readonly PotAwardTarget[];
+  /** True once the pot award has launched for the current settled hand */
+  potAwarded: boolean;
 }
 
 const INITIAL_SLOTS: readonly CommunitySlotVisual[] = [
@@ -58,9 +73,71 @@ const INITIAL_SLOTS: readonly CommunitySlotVisual[] = [
 ];
 const EMPTY_HOLE_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_ELIM_IDS: ReadonlySet<string> = new Set();
+const EMPTY_POT_AWARD_TARGETS: readonly PotAwardTarget[] = [];
 
 export const ELIMINATION_BANNER_MS = 1400;
 export const ELIMINATION_VIGNETTE_MS = 950;
+export const POT_AWARD_FLIGHT_MS = 800;
+export const POT_AWARD_STAGGER_MS = 80;
+export const POT_AWARD_RUNOUT_BEAT_MS = 160;
+
+export function getPlayerPayout(
+  gameState: Pick<SanitizedGameState, 'showdownResult' | 'secondShowdownResult'>,
+  playerId: string
+): number {
+  return (
+    (gameState.showdownResult?.totalPayouts[playerId] ?? 0) +
+    (gameState.secondShowdownResult?.totalPayouts[playerId] ?? 0)
+  );
+}
+
+export function getDisplayStack(
+  player: Pick<PlayerState, 'id' | 'stack'>,
+  gameState: Pick<SanitizedGameState, 'phase' | 'showdownResult' | 'secondShowdownResult'>,
+  settlementRevealed: boolean
+): number {
+  if (settlementRevealed || gameState.phase !== 'showdown') {
+    return player.stack;
+  }
+  return Math.max(0, player.stack - getPlayerPayout(gameState, player.id));
+}
+
+export function aggregatePotAwards(
+  gameState: Pick<SanitizedGameState, 'players' | 'showdownResult' | 'secondShowdownResult'>
+): PotAwardTarget[] {
+  const totals = new Map<string, number>();
+  const addPayouts = (payouts: Record<string, number> | undefined) => {
+    if (!payouts) return;
+    for (const [playerId, amount] of Object.entries(payouts)) {
+      if (amount > 0) {
+        totals.set(playerId, (totals.get(playerId) ?? 0) + amount);
+      }
+    }
+  };
+
+  addPayouts(gameState.showdownResult?.totalPayouts);
+  addPayouts(gameState.secondShowdownResult?.totalPayouts);
+
+  if (totals.size === 0) return [];
+
+  const orderedIds: string[] = [];
+  for (const player of gameState.players) {
+    if (totals.has(player.id)) {
+      orderedIds.push(player.id);
+    }
+  }
+  for (const playerId of totals.keys()) {
+    if (!orderedIds.includes(playerId)) {
+      orderedIds.push(playerId);
+    }
+  }
+
+  return orderedIds.map((playerId, idx) => ({
+    playerId,
+    amount: totals.get(playerId) ?? 0,
+    delayMs: idx * POT_AWARD_STAGGER_MS,
+  }));
+}
 
 export function isPlayerEliminated(
   player: Pick<PlayerState, 'status' | 'stack'>,
@@ -96,6 +173,10 @@ function createInitialState(): TableChoreographyState {
     newlyEliminatedIds: new Set(),
     eliminationBanner: null,
     localEliminatedVignette: false,
+    settlementRevealed: true,
+    potAwardKey: null,
+    potAwardTargets: EMPTY_POT_AWARD_TARGETS,
+    potAwarded: false,
   };
 }
 
@@ -129,6 +210,9 @@ export function createChoreographyController(
   let knownPlayerEliminated = new Map<string, boolean>();
   let elimTimers: Array<ReturnType<typeof setTimeout>> = [];
   let pendingElimPlayers: Array<{ id: string; name: string }> = [];
+  let settlementTimers: Array<ReturnType<typeof setTimeout>> = [];
+  let revealedHandKey: string | null = null;
+  let awardedHandKey: string | null = null;
 
   const emit = (patch: Partial<TableChoreographyState>) => {
     state = { ...state, ...patch };
@@ -150,6 +234,13 @@ export function createChoreographyController(
     pendingElimPlayers = [];
   };
 
+  const clearSettlementTimers = () => {
+    for (const id of settlementTimers) {
+      clearTimeout(id);
+    }
+    settlementTimers = [];
+  };
+
   const schedule = (fn: () => void, ms: number) => {
     const id = setTimeout(fn, Math.max(0, ms));
     timers.push(id);
@@ -158,6 +249,11 @@ export function createChoreographyController(
   const scheduleElim = (fn: () => void, ms: number) => {
     const id = setTimeout(fn, Math.max(0, ms));
     elimTimers.push(id);
+  };
+
+  const scheduleSettlement = (fn: () => void, ms: number) => {
+    const id = setTimeout(fn, Math.max(0, ms));
+    settlementTimers.push(id);
   };
 
   const setSlot = (
@@ -179,12 +275,15 @@ export function createChoreographyController(
   const reset = () => {
     clearAllTimers();
     clearElimTimers();
+    clearSettlementTimers();
     prevHandNumber = 0;
     prevDealSeq = 0;
     prevCommunityCount = 0;
     prevSecondCount = 0;
     timelineEndAt = 0;
     knownPlayerEliminated = new Map();
+    revealedHandKey = null;
+    awardedHandKey = null;
     state = createInitialState();
     onChange(state);
   };
@@ -357,11 +456,14 @@ export function createChoreographyController(
     if (handChanged) {
       clearAllTimers();
       clearElimTimers();
+      clearSettlementTimers();
       prevHandNumber = gameState.handNumber;
       prevDealSeq = dealSeq;
       prevCommunityCount = 0;
       prevSecondCount = 0;
       timelineEndAt = 0;
+      revealedHandKey = null;
+      awardedHandKey = null;
       emit({
         communitySlots: [...INITIAL_SLOTS],
         secondCommunitySlots: [...INITIAL_SLOTS],
@@ -370,6 +472,10 @@ export function createChoreographyController(
         newlyEliminatedIds: new Set(),
         eliminationBanner: null,
         localEliminatedVignette: false,
+        settlementRevealed: true,
+        potAwardKey: null,
+        potAwardTargets: EMPTY_POT_AWARD_TARGETS,
+        potAwarded: false,
       });
 
       if (gameState.handNumber > 0) {
@@ -573,6 +679,100 @@ export function createChoreographyController(
     }, cursorMs);
   };
 
+  const processSettlementAndPotAward = (
+    gameState: SanitizedGameState,
+    dealSeq: number,
+    reduced: boolean,
+    isInitialShowdownJoin: boolean
+  ) => {
+    const handKey = `${dealSeq}:${gameState.handNumber}`;
+
+    if (gameState.phase !== 'showdown') {
+      if (!state.settlementRevealed) {
+        emit({ settlementRevealed: true });
+      }
+      return;
+    }
+
+    const endedByFold = gameState.showdownResult?.endedByFold === true;
+    const pendingBoardMs =
+      reduced || endedByFold ? 0 : Math.max(0, timelineEndAt - Date.now());
+
+    const launchPotAward = (delayBeforeLaunchMs: number) => {
+      if (awardedHandKey === handKey) {
+        return;
+      }
+      const targets = aggregatePotAwards(gameState);
+      awardedHandKey = handKey;
+      if (targets.length === 0) {
+        return;
+      }
+      if (isInitialShowdownJoin) {
+        emit({ potAwarded: true });
+        return;
+      }
+      if (reduced) {
+        playPotAward();
+        emit({
+          potAwardKey: null,
+          potAwardTargets: EMPTY_POT_AWARD_TARGETS,
+          potAwarded: true,
+        });
+        return;
+      }
+
+      const startFlight = () => {
+        playPotAward();
+        emit({
+          potAwardKey: `award-${handKey}`,
+          potAwardTargets: targets,
+          potAwarded: true,
+        });
+        const maxDelay = targets[targets.length - 1]?.delayMs ?? 0;
+        scheduleSettlement(() => {
+          emit({
+            potAwardKey: null,
+            potAwardTargets: EMPTY_POT_AWARD_TARGETS,
+          });
+        }, maxDelay + POT_AWARD_FLIGHT_MS + 80);
+      };
+
+      if (delayBeforeLaunchMs <= 0) {
+        startFlight();
+      } else {
+        scheduleSettlement(startFlight, delayBeforeLaunchMs);
+      }
+    };
+
+    if (revealedHandKey === handKey) {
+      if (!state.settlementRevealed) {
+        emit({ settlementRevealed: true });
+      }
+      launchPotAward(0);
+      return;
+    }
+
+    if (pendingBoardMs > 0) {
+      if (state.settlementRevealed) {
+        emit({ settlementRevealed: false });
+      }
+      clearSettlementTimers();
+      scheduleSettlement(() => {
+        revealedHandKey = handKey;
+        emit({ settlementRevealed: true });
+        launchPotAward(POT_AWARD_RUNOUT_BEAT_MS);
+      }, pendingBoardMs);
+      return;
+    }
+
+    clearSettlementTimers();
+    revealedHandKey = handKey;
+    if (!state.settlementRevealed) {
+      emit({ settlementRevealed: true });
+    }
+    launchPotAward(0);
+  };
+
   const update = (
     gameState: SanitizedGameState | null,
     activeMode: string,
@@ -584,9 +784,19 @@ export function createChoreographyController(
       return;
     }
 
+    const isInitialShowdownJoin =
+      prevHandNumber === 0 &&
+      gameState.handNumber > 0 &&
+      gameState.phase === 'showdown';
     const reduced = isReducedMotion();
     updateBoardAndDeal(gameState, dealSeq, reduced);
     processEliminations(gameState, localPlayerId, reduced);
+    processSettlementAndPotAward(
+      gameState,
+      dealSeq,
+      reduced,
+      isInitialShowdownJoin
+    );
   };
 
   return {
@@ -595,6 +805,7 @@ export function createChoreographyController(
     dispose: () => {
       clearAllTimers();
       clearElimTimers();
+      clearSettlementTimers();
       timelineEndAt = 0;
       prevHandNumber = 0; // CHANGED: Restart the current deal if React replays the effects.
     },
@@ -665,6 +876,10 @@ export function useTableChoreography(
       newlyEliminatedIds: EMPTY_ELIM_IDS,
       eliminationBanner: null,
       localEliminatedVignette: false,
+      settlementRevealed: true,
+      potAwardKey: null,
+      potAwardTargets: EMPTY_POT_AWARD_TARGETS,
+      potAwarded: false,
     };
   }
 

@@ -5,10 +5,15 @@ import { PHASE_LABELS } from '../lib/phaseLabels';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView, DeckStack, FlippableCard } from './CardView';
-import { ChipStack, TableRoleChip } from './ChipStack';
+import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
 import { EMOTE_META_MAP } from './emotes';
 import { SquidToken } from './SquidToken';
-import { isPlayerEliminated, useTableChoreography } from './useTableChoreography';
+import {
+  getDisplayStack,
+  getPlayerPayout,
+  isPlayerEliminated,
+  useTableChoreography,
+} from './useTableChoreography';
 import { useTurnCountdown } from './useTurnCountdown';
 
 interface SeatPosition {
@@ -145,15 +150,31 @@ export function PlayerList() {
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
   const feltRef = useRef<HTMLDivElement | null>(null); // CHANGED
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
   const deckStackRef = useRef<HTMLDivElement | null>(null);
+  const potRef = useRef<HTMLDivElement | null>(null);
   const targetRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const seatRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [dealDeltas, setDealDeltas] = useState<Record<string, { x: number; y: number }>>({});
+  const [awardCoords, setAwardCoords] = useState<{
+    originX: number;
+    originY: number;
+    deltas: Record<string, { dx: number; dy: number }>;
+  } | null>(null);
 
   const registerTargetRef = (key: string) => (el: HTMLDivElement | null) => {
     if (el) {
       targetRefs.current.set(key, el);
     } else {
       targetRefs.current.delete(key);
+    }
+  };
+
+  const registerSeatRef = (playerId: string) => (el: HTMLDivElement | null) => {
+    if (el) {
+      seatRefs.current.set(playerId, el);
+    } else {
+      seatRefs.current.delete(playerId);
     }
   };
 
@@ -183,6 +204,54 @@ export function PlayerList() {
     observer?.observe(feltEl);
     return () => observer?.disconnect();
   }, [gameState, choreography.dealtHoleKeys]);
+
+  useLayoutEffect(() => {
+    if (!choreography.potAwardKey || choreography.potAwardTargets.length === 0) {
+      setAwardCoords(null);
+      return;
+    }
+
+    const containerEl = tableContainerRef.current;
+    const potEl = potRef.current;
+    const containerRect = containerEl?.getBoundingClientRect();
+    const potRect = potEl?.getBoundingClientRect();
+
+    const hasMeasuredPot = Boolean(
+      containerRect &&
+        potRect &&
+        containerRect.width > 0 &&
+        potRect.width > 0 &&
+        potRect.height > 0
+    );
+
+    const originX = hasMeasuredPot
+      ? potRect!.left + potRect!.width / 2 - containerRect!.left
+      : 180;
+    const originY = hasMeasuredPot
+      ? potRect!.top + potRect!.height / 2 - containerRect!.top
+      : 180;
+
+    const deltas: Record<string, { dx: number; dy: number }> = {};
+    for (const target of choreography.potAwardTargets) {
+      const seatEl = seatRefs.current.get(target.playerId);
+      const seatRect = seatEl?.getBoundingClientRect();
+      if (hasMeasuredPot && seatRect && seatRect.width > 0 && seatRect.height > 0) {
+        const targetX = seatRect.left + seatRect.width / 2 - containerRect!.left;
+        const targetY = seatRect.top + seatRect.height / 2 - containerRect!.top;
+        deltas[target.playerId] = {
+          dx: Math.round(targetX - originX),
+          dy: Math.round(targetY - originY),
+        };
+      } else {
+        deltas[target.playerId] = {
+          dx: 0,
+          dy: target.playerId === localPlayerId ? 120 : -80,
+        };
+      }
+    }
+
+    setAwardCoords({ originX, originY, deltas });
+  }, [choreography.potAwardKey, choreography.potAwardTargets, localPlayerId]);
 
   const getDealOriginStyle = (
     key: string,
@@ -236,22 +305,45 @@ export function PlayerList() {
   const zeroSquidCount = squidEnabled
     ? gameState.players.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length
     : 0;
-  const squidSettlement = squidEnabled ? gameState.lastSquidSettlement : null;
+  const squidSettlement =
+    squidEnabled && (gameState.phase !== 'showdown' || choreography.settlementRevealed)
+      ? gameState.lastSquidSettlement
+      : null;
+
+  const isSettlementRevealed =
+    gameState.phase !== 'showdown' || choreography.settlementRevealed;
+
+  const isSeatEliminated = (player: PlayerState) =>
+    isPlayerEliminated(player, gameState.phase) &&
+    (isSettlementRevealed || (player.totalCommitted === 0 && player.holeCardCount === 0));
+
+  const getEffectiveSeatStatus = (player: PlayerState) => {
+    if (
+      !isSettlementRevealed &&
+      player.status === 'busted' &&
+      (player.totalCommitted > 0 || player.holeCardCount > 0)
+    ) {
+      return getCompactStatus({ ...player, status: 'all_in' });
+    }
+    return getCompactStatus(player);
+  };
 
   // Build compact winner summary for the center banner at showdown
   const winnerBanner =
-    gameState.phase === 'showdown' ? buildWinnerSummary(showdown, gameState.players) : null;
+    gameState.phase === 'showdown' && isSettlementRevealed
+      ? buildWinnerSummary(showdown, gameState.players)
+      : null;
   const secondWinnerBanner =
-    gameState.phase === 'showdown' ? buildWinnerSummary(secondShowdown, gameState.players) : null;
+    gameState.phase === 'showdown' && isSettlementRevealed
+      ? buildWinnerSummary(secondShowdown, gameState.players)
+      : null;
 
   const heroIsTurn = Boolean(hero && gameState.activePlayerId === hero.id);
-  const heroPayout = hero
-    ? (showdown?.totalPayouts[hero.id] ?? 0) + (secondShowdown?.totalPayouts[hero.id] ?? 0)
-    : 0;
-  const heroIsWinner = heroPayout > 0;
-  const heroEliminated = Boolean(hero && isPlayerEliminated(hero, gameState.phase));
+  const heroPayout = hero ? getPlayerPayout(gameState, hero.id) : 0;
+  const heroIsWinner = isSettlementRevealed && heroPayout > 0;
+  const heroEliminated = Boolean(hero && isSeatEliminated(hero));
   const heroNewlyEliminated = Boolean(hero && choreography.newlyEliminatedIds.has(hero.id));
-  const heroStatus = hero && !heroEliminated ? getCompactStatus(hero) : null;
+  const heroStatus = hero && !heroEliminated ? getEffectiveSeatStatus(hero) : null;
   const handActive = gameState.phase !== 'waiting' && gameState.phase !== 'showdown';
 
   const allInActor = activeAllInVfx
@@ -269,7 +361,10 @@ export function PlayerList() {
   return (
     <div className="relative flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden bg-slate-950 px-2 py-1.5">
       {/* Vertical Oval Casino Table */}
-      <div className="relative h-full min-h-[300px] w-full max-w-[396px]">
+      <div
+        ref={tableContainerRef}
+        className="relative h-full min-h-[300px] w-full max-w-[396px]"
+      >
         {/* Outer Leather/Mahogany Rail */}
         <div
           className={`h-full w-full rounded-[116px] border border-amber-900/40 bg-gradient-to-b from-stone-800 via-neutral-900 to-stone-950 p-[7px] shadow-[0_10px_28px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.12)] ${
@@ -304,7 +399,16 @@ export function PlayerList() {
                 {/* Pot Chip Stack + Minimalist Deck Stack */}
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <DeckStack ref={deckStackRef} active={choreography.deckActive} />
-                  <ChipStack amount={totalPot} variant="pot" />
+                  <div
+                    ref={potRef}
+                    className={
+                      choreography.potAwarded && isSettlementRevealed
+                        ? 'scale-90 opacity-25 transition-all duration-300'
+                        : 'transition-all duration-200'
+                    }
+                  >
+                    <ChipStack amount={totalPot} variant="pot" />
+                  </div>
                   {sidePotCount > 0 && (
                     <span className="rounded-full border border-amber-400/35 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
                       +{sidePotCount}边池
@@ -460,14 +564,13 @@ export function PlayerList() {
           const pos = positions[idx] ?? positions[positions.length - 1];
           const isActiveTurn = gameState.activePlayerId === player.id;
           const isFolded = player.status === 'folded';
-          const isEliminated = isPlayerEliminated(player, gameState.phase);
+          const isEliminated = isSeatEliminated(player);
           const isNewlyEliminated = choreography.newlyEliminatedIds.has(player.id);
           const isDimmed = isFolded || isEliminated || player.status === 'sitting_out';
-          const payout =
-            (showdown?.totalPayouts[player.id] ?? 0) +
-            (secondShowdown?.totalPayouts[player.id] ?? 0);
-          const isWinner = payout > 0;
-          const statusBadge = isEliminated ? null : getCompactStatus(player);
+          const payout = getPlayerPayout(gameState, player.id);
+          const isWinner = isSettlementRevealed && payout > 0;
+          const statusBadge = isEliminated ? null : getEffectiveSeatStatus(player);
+          const displayStack = getDisplayStack(player, gameState, isSettlementRevealed);
           const showHoleCards = player.holeCards !== null;
           const showCardBacks = !showHoleCards && player.holeCardCount > 0;
 
@@ -481,6 +584,7 @@ export function PlayerList() {
 
               {/* Opponent Seat Pill */}
               <div
+                ref={registerSeatRef(player.id)}
                 className={`seat-elim-transition relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 motion-reduce:transition-none ${
                   isNewlyEliminated ? 'animate-seat-elim-pulse ' : ''
                 }${
@@ -558,7 +662,7 @@ export function PlayerList() {
                 {/* Stack + Cards Row. CHANGED: Reserve one anchor for each card. */}
                 <div className="mt-0.5 flex items-center justify-between gap-1">
                   <span className="font-mono text-[10px] font-bold tabular-nums text-emerald-300">
-                    {player.stack.toLocaleString('en-US')}
+                    {displayStack.toLocaleString('en-US')}
                   </span>
 
                   <div className="flex shrink-0 items-center gap-[1.5px]">
@@ -703,6 +807,7 @@ export function PlayerList() {
             )}
 
             <div
+              ref={registerSeatRef(hero.id)}
               className={`seat-elim-transition relative flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 motion-reduce:transition-none ${
                 heroNewlyEliminated ? 'animate-seat-elim-pulse ' : ''
               }${
@@ -759,7 +864,7 @@ export function PlayerList() {
               ) : null}
 
               <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
-                {hero.stack.toLocaleString('en-US')}
+                {getDisplayStack(hero, gameState, isSettlementRevealed).toLocaleString('en-US')}
               </span>
 
               {(hero.isDealer || hero.isSmallBlind || hero.isBigBlind) && (
@@ -803,6 +908,39 @@ export function PlayerList() {
             originTopPct={allInOrigin.top}
           />
         )}
+
+        {/* Non-blocking Pot-to-Winner 3D Clay Chip Flight */}
+        {choreography.potAwardKey &&
+          choreography.potAwardTargets.length > 0 &&
+          awardCoords &&
+          choreography.potAwardTargets.map((target) => {
+            const delta = awardCoords.deltas[target.playerId] ?? { dx: 0, dy: -80 };
+            return (
+              <div
+                key={`${choreography.potAwardKey}-${target.playerId}`}
+                aria-hidden="true"
+                style={{
+                  left: `${awardCoords.originX}px`,
+                  top: `${awardCoords.originY}px`,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="pointer-events-none absolute z-30"
+              >
+                <div
+                  style={
+                    {
+                      '--award-to-x': `${delta.dx}px`,
+                      '--award-to-y': `${delta.dy}px`,
+                      animationDelay: `${target.delayMs}ms`,
+                    } as CSSProperties
+                  }
+                  className="animate-pot-chip-fly"
+                >
+                  <AwardChipStack amount={target.amount} />
+                </div>
+              </div>
+            );
+          })}
       </div>
 
       {/* Top Frosted-Glass KO Banner (Apple Minimalist Red, pointer-events-none) */}

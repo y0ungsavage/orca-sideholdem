@@ -430,3 +430,36 @@ export function playElimination(): void {
   noise.start(now);
   noise.stop(now + 0.06);
 }
+
+/** Cascading 4-clink ceramic chip-collect SFX when pot awards to winner(s) (~260ms). */
+export function playPotAward(): void {
+  const ctx = ensureContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const clinks = [
+    { offset: 0, freqs: [2280, 3420], dur: 0.065, gain: 0.05 },
+    { offset: 0.045, freqs: [2560, 3840], dur: 0.07, gain: 0.055 },
+    { offset: 0.095, freqs: [2880, 4220], dur: 0.075, gain: 0.06 },
+    { offset: 0.15, freqs: [3180, 4680], dur: 0.088, gain: 0.065 },
+  ];
+
+  for (const clink of clinks) {
+    const start = now + clink.offset;
+    for (const freq of clink.freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(clink.gain, start + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + clink.dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + clink.dur + 0.005);
+    }
+  }
+}

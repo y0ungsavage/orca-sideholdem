@@ -278,6 +278,23 @@ export interface ChipStackProps {
   variant: 'pot' | 'bet';
 }
 
+/**
+ * Bare 3D clay chip stack visual (reusing the pot pill's SVG stacks)
+ * for flying pot-to-winner award animations.
+ */
+export function AwardChipStack({ amount }: { amount: number }) {
+  const columns = buildStackColumns(amount, 'pot');
+  return (
+    <div className="flex items-end -space-x-2 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]" aria-hidden="true">
+      {columns.map((col, idx) => (
+        <div key={idx} className={idx === 1 ? 'z-10' : 'z-0'}>
+          <ClayChipStackSvg tiers={col} size="pot" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ChipStack({ amount, variant }: ChipStackProps) {
   if (amount <= 0 && variant === 'bet') return null;
 

@@ -5,6 +5,7 @@ import {
   playDeal,
   playDealerKnock,
   playElimination,
+  playPotAward,
   playRiverSettle,
   setSoundEnabled,
 } from '../soundEngine';
@@ -151,5 +152,21 @@ describe('soundEngine', () => {
     playElimination();
     expect(createdOscillators).toHaveLength(1);
     expect(createdSources).toHaveLength(1);
+  });
+
+  it('synthesizes cascading chip clinks for playPotAward when unmuted and safely no-ops when muted or unsupported', () => {
+    vi.stubGlobal('window', {});
+    expect(() => playPotAward()).not.toThrow();
+
+    const { MockAudioContext, createdOscillators } = createMockAudioContext();
+    vi.stubGlobal('window', { AudioContext: MockAudioContext });
+
+    playPotAward();
+    expect(createdOscillators).toHaveLength(8);
+    expect(createdOscillators[2].startTimes[0]).toBeGreaterThan(createdOscillators[0].startTimes[0]);
+
+    setSoundEnabled(false);
+    playPotAward();
+    expect(createdOscillators).toHaveLength(8);
   });
 });

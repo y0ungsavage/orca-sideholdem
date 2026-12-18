@@ -603,6 +603,31 @@ body,
   will-change: opacity;
 }
 
+/* Pot-to-winner 3D clay chip flight */
+@keyframes pot-chip-fly {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+    opacity: 0;
+  }
+  12% {
+    transform: translate3d(0, -6px, 0) scale(1.12);
+    opacity: 1;
+  }
+  82% {
+    transform: translate3d(var(--award-to-x, 0px), var(--award-to-y, 0px), 0) scale(0.92);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--award-to-x, 0px), var(--award-to-y, 0px), 0) scale(0.75);
+    opacity: 0;
+  }
+}
+
+.animate-pot-chip-fly {
+  animation: pot-chip-fly 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-deal-card-fly,
   .animate-hole-card-reveal,
@@ -612,7 +637,8 @@ body,
   .animate-seat-elim-pulse,
   .animate-elim-stamp-in,
   .animate-elim-ko-banner,
-  .animate-elim-local-vignette {
+  .animate-elim-local-vignette,
+  .animate-pot-chip-fly {
     animation: none !important;
   }
   .card-3d-inner,
