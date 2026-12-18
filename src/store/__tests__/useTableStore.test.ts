@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGENDARY_BOT_PROFILES, createTable } from '../../engine'; // CHANGED
+import * as engine from '../../engine';
 import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network'; // CHANGED
 import {
   EMOTE_COOLDOWN_MS,
@@ -1280,11 +1281,85 @@ describe('useTableStore', () => {
   });
 
   it('disables requestShowCards in solo mode while keeping it active in P2P host and guest modes', () => {
-    // Solo mode: no-op
-    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
-    expect(useTableStore.getState().mode).toBe('solo');
+    // Solo mode: fold-out win where human winner would be eligible, but requestShowCards stays blocked
+    const botSpy = vi
+      .spyOn(engine, 'chooseBotAction')
+      .mockImplementation((_state, _botId) => ({ type: 'fold' }));
+    try {
+      useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+      expect(useTableStore.getState().mode).toBe('solo');
+
+      for (let step = 0; step < 30; step++) {
+        const gs = useTableStore.getState().gameState!;
+        if (gs.phase === 'showdown') break;
+        if (gs.activePlayerId === 'local-host') {
+          const legal = useTableStore.getState().getMyLegalActions()!;
+          if (legal.canRaise) {
+            useTableStore.getState().performAction({ type: 'raise', amount: legal.minRaiseTo });
+          } else if (legal.canBet) {
+            useTableStore.getState().performAction({ type: 'bet', amount: legal.minBet });
+          } else if (legal.canCheck) {
+            useTableStore.getState().performAction({ type: 'check' });
+          } else {
+            useTableStore.getState().performAction({ type: 'call' });
+          }
+        }
+        vi.advanceTimersByTime(20);
+      }
+
+      const soloEnd = useTableStore.getState().gameState!;
+      expect(soloEnd.phase).toBe('showdown');
+      expect(soloEnd.showdownResult?.endedByFold).toBe(true);
+      expect(soloEnd.showdownResult?.totalPayouts['local-host'] ?? 0).toBeGreaterThan(0);
+      expect(soloEnd.revealedPlayerIds).toEqual([]);
+
+      useTableStore.getState().requestShowCards();
+      expect(useTableStore.getState().gameState?.revealedPlayerIds).toEqual([]);
+    } finally {
+      botSpy.mockRestore();
+    }
+
+    useTableStore.getState().leaveTable();
+
+    // Host mode: fold-out win allows host to reveal their own cards locally
+    const netHost = createSimulatedNetwork();
+    useTableStore.getState().createHostRoom({
+      roomCode: 'SHW0',
+      roomFactory: netHost.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+    const guestRoomForHost = netHost.makeFactory('guest-peer')(
+      { appId: 'test' },
+      'side-holdem-v1-SHW0'
+    );
+    const [sendFromGuestToHost] = guestRoomForHost.makeAction<ProtocolMessage>('sh-msg-v1');
+    netHost.connectPeers('host-peer', 'guest-peer');
+    sendFromGuestToHost(
+      { type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest1' },
+      'host-peer'
+    );
+
+    useTableStore.getState().startNextHand();
+    expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
+    useTableStore.getState().performAction({ type: 'raise', amount: 60 });
+    sendFromGuestToHost(
+      {
+        type: 'PLAYER_ACTION',
+        playerId: 'guest-1',
+        handNumber: 1,
+        action: { type: 'fold' },
+      },
+      'host-peer'
+    );
+
+    const hostEnd = useTableStore.getState().gameState!;
+    expect(hostEnd.phase).toBe('showdown');
+    expect(hostEnd.showdownResult?.endedByFold).toBe(true);
+    expect(hostEnd.showdownResult?.totalPayouts['local-host'] ?? 0).toBeGreaterThan(0);
+    expect(hostEnd.revealedPlayerIds).toEqual([]);
+
     useTableStore.getState().requestShowCards();
-    expect(useTableStore.getState().gameState?.revealedPlayerIds).toEqual([]);
+    expect(useTableStore.getState().gameState?.revealedPlayerIds).toEqual(['local-host']);
 
     useTableStore.getState().leaveTable();
 
