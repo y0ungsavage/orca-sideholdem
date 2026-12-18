@@ -4,10 +4,11 @@ import type { PlayerState, ShowdownResult } from '../engine/types';
 import { PHASE_LABELS } from '../lib/phaseLabels';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
-import { CardView } from './CardView';
+import { CardView, DeckStack, FlippableCard } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
 import { EMOTE_META_MAP } from './emotes';
 import { SquidToken } from './SquidToken';
+import { useTableChoreography } from './useTableChoreography';
 import { useTurnCountdown } from './useTurnCountdown';
 
 interface SeatPosition {
@@ -140,6 +141,7 @@ export function PlayerList() {
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
   const countdown = useTurnCountdown(turnDeadlineAt);
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
+  const choreography = useTableChoreography(gameState, mode);
 
   if (!gameState) {
     return (
@@ -242,8 +244,9 @@ export function PlayerList() {
                   </span>
                 </div>
 
-                {/* Pot Chip Stack */}
-                <div className="flex flex-wrap items-center justify-center gap-1">
+                {/* Pot Chip Stack + Minimalist Deck Stack */}
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <DeckStack active={choreography.deckActive} />
                   <ChipStack amount={totalPot} variant="pot" />
                   {sidePotCount > 0 && (
                     <span className="rounded-full border border-amber-400/35 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
@@ -290,7 +293,34 @@ export function PlayerList() {
                       {[0, 1, 2, 3, 4].map((idx) => {
                         const liveCard = gameState.communityCards[idx];
                         if (liveCard) {
-                          return <CardView key={idx} card={liveCard} size="sm" />;
+                          const slotState = choreography.communitySlots[idx] ?? 'faceup';
+                          if (slotState === 'empty') {
+                            return <CardView key={idx} card={null} size="sm" />;
+                          }
+                          return (
+                            <div
+                              key={`${gameState.handNumber}-cc-${idx}`}
+                              style={
+                                {
+                                  '--slide-from-x': `${(2 - idx) * 10}px`,
+                                  '--slide-from-y': '-26px',
+                                } as CSSProperties
+                              }
+                              className="animate-community-slide-in"
+                            >
+                              <FlippableCard
+                                card={liveCard}
+                                size="sm"
+                                faceUp={slotState === 'faceup'}
+                                isRiver={idx === 4}
+                                settledHighlight={
+                                  idx === 4 &&
+                                  choreography.riverSettled &&
+                                  slotState === 'faceup'
+                                }
+                              />
+                            </div>
+                          );
                         }
                         const rabbitIdx = idx - gameState.communityCards.length;
                         const rabbitCard =
@@ -438,25 +468,68 @@ export function PlayerList() {
 
                   <div className="flex shrink-0 items-center gap-[1.5px]">
                     {showHoleCards && player.holeCards ? (
-                      <>
-                        <CardView
-                          card={player.holeCards[0]}
-                          size="xs"
-                          highlighted={isWinner}
-                          dimmed={isFolded}
-                        />
-                        <CardView
-                          card={player.holeCards[1]}
-                          size="xs"
-                          highlighted={isWinner}
-                          dimmed={isFolded}
-                        />
-                      </>
+                      ([0, 1] as const).map((cardIdx) => {
+                        const isDealt =
+                          !choreography.isDealingHoleCards ||
+                          choreography.dealtHoleKeys.has(`${player.id}:${cardIdx}`);
+                        if (!isDealt) return null;
+                        const dealFromX = Math.round((50 - pos.left) * 2.4);
+                        const dealFromY = Math.round((38 - pos.top) * 2.4);
+                        return (
+                          <div
+                            key={`${gameState.handNumber}-hc-${cardIdx}`}
+                            style={
+                              choreography.isDealingHoleCards
+                                ? ({
+                                    '--deal-from-x': `${dealFromX}px`,
+                                    '--deal-from-y': `${dealFromY}px`,
+                                  } as CSSProperties)
+                                : undefined
+                            }
+                            className={
+                              choreography.isDealingHoleCards
+                                ? 'animate-deal-card-fly'
+                                : undefined
+                            }
+                          >
+                            <CardView
+                              card={player.holeCards![cardIdx]}
+                              size="xs"
+                              highlighted={isWinner}
+                              dimmed={isFolded}
+                            />
+                          </div>
+                        );
+                      })
                     ) : showCardBacks ? (
-                      <>
-                        <CardView hidden size="xs" dimmed={isFolded} />
-                        <CardView hidden size="xs" dimmed={isFolded} />
-                      </>
+                      ([0, 1] as const).map((cardIdx) => {
+                        const isDealt =
+                          !choreography.isDealingHoleCards ||
+                          choreography.dealtHoleKeys.has(`${player.id}:${cardIdx}`);
+                        if (!isDealt) return null;
+                        const dealFromX = Math.round((50 - pos.left) * 2.4);
+                        const dealFromY = Math.round((38 - pos.top) * 2.4);
+                        return (
+                          <div
+                            key={`${gameState.handNumber}-hb-${cardIdx}`}
+                            style={
+                              choreography.isDealingHoleCards
+                                ? ({
+                                    '--deal-from-x': `${dealFromX}px`,
+                                    '--deal-from-y': `${dealFromY}px`,
+                                  } as CSSProperties)
+                                : undefined
+                            }
+                            className={
+                              choreography.isDealingHoleCards
+                                ? 'animate-deal-card-fly'
+                                : undefined
+                            }
+                          >
+                            <CardView hidden size="xs" dimmed={isFolded} />
+                          </div>
+                        );
+                      })
                     ) : null}
                   </div>
                 </div>

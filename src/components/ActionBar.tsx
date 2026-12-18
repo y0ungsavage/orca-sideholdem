@@ -14,6 +14,7 @@ export function ActionBar() {
   const hostOffline = useTableStore((s) => s.hostOffline);
   const preAction = useTableStore((s) => s.preAction);
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
+  const autoNextHandDeadlineAt = useTableStore((s) => s.autoNextHandDeadlineAt);
   const performAction = useTableStore((s) => s.performAction);
   const startNextHand = useTableStore((s) => s.startNextHand);
   const requestRebuy = useTableStore((s) => s.requestRebuy);
@@ -44,6 +45,9 @@ export function ActionBar() {
       !hostOffline
   );
   const countdown = useTurnCountdown(isHeroTurnDeadline ? turnDeadlineAt : null);
+  const autoDealCountdown = useTurnCountdown(
+    mode === 'solo' ? autoNextHandDeadlineAt : null
+  );
 
   useEffect(() => {
     setBetTarget(minSlider);
@@ -310,7 +314,13 @@ export function ActionBar() {
                   className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  <span>{gameState.handNumber === 0 ? '开始发牌' : '下一手'}</span>
+                  <span>
+                    {gameState.handNumber === 0
+                      ? '开始发牌'
+                      : autoDealCountdown
+                        ? `下一手 (${autoDealCountdown.remainingSec}s)`
+                        : '下一手'}
+                  </span>
                 </button>
               )}
             </div>

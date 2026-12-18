@@ -1,0 +1,176 @@
+import type { GamePhase, PlayerState } from '../engine/types';
+
+export interface DealStep {
+  playerId: string;
+  seatIndex: number;
+  cardIndex: 0 | 1;
+  orderIndex: number;
+  delayMs: number;
+}
+
+export interface HoleDealPlan {
+  steps: DealStep[];
+  flightDurationMs: number;
+  totalDurationMs: number;
+}
+
+export const HOLE_CARD_FLIGHT_MS = 240;
+export const FLOP_TOTAL_MS = 820;
+export const TURN_TOTAL_MS = 460;
+export const RIVER_TOTAL_MS = 660;
+export const ALL_IN_RUNOUT_SUSPENSE_MS = 150;
+
+export function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Computes the authentic Texas Hold'em clockwise dealing order starting from
+ * the Small Blind seat (consistent with `src/engine/game.ts`) for 2 rounds.
+ */
+export function computeHoleDealOrder(
+  players: readonly Pick<
+    PlayerState,
+    'id' | 'seatIndex' | 'status' | 'isSmallBlind' | 'isDealer'
+  >[],
+  maxPlayers: number,
+  smallBlindSeatIndex: number | null,
+  dealerSeatIndex: number | null
+): HoleDealPlan {
+  const safeMax = Math.max(2, maxPlayers);
+  const eligible = players.filter(
+    (p) => p.status === 'active' || p.status === 'all_in'
+  );
+
+  if (eligible.length === 0) {
+    return { steps: [], flightDurationMs: HOLE_CARD_FLIGHT_MS, totalDurationMs: 0 };
+  }
+
+  let startSeat = smallBlindSeatIndex;
+  if (startSeat === null) {
+    const sb = eligible.find((p) => p.isSmallBlind);
+    if (sb) {
+      startSeat = sb.seatIndex;
+    } else if (dealerSeatIndex !== null) {
+      startSeat = (dealerSeatIndex + 1) % safeMax;
+    } else {
+      startSeat = Math.min(...eligible.map((p) => p.seatIndex));
+    }
+  }
+
+  const bySeat = new Map<number, (typeof eligible)[number]>();
+  for (const p of eligible) {
+    bySeat.set(p.seatIndex, p);
+  }
+
+  const clockwisePlayers: (typeof eligible)[number][] = [];
+  for (let i = 0; i < safeMax; i++) {
+    const seat = (startSeat + i) % safeMax;
+    const player = bySeat.get(seat);
+    if (player) {
+      clockwisePlayers.push(player);
+    }
+  }
+
+  const totalCards = clockwisePlayers.length * 2;
+  const staggerMs =
+    totalCards <= 12
+      ? 60
+      : Math.max(36, Math.floor(620 / Math.max(1, totalCards - 1)));
+
+  const steps: DealStep[] = [];
+  let orderIndex = 0;
+
+  // Round 1: 1st hole card to each active seat clockwise
+  for (const p of clockwisePlayers) {
+    steps.push({
+      playerId: p.id,
+      seatIndex: p.seatIndex,
+      cardIndex: 0,
+      orderIndex,
+      delayMs: orderIndex * staggerMs,
+    });
+    orderIndex += 1;
+  }
+
+  // Round 2: 2nd hole card to each active seat clockwise
+  for (const p of clockwisePlayers) {
+    steps.push({
+      playerId: p.id,
+      seatIndex: p.seatIndex,
+      cardIndex: 1,
+      orderIndex,
+      delayMs: orderIndex * staggerMs,
+    });
+    orderIndex += 1;
+  }
+
+  const lastDelay = steps.length > 0 ? steps[steps.length - 1].delayMs : 0;
+  return {
+    steps,
+    flightDurationMs: HOLE_CARD_FLIGHT_MS,
+    totalDurationMs: lastDelay + HOLE_CARD_FLIGHT_MS,
+  };
+}
+
+export interface TransitionSnapshot {
+  handNumber: number;
+  phase: GamePhase;
+  communityCardsCount: number;
+  activePlayersCount: number;
+  eligiblePlayersCount: number;
+}
+
+/**
+ * Returns how long (in ms) the current state transition's card-dealing or
+ * community-reveal animation takes, so single-player AI actions can wait for
+ * animations to finish before executing.
+ */
+export function getTransitionAnimationDurationMs(
+  prev: TransitionSnapshot | null,
+  next: TransitionSnapshot,
+  reducedMotion = false
+): number {
+  if (reducedMotion) return 0;
+
+  // New hand dealt (preflop hole cards)
+  if (
+    next.handNumber > 0 &&
+    next.phase === 'preflop' &&
+    (!prev || prev.handNumber !== next.handNumber)
+  ) {
+    const totalCards = Math.max(2, next.eligiblePlayersCount) * 2;
+    const staggerMs =
+      totalCards <= 12
+        ? 60
+        : Math.max(36, Math.floor(620 / Math.max(1, totalCards - 1)));
+    return (totalCards - 1) * staggerMs + HOLE_CARD_FLIGHT_MS;
+  }
+
+  if (!prev || prev.handNumber !== next.handNumber) {
+    return 0;
+  }
+
+  const isAllInRunout = next.activePlayersCount <= 1;
+  const runoutBonus = isAllInRunout ? ALL_IN_RUNOUT_SUSPENSE_MS : 0;
+
+  // Flop revealed
+  if (prev.communityCardsCount < 3 && next.communityCardsCount >= 3) {
+    return FLOP_TOTAL_MS;
+  }
+
+  // Turn revealed
+  if (prev.communityCardsCount === 3 && next.communityCardsCount >= 4) {
+    return TURN_TOTAL_MS + runoutBonus;
+  }
+
+  // River revealed
+  if (prev.communityCardsCount === 4 && next.communityCardsCount >= 5) {
+    return RIVER_TOTAL_MS + runoutBonus;
+  }
+
+  return 0;
+}

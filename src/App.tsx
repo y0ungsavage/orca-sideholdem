@@ -4,7 +4,6 @@ import {
   playAllIn,
   playCheck,
   playChips,
-  playDeal,
   playFold,
   playYourTurn,
   setSoundEnabled,
@@ -33,7 +32,6 @@ export function App() {
   const dismissNotice = useTableStore((s) => s.dismissNotice);
   const leaveTable = useTableStore((s) => s.leaveTable);
 
-  const prevHandNumberRef = useRef<number>(0);
   const prevActionKeyRef = useRef<string | null>(null);
   const prevActivePlayerRef = useRef<string | null>(null);
 
@@ -63,16 +61,10 @@ export function App() {
 
   useEffect(() => {
     if (!gameState || mode === 'lobby') {
-      prevHandNumberRef.current = 0;
       prevActionKeyRef.current = null;
       prevActivePlayerRef.current = null;
       return;
     }
-
-    if (gameState.handNumber > prevHandNumberRef.current && gameState.handNumber > 0) {
-      playDeal();
-    }
-    prevHandNumberRef.current = gameState.handNumber;
 
     const action = gameState.lastAction;
     const actionKey = action

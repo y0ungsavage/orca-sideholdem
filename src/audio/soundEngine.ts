@@ -59,6 +59,15 @@ export function setSoundEnabled(enabled: boolean): void {
   soundEnabled = enabled;
 }
 
+export function isSoundEnabled(): boolean {
+  return soundEnabled;
+}
+
+export function _resetAudioForTests(): void {
+  audioCtx = null;
+  noiseBuffer = null;
+  soundEnabled = true;
+}
 
 export function unlockAudio(): void {
   ensureContext();
@@ -247,4 +256,132 @@ export function playYourTurn(): void {
     osc.start(start);
     osc.stop(start + note.dur + 0.005);
   }
+}
+
+/**
+ * Subtle wood/felt dealer double-knock ("knock-knock") before the Flop:
+ * two low-frequency damped impulses spaced ~135ms apart.
+ */
+export function playDealerKnock(): void {
+  const ctx = ensureContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const knocks = [
+    { offset: 0, peakGain: 0.14, startFreq: 165, endFreq: 72 },
+    { offset: 0.135, peakGain: 0.125, startFreq: 155, endFreq: 68 },
+  ];
+
+  for (const knock of knocks) {
+    const start = now + knock.offset;
+
+    // Warm damped wood/felt body impulse
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(knock.startFreq, start);
+    osc.frequency.exponentialRampToValueAtTime(knock.endFreq, start + 0.055);
+
+    const oscGain = ctx.createGain();
+    oscGain.gain.setValueAtTime(0.0001, start);
+    oscGain.gain.linearRampToValueAtTime(knock.peakGain, start + 0.004);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.065);
+
+    osc.connect(oscGain);
+    oscGain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.07);
+
+    // Subtle felt surface tap transient
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(620, start);
+    filter.Q.value = 1.1;
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.0001, start);
+    noiseGain.gain.linearRampToValueAtTime(0.045, start + 0.003);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.032);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(start);
+    noise.stop(start + 0.038);
+  }
+}
+
+/** Crisp tactile card-flip flick (~65ms). */
+export function playCardFlip(): void {
+  const ctx = ensureContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(2200, now);
+  filter.frequency.exponentialRampToValueAtTime(3400, now + 0.055);
+  filter.Q.value = 2.0;
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.075, now + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+
+  src.start(now);
+  src.stop(now + 0.068);
+}
+
+/** Slightly deeper card flip + grounded felt settle for the River card (~120ms). */
+export function playRiverSettle(): void {
+  const ctx = ensureContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+
+  // Crisp card snap
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1950, now);
+  filter.frequency.exponentialRampToValueAtTime(2900, now + 0.06);
+  filter.Q.value = 1.8;
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, now);
+  noiseGain.gain.linearRampToValueAtTime(0.075, now + 0.01);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+
+  src.connect(filter);
+  filter.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+  src.start(now);
+  src.stop(now + 0.08);
+
+  // Subtle deeper felt settle thud
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(138, now + 0.012);
+  osc.frequency.exponentialRampToValueAtTime(64, now + 0.11);
+
+  const oscGain = ctx.createGain();
+  oscGain.gain.setValueAtTime(0.0001, now + 0.012);
+  oscGain.gain.linearRampToValueAtTime(0.09, now + 0.02);
+  oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+
+  osc.connect(oscGain);
+  oscGain.connect(ctx.destination);
+  osc.start(now + 0.012);
+  osc.stop(now + 0.125);
 }
