@@ -3,6 +3,7 @@ import {
   addPlayer,
   applyAction,
   chooseBotAction,
+  chooseBotRunItTwiceVote,
   createTable,
   getBotThinkingDelayMs,
   getLegalActions,
@@ -10,6 +11,7 @@ import {
   rebuyPlayer,
   revealWinningCards,
   startHand,
+  submitRunItTwiceVote as engineSubmitRunItTwiceVote,
   type GameState,
   type GameVariant,
   type LegalActions,
@@ -224,11 +226,15 @@ interface PendingJoinPeer {
   preferredSeat?: number;
 }
 
+export const RUN_IT_TWICE_TIMEOUT_MS = 10_000;
+
 interface RuntimeContext {
   authoritativeState: GameState | null;
   transport: P2PTransport | null;
   botTimerId: ReturnType<typeof setTimeout> | null;
   turnTimerId: ReturnType<typeof setTimeout> | null;
+  ritTimerId: ReturnType<typeof setTimeout> | null;
+  ritHandNumber: number | null;
   guestTimeoutId: ReturnType<typeof setTimeout> | null;
   botDelayOverrideMs: number | null;
   animationLockUntil: number;
@@ -248,6 +254,8 @@ const runtime: RuntimeContext = {
   transport: null,
   botTimerId: null,
   turnTimerId: null,
+  ritTimerId: null,
+  ritHandNumber: null,
   guestTimeoutId: null,
   botDelayOverrideMs: null,
   animationLockUntil: 0,
@@ -276,6 +284,14 @@ function clearTurnTimer(): void {
   }
 }
 
+function clearRitTimer(): void {
+  if (runtime.ritTimerId !== null) {
+    clearTimeout(runtime.ritTimerId);
+    runtime.ritTimerId = null;
+  }
+  runtime.ritHandNumber = null;
+}
+
 function clearEmoteTimers(): void {
   for (const timerId of runtime.emoteTimerIds.values()) {
     clearTimeout(timerId);
@@ -293,6 +309,7 @@ function clearGuestTimeout(): void {
 function cleanupRuntime(): void {
   clearBotTimer();
   clearTurnTimer();
+  clearRitTimer();
   clearEmoteTimers();
   clearGuestTimeout();
   runtime.animationLockUntil = 0;
@@ -338,6 +355,7 @@ export interface TableStoreState {
   preAction: PreActionMode;
   preActionCallSnapshot: number | null;
   turnDeadlineAt: number | null;
+  runItTwiceDeadlineAt: number | null;
   dealSeq: number;
   activeEmotes: Record<string, ActiveEmote>;
 
@@ -357,6 +375,7 @@ export interface TableStoreState {
   requestRebuy: () => void;
   requestShowCards: () => void;
   requestRabbitHunt: () => void;
+  submitRunItTwiceVote: (runs: 1 | 2) => void;
   setPreAction: (mode: PreActionMode) => void;
   sendEmote: (emoteId: EmoteId) => void;
   getMyLegalActions: () => LegalActions | null;
@@ -716,6 +735,18 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       }
     }
 
+    if (
+      nextState.runItTwicePrompt?.resolvedRuns !== undefined &&
+      prevState?.runItTwicePrompt?.resolvedRuns === undefined
+    ) {
+      const ritMsg =
+        nextState.runItTwicePrompt.resolvedRuns === 2
+          ? '全员同意发 2 次！'
+          : '有人选择发 1 次，本局发 1 次';
+      pushNotice('info', ritMsg);
+      newEntries.push(createLogEntry(nextState.handNumber, 'system', ritMsg, now));
+    }
+
     set((s) => ({
       ledger: reconcileLedger(s.ledger, nextState),
       handLog:
@@ -835,6 +866,68 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     }, P2P_TURN_TIMEOUT_MS);
   };
 
+  const scheduleRitTimerForHost = (nextState: SanitizedGameState) => {
+    const { mode } = get();
+    const prompt = nextState.runItTwicePrompt;
+    if (mode !== 'host' || !prompt || prompt.resolvedRuns !== undefined) {
+      clearRitTimer();
+      if (get().runItTwiceDeadlineAt !== null) {
+        set({ runItTwiceDeadlineAt: null });
+      }
+      return;
+    }
+
+    const hasUnvotedHuman = prompt.eligiblePlayerIds.some((id) => {
+      const p = nextState.players.find((pl) => pl.id === id);
+      return Boolean(p && !p.isBot && prompt.votes[id] === undefined);
+    });
+    if (!hasUnvotedHuman) {
+      clearRitTimer();
+      if (get().runItTwiceDeadlineAt !== null) {
+        set({ runItTwiceDeadlineAt: null });
+      }
+      return;
+    }
+
+    if (runtime.ritTimerId !== null && runtime.ritHandNumber === nextState.handNumber) {
+      return;
+    }
+
+    clearRitTimer();
+    const expectedHandNumber = nextState.handNumber;
+    runtime.ritHandNumber = expectedHandNumber;
+    set({ runItTwiceDeadlineAt: Date.now() + RUN_IT_TWICE_TIMEOUT_MS });
+
+    runtime.ritTimerId = setTimeout(() => {
+      runtime.ritTimerId = null;
+      runtime.ritHandNumber = null;
+      const latest = runtime.authoritativeState;
+      if (get().mode !== 'host' || !latest) return;
+      if (
+        latest.handNumber !== expectedHandNumber ||
+        !latest.runItTwicePrompt ||
+        latest.runItTwicePrompt.resolvedRuns !== undefined
+      ) {
+        return;
+      }
+
+      let next = latest;
+      for (const id of latest.runItTwicePrompt.eligiblePlayerIds) {
+        const p = latest.players.find((pl) => pl.id === id);
+        if (p && !p.isBot && next.runItTwicePrompt && next.runItTwicePrompt.votes[id] === undefined) {
+          next = engineSubmitRunItTwiceVote(next, id, 1);
+        }
+      }
+      if (next !== latest) {
+        if (next.phase === 'showdown') {
+          next = seatPendingPeersIfPossible(next);
+        }
+        syncAuthoritativeState(next);
+        scheduleBotTurnIfNeeded();
+      }
+    }, RUN_IT_TWICE_TIMEOUT_MS);
+  };
+
   const toTransitionSnapshot = (s: {
     handNumber: number;
     phase: GameState['phase'];
@@ -876,6 +969,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     recordTransitionLogsAndLedger(prevState, sanitizedForLocal);
     notifySquidSettlementIfNeeded(prevState, sanitizedForLocal);
     scheduleTurnTimerForHost(sanitizedForLocal);
+    scheduleRitTimerForHost(sanitizedForLocal);
 
     if (mode === 'host' && runtime.transport) {
       const sentAt = Date.now();
@@ -1009,6 +1103,40 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     const authState = runtime.authoritativeState;
     if (!authState || authState.phase === 'waiting' || authState.phase === 'showdown') {
+      return;
+    }
+
+    const ritPrompt = authState.runItTwicePrompt;
+    if (ritPrompt && ritPrompt.resolvedRuns === undefined) {
+      const unvotedBotId = ritPrompt.eligiblePlayerIds.find((id) => {
+        if (ritPrompt.votes[id] !== undefined) return false;
+        const p = authState.players.find((pl) => pl.id === id);
+        return Boolean(p && p.isBot);
+      });
+      if (!unvotedBotId) return;
+
+      const delayMs =
+        runtime.botDelayOverrideMs !== null ? runtime.botDelayOverrideMs : 350;
+      runtime.botTimerId = setTimeout(() => {
+        runtime.botTimerId = null;
+        const latest = runtime.authoritativeState;
+        const currentMode = get().mode;
+        if (!latest || (currentMode !== 'solo' && currentMode !== 'host')) return;
+        if (!latest.runItTwicePrompt || latest.runItTwicePrompt.resolvedRuns !== undefined) return;
+        if (latest.runItTwicePrompt.votes[unvotedBotId] !== undefined) return;
+
+        try {
+          const vote = chooseBotRunItTwiceVote();
+          let next = engineSubmitRunItTwiceVote(latest, unvotedBotId, vote);
+          if (next.phase === 'showdown') {
+            next = seatPendingPeersIfPossible(next);
+          }
+          syncAuthoritativeState(next);
+          scheduleBotTurnIfNeeded();
+        } catch (err) {
+          pushNotice('error', err instanceof Error ? err.message : 'AI 跑马投票异常');
+        }
+      }, delayMs);
       return;
     }
 
@@ -1250,6 +1378,35 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       return;
     }
 
+    if (msg.type === 'RUN_IT_TWICE_VOTE') {
+      if (msg.playerId !== mappedPlayerId) {
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        return;
+      }
+      if (msg.handNumber !== authState.handNumber) {
+        sendRoomNotice(peerId, 'warning', 'STALE_RIT_VOTE', '该手牌已结束');
+        return;
+      }
+      try {
+        let next = engineSubmitRunItTwiceVote(authState, mappedPlayerId, msg.runs);
+        if (next !== authState) {
+          if (next.phase === 'showdown') {
+            next = seatPendingPeersIfPossible(next);
+          }
+          syncAuthoritativeState(next);
+          scheduleBotTurnIfNeeded();
+        }
+      } catch (err) {
+        sendRoomNotice(
+          peerId,
+          'warning',
+          'RIT_VOTE_REJECTED',
+          err instanceof Error ? err.message : '当前无法投票发两次'
+        );
+      }
+      return;
+    }
+
     if (msg.type === 'TABLE_EMOTE') {
       if (msg.playerId !== mappedPlayerId) {
         sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
@@ -1341,6 +1498,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     preAction: null,
     preActionCallSnapshot: null,
     turnDeadlineAt: null,
+    runItTwiceDeadlineAt: null,
     dealSeq: 0,
     activeEmotes: {},
 
@@ -1614,6 +1772,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
               prevState.activePlayerId !== msg.state.activePlayerId ||
               get().turnDeadlineAt === null;
 
+            const isLocalRitPending = Boolean(
+              msg.state.runItTwicePrompt &&
+                msg.state.runItTwicePrompt.resolvedRuns === undefined &&
+                msg.state.runItTwicePrompt.eligiblePlayerIds.includes(localPlayerId) &&
+                msg.state.runItTwicePrompt.votes[localPlayerId] === undefined
+            );
+            const prevRitDeadline = get().runItTwiceDeadlineAt;
+
             set({
               gameState: msg.state,
               hostOffline: false,
@@ -1621,6 +1787,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 ? turnChanged
                   ? Date.now() + P2P_TURN_TIMEOUT_MS
                   : get().turnDeadlineAt
+                : null,
+              runItTwiceDeadlineAt: isLocalRitPending
+                ? prevState?.handNumber === msg.state.handNumber && prevRitDeadline !== null
+                  ? prevRitDeadline
+                  : Date.now() + RUN_IT_TWICE_TIMEOUT_MS
                 : null,
             });
             recordTransitionLogsAndLedger(prevState, msg.state);
@@ -1719,6 +1890,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
+        runItTwiceDeadlineAt: null,
         activeEmotes: {},
       });
       syncAuthoritativeState(nextTable);
@@ -1739,6 +1911,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
+        runItTwiceDeadlineAt: null,
         activeEmotes: {},
       });
     },
@@ -1889,6 +2062,42 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         }
       } catch (err) {
         pushNotice('warning', err instanceof Error ? err.message : '当前无法使用 Rabbit Hunt');
+      }
+    },
+
+    submitRunItTwiceVote: (runs) => {
+      const { mode, gameState, localPlayerId } = get();
+      if (!gameState) return;
+
+      if (mode === 'guest') {
+        if (!runtime.transport || !runtime.hostPeerId) {
+          pushNotice('error', '未连接到房主');
+          return;
+        }
+        set({ runItTwiceDeadlineAt: null });
+        void runtime.transport.sendToPeer(runtime.hostPeerId, {
+          type: 'RUN_IT_TWICE_VOTE',
+          playerId: localPlayerId,
+          handNumber: gameState.handNumber,
+          runs,
+        });
+        return;
+      }
+
+      const authState = runtime.authoritativeState;
+      if (!authState) return;
+
+      try {
+        let next = engineSubmitRunItTwiceVote(authState, localPlayerId, runs);
+        if (next !== authState) {
+          if (next.phase === 'showdown') {
+            next = seatPendingPeersIfPossible(next);
+          }
+          syncAuthoritativeState(next);
+          scheduleBotTurnIfNeeded();
+        }
+      } catch (err) {
+        pushNotice('warning', err instanceof Error ? err.message : '当前无法投票发两次');
       }
     },
 

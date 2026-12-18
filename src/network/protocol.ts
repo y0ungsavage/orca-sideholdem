@@ -53,6 +53,13 @@ export interface RabbitHuntRequestMessage {
   playerId: string;
 }
 
+export interface RunItTwiceVoteMessage {
+  type: 'RUN_IT_TWICE_VOTE';
+  playerId: string;
+  handNumber: number;
+  runs: 1 | 2;
+}
+
 export interface TableEmoteMessage {
   type: 'TABLE_EMOTE';
   playerId: string;
@@ -84,6 +91,7 @@ export type ProtocolMessage =
   | StartHandMessage
   | ShowCardsRequestMessage
   | RabbitHuntRequestMessage
+  | RunItTwiceVoteMessage
   | TableEmoteMessage
   | StateSnapshotMessage
   | RoomNoticeMessage;
@@ -207,6 +215,15 @@ export function sanitizeStateForPlayer(
     rabbitCards: state.rabbitCards.map((c) => ({ ...c })),
     secondBoard: state.secondBoard ? state.secondBoard.map((c) => ({ ...c })) : null,
     secondShowdownResult,
+    runItTwicePrompt: state.runItTwicePrompt
+      ? {
+          eligiblePlayerIds: [...state.runItTwicePrompt.eligiblePlayerIds],
+          votes: { ...state.runItTwicePrompt.votes },
+          ...(state.runItTwicePrompt.resolvedRuns !== undefined
+            ? { resolvedRuns: state.runItTwicePrompt.resolvedRuns }
+            : {}),
+        }
+      : null,
   };
 }
 
@@ -377,6 +394,20 @@ function isShowdownResult(value: unknown): boolean {
   );
 }
 
+function isRunItTwicePrompt(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!isPlayerIdList(value.eligiblePlayerIds) || !isRecord(value.votes)) return false;
+  const votesValid = Object.entries(value.votes).every(
+    ([id, runs]) => isNonEmptyString(id) && (runs === 1 || runs === 2)
+  );
+  if (!votesValid) return false;
+  return (
+    value.resolvedRuns === undefined ||
+    value.resolvedRuns === 1 ||
+    value.resolvedRuns === 2
+  );
+}
+
 function isSanitizedGameState(value: unknown): value is SanitizedGameState {
   if (!isRecord(value) || 'deck' in value || !isTableConfig(value.config)) return false;
   const { maxPlayers } = value.config;
@@ -409,7 +440,8 @@ function isSanitizedGameState(value: unknown): value is SanitizedGameState {
     Array.isArray(value.rabbitCards) && value.rabbitCards.length <= 5 && value.rabbitCards.every(isCard) &&
     (value.secondBoard === null ||
       (Array.isArray(value.secondBoard) && value.secondBoard.length === 5 && value.secondBoard.every(isCard))) &&
-    (value.secondShowdownResult === null || isShowdownResult(value.secondShowdownResult))
+    (value.secondShowdownResult === null || isShowdownResult(value.secondShowdownResult)) &&
+    (value.runItTwicePrompt === null || isRunItTwicePrompt(value.runItTwicePrompt))
   );
 }
 
@@ -454,6 +486,15 @@ export function isProtocolMessage(value: unknown): value is ProtocolMessage {
 
     case 'RABBIT_HUNT_REQUEST':
       return isNonEmptyString(value.playerId);
+
+    case 'RUN_IT_TWICE_VOTE':
+      return (
+        isNonEmptyString(value.playerId) &&
+        typeof value.handNumber === 'number' &&
+        Number.isSafeInteger(value.handNumber) &&
+        value.handNumber >= 0 &&
+        (value.runs === 1 || value.runs === 2)
+      );
 
     case 'TABLE_EMOTE':
       return (

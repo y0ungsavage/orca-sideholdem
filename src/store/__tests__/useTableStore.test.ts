@@ -483,6 +483,7 @@ describe('useTableStore', () => {
         rabbitCards: [],
         secondBoard: null,
         secondShowdownResult: null,
+        runItTwicePrompt: null,
       },
     });
 
@@ -1392,6 +1393,72 @@ describe('useTableStore', () => {
       sentToHost.some(
         (m) => m.type === 'SHOW_CARDS_REQUEST' && m.playerId === 'guest-me'
       )
+    ).toBe(true);
+  });
+
+  it('handles P2P RUN_IT_TWICE_VOTE with 10s timeout defaulting to 1', () => {
+    vi.useFakeTimers();
+
+    // P2P Host/Guest: 10s timeout defaults unvoted human to 1
+    const net = createSimulatedNetwork();
+    useTableStore.setState((s) => ({
+      localPlayerId: 'local-host',
+      settings: { ...s.settings, maxPlayers: 5, fillBotsInHost: false },
+    }));
+    useTableStore.getState().createHostRoom({
+      roomCode: 'RIT1',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-RIT1');
+    const [guestSend] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'guest-peer');
+    guestSend(
+      {
+        type: 'JOIN_REQUEST',
+        playerId: 'guest-1',
+        playerName: 'GuestOne',
+      },
+      'host-peer'
+    );
+
+    useTableStore.getState().startNextHand();
+    const firstActor = useTableStore.getState().gameState!.activePlayerId!;
+    if (firstActor === 'local-host') {
+      useTableStore.getState().performAction({ type: 'all_in' });
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'call' } },
+        'host-peer'
+      );
+    } else {
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'all_in' } },
+        'host-peer'
+      );
+      useTableStore.getState().performAction({ type: 'call' });
+    }
+
+    expect(useTableStore.getState().gameState?.runItTwicePrompt?.eligiblePlayerIds).toEqual([
+      'local-host',
+      'guest-1',
+    ]);
+    expect(useTableStore.getState().runItTwiceDeadlineAt).not.toBeNull();
+
+    // Guest votes 2, Host times out after 10s -> Host defaults to 1 -> runs once!
+    guestSend(
+      { type: 'RUN_IT_TWICE_VOTE', playerId: 'guest-1', handNumber: 1, runs: 2 },
+      'host-peer'
+    );
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+
+    vi.advanceTimersByTime(10_000);
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(useTableStore.getState().gameState?.runItTwicePrompt?.resolvedRuns).toBe(1);
+    expect(useTableStore.getState().gameState?.secondBoard).toBeNull();
+    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+    expect(
+      useTableStore.getState().notices.some((n) => n.message === '有人选择发 1 次，本局发 1 次')
     ).toBe(true);
   });
 });

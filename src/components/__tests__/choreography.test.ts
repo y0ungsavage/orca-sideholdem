@@ -115,6 +115,7 @@ function makeState(overrides: Partial<SanitizedGameState> = {}): SanitizedGameSt
     rabbitCards: [],
     secondBoard: null,
     secondShowdownResult: null,
+    runItTwicePrompt: null,
     ...overrides,
   };
 }
@@ -269,7 +270,8 @@ describe('createChoreographyController monotonic queue', () => {
         secondBoard: [...flop, makeCard('J'), makeCard('K')],
       });
       controller.update(gameState, 'solo');
-      expect(renderFlop()).toEqual(before);
+      expect(renderFlop().slice(0, 3)).toEqual(before);
+      expect(renderFlop()).toHaveLength(6);
       expect(vi.getTimerCount()).toBeGreaterThan(0);
     } finally {
       controller.dispose();

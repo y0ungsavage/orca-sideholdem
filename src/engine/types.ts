@@ -155,6 +155,12 @@ export interface LastActionRecord {
   street: GamePhase;
 }
 
+export interface RunItTwicePrompt {
+  eligiblePlayerIds: string[];
+  votes: Record<string, 1 | 2>;
+  resolvedRuns?: 1 | 2;
+}
+
 export interface GameState {
   handNumber: number;
   phase: GamePhase;
@@ -195,6 +201,8 @@ export interface GameState {
   secondBoard: Card[] | null;
   /** Board 2 showdown & payouts when Run It Twice is triggered; null otherwise */
   secondShowdownResult: ShowdownResult | null;
+  /** Pending or resolved Run It Twice consent state during an all-in runout; null otherwise */
+  runItTwicePrompt: RunItTwicePrompt | null;
 }
 
 /**

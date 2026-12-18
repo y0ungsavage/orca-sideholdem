@@ -90,6 +90,7 @@ function makeState(overrides: Partial<SanitizedGameState> = {}): SanitizedGameSt
     rabbitCards: [],
     secondBoard: null,
     secondShowdownResult: null,
+    runItTwicePrompt: null,
     ...overrides,
   };
 }

@@ -87,9 +87,19 @@ describe('Manual next-hand & 3x AI animation sync', () => {
     expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
     useTableStore.getState().performAction({ type: 'all_in' });
     vi.advanceTimersByTime(20);
+    expect(useTableStore.getState().gameState?.runItTwicePrompt?.eligiblePlayerIds).toHaveLength(2);
+    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+    // Solo mode has NO timeout even after 20s
+    vi.advanceTimersByTime(20_000);
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+    useTableStore.getState().submitRunItTwiceVote(2);
+    vi.advanceTimersByTime(400);
 
     expect(useTableStore.getState().gameState?.phase).toBe('showdown');
     expect(useTableStore.getState().gameState?.secondBoard).toHaveLength(5);
+    expect(
+      useTableStore.getState().notices.some((n) => n.message === '全员同意发 2 次！')
+    ).toBe(true);
 
     vi.advanceTimersByTime(20_000);
     expect(useTableStore.getState().gameState?.handNumber).toBe(1);

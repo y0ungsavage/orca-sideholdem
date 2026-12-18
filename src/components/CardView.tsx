@@ -31,32 +31,32 @@ const SIZE_CLASSES: Record<
   mini: {
     box: 'h-[36px] w-[26px] rounded-[4px]',
     rank: 'text-[9px] leading-none',
-    suit: 'text-[8px] leading-none',
-    centerSuit: 'text-[11px] leading-none',
+    suit: 'text-[10px] leading-none',
+    centerSuit: 'text-[14px] leading-[0.85]',
   },
   rank: {
     box: 'h-[38px] w-[28px] rounded-[4px]',
     rank: 'text-[9.5px] leading-none',
-    suit: 'text-[8.5px] leading-none',
-    centerSuit: 'text-[12px] leading-none',
+    suit: 'text-[10.5px] leading-none',
+    centerSuit: 'text-[15px] leading-[0.85]',
   },
   sm: {
     box: 'h-[46px] w-[32px] rounded-[5px]',
     rank: 'text-[10px] leading-none',
-    suit: 'text-[10px] leading-none',
-    centerSuit: 'text-sm leading-none',
+    suit: 'text-[12px] leading-none',
+    centerSuit: 'text-[18px] leading-[0.85]',
   },
   md: {
     box: 'h-14 w-10 rounded-md',
     rank: 'text-[11px] leading-none',
-    suit: 'text-[11px] leading-none',
-    centerSuit: 'text-base leading-none',
+    suit: 'text-[13.5px] leading-none',
+    centerSuit: 'text-[22px] leading-[0.85]',
   },
   lg: {
     box: 'h-[68px] w-12 rounded-md',
     rank: 'text-xs leading-none',
-    suit: 'text-xs leading-none',
-    centerSuit: 'text-xl leading-none',
+    suit: 'text-[15px] leading-none',
+    centerSuit: 'text-[26px] leading-[0.85]',
   },
 };
 
@@ -123,14 +123,14 @@ export function CardView({
   return (
     <div
       aria-label={`${SUIT_SYMBOLS[card.suit]}${formatRank(card.rank)}`}
-      className={`${s.box} ${ringClass} ${dimClass} ${padClass} relative flex shrink-0 flex-col justify-between border border-slate-300/90 bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
+      className={`${s.box} ${ringClass} ${dimClass} ${padClass} relative flex shrink-0 flex-col justify-between overflow-hidden border border-slate-300/90 bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
     >
       <div className={`flex flex-col items-center self-start leading-none ${colorClass}`}>
         <span className={s.rank}>{formatRank(card.rank)}</span>
         <span className={s.suit}>{SUIT_SYMBOLS[card.suit]}</span>
       </div>
       <span
-        className={`${s.centerSuit} ${colorClass} pointer-events-none self-center pb-0.5`}
+        className={`${s.centerSuit} ${colorClass} pointer-events-none self-center`}
       >
         {SUIT_SYMBOLS[card.suit]}
       </span>
@@ -144,6 +144,7 @@ interface FlippableCardProps {
   faceUp: boolean;
   isRiver?: boolean;
   settledHighlight?: boolean;
+  dimmed?: boolean;
 }
 
 export function FlippableCard({
@@ -152,6 +153,7 @@ export function FlippableCard({
   faceUp,
   isRiver = false,
   settledHighlight = false,
+  dimmed = false,
 }: FlippableCardProps) {
   const s = SIZE_CLASSES[size];
   return (
@@ -166,7 +168,7 @@ export function FlippableCard({
         } ${faceUp ? 'is-face-up' : 'is-face-down'}`}
       >
         <div className="card-3d-face absolute inset-0">
-          <CardView card={card} size={size} />
+          <CardView card={card} size={size} dimmed={dimmed} />
         </div>
         <div className="card-3d-face card-3d-back absolute inset-0">
           <CardView hidden size={size} />

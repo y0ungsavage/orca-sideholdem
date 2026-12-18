@@ -94,6 +94,7 @@ function makeState(overrides: Partial<SanitizedGameState> = {}): SanitizedGameSt
     rabbitCards: [],
     secondBoard: null,
     secondShowdownResult: null,
+    runItTwicePrompt: null,
     ...overrides,
   };
 }
@@ -338,14 +339,20 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
 
       controller.update(ritShowdown, 'solo', 1, 'p0');
       expect(controller.getState().settlementRevealed).toBe(false);
+      expect(controller.getState().board1WinnerRevealed).toBe(false);
+      expect(controller.getState().board2WinnerRevealed).toBe(false);
 
-      // After Board 1 finishes (6720ms), Board 2 is still running -> still false!
-      vi.advanceTimersByTime(8000);
+      // Right after Board 1 finishes (7170ms), Board 1 winner reveals while Board 2 & settlement stay false
+      vi.advanceTimersByTime(7250);
+      expect(controller.getState().board1WinnerRevealed).toBe(true);
+      expect(controller.getState().board2WinnerRevealed).toBe(false);
       expect(controller.getState().settlementRevealed).toBe(false);
       expect(playAwardSpy).not.toHaveBeenCalled();
 
-      // After Board 2 finishes (total 13080ms), settlement reveals & multi-winner pot award fires
-      vi.advanceTimersByTime(5080);
+      // After Board 2 finishes (total 13080ms + 400ms RIT beat = 13480ms), settlement reveals & multi-winner pot award fires
+      vi.advanceTimersByTime(6230);
+      expect(controller.getState().board1WinnerRevealed).toBe(true);
+      expect(controller.getState().board2WinnerRevealed).toBe(true);
       expect(controller.getState().settlementRevealed).toBe(true);
       expect(playAwardSpy).not.toHaveBeenCalled();
 
