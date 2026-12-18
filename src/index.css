@@ -419,7 +419,7 @@ body,
 
 @keyframes community-slide-in {
   0% {
-    transform: translate3d(var(--slide-from-x, 0px), var(--slide-from-y, -28px), 0) scale(0.84);
+    transform: translate3d(var(--deal-from-x, 0px), var(--deal-from-y, -28px), 0) scale(0.84);
     opacity: 0;
   }
   25% {

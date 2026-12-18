@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Card, SanitizedGameState } from '../../engine/types';
+import { createChoreographyController } from '../useTableChoreography';
+
+function makeCard(rank: Card['rank'], suit: Card['suit'] = 'spades'): Card {
+  return { rank, suit };
+}
+
+function makeState(overrides: Partial<SanitizedGameState> = {}): SanitizedGameState {
+  return {
+    config: {
+      variant: 'standard',
+      mode: 'cash',
+      maxPlayers: 5,
+      smallBlind: 10,
+      bigBlind: 20,
+      baseSmallBlind: 10,
+      baseBigBlind: 20,
+      startingStack: 5000,
+      rebuyAmount: 5000,
+      blindIntervalHands: 0,
+      squidGameEnabled: false,
+      runItTwiceEnabled: false,
+    },
+    handNumber: 1,
+    phase: 'preflop',
+    dealerSeatIndex: 0,
+    smallBlindSeatIndex: 1,
+    bigBlindSeatIndex: 2,
+    activePlayerId: 'p0',
+    players: [
+      {
+        id: 'p0',
+        name: 'Hero',
+        seatIndex: 0,
+        isBot: false,
+        stack: 5000,
+        currentBet: 0,
+        totalCommitted: 0,
+        status: 'active',
+        holeCards: [makeCard('A'), makeCard('K')],
+        holeCardCount: 2,
+        hasActedThisRound: false,
+        canReopenBetting: true,
+        isDealer: true,
+        isSmallBlind: false,
+        isBigBlind: false,
+        rebuyCount: 0,
+        squidCount: 0,
+      },
+      {
+        id: 'p1',
+        name: 'Bot1',
+        seatIndex: 1,
+        isBot: true,
+        stack: 5000,
+        currentBet: 10,
+        totalCommitted: 10,
+        status: 'active',
+        holeCards: null,
+        holeCardCount: 2,
+        hasActedThisRound: false,
+        canReopenBetting: true,
+        isDealer: false,
+        isSmallBlind: true,
+        isBigBlind: false,
+        rebuyCount: 0,
+        squidCount: 0,
+      },
+    ],
+    communityCards: [],
+    pots: [{ id: 'main', amount: 30, eligiblePlayerIds: ['p0', 'p1'], isMain: true }],
+    currentHighestBet: 20,
+    minRaiseIncrement: 20,
+    lastFullBet: 20,
+    lastAggressorId: null,
+    lastAction: null,
+    showdownResult: null,
+    blindLevel: 1,
+    handsUntilNextBlind: null,
+    tournamentWinnerId: null,
+    squidRound: 1,
+    lastSquidSettlement: null,
+    revealedPlayerIds: [],
+    rabbitCards: [],
+    secondBoard: null,
+    secondShowdownResult: null,
+    ...overrides,
+  };
+}
+
+describe('createChoreographyController monotonic queue', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('never flips Turn before Flop #3 or River before Turn during rapid Flop -> Turn -> River bursts', () => {
+    const snapshots: Array<readonly string[]> = [];
+    const controller = createChoreographyController(
+      (next) => {
+        snapshots.push([...next.communitySlots]);
+      },
+      () => false
+    );
+
+    // Hand 1 preflop deal
+    controller.update(makeState({ handNumber: 1, phase: 'preflop', communityCards: [] }), 'solo');
+    vi.advanceTimersByTime(1000);
+
+    // Rapid burst: Flop at t=0, Turn at t=115ms, River at t=150ms
+    const flop = [makeCard('2'), makeCard('7', 'hearts'), makeCard('9', 'clubs')];
+    const turn = [...flop, makeCard('J', 'diamonds')];
+    const river = [...turn, makeCard('Q', 'spades')];
+
+    controller.update(makeState({ phase: 'flop', communityCards: flop }), 'host');
+    vi.advanceTimersByTime(115);
+    controller.update(makeState({ phase: 'turn', communityCards: turn }), 'host');
+    vi.advanceTimersByTime(35);
+    controller.update(makeState({ phase: 'river', communityCards: river }), 'host');
+
+    // Run through the entire timeline in 20ms increments and assert strict monotonic order
+    for (let t = 0; t < 2500; t += 20) {
+      vi.advanceTimersByTime(20);
+      const slots = controller.getState().communitySlots;
+      if (slots[3] === 'faceup') {
+        expect(slots[2]).toBe('faceup');
+      }
+      if (slots[4] === 'faceup') {
+        expect(slots[3]).toBe('faceup');
+      }
+    }
+
+    expect(controller.getState().communitySlots).toEqual([
+      'faceup',
+      'faceup',
+      'faceup',
+      'faceup',
+      'faceup',
+    ]);
+    expect(controller.getState().riverSettled).toBe(true);
+    expect(controller.getState().deckActive).toBe(false);
+    expect(snapshots.length).toBeGreaterThan(5);
+
+    controller.dispose();
+  });
+
+  it('animates Run It Twice Board 1 and Board 2 sequentially without orphaned timers', () => {
+    const controller = createChoreographyController(() => {}, () => false);
+
+    controller.update(makeState({ handNumber: 1, phase: 'preflop', communityCards: [] }), 'solo');
+    vi.advanceTimersByTime(1000);
+
+    const board1 = [
+      makeCard('2'),
+      makeCard('5', 'hearts'),
+      makeCard('8', 'clubs'),
+      makeCard('T', 'diamonds'),
+      makeCard('A', 'spades'),
+    ];
+    const board2 = [
+      makeCard('3'),
+      makeCard('6', 'hearts'),
+      makeCard('9', 'clubs'),
+      makeCard('J', 'diamonds'),
+      makeCard('K', 'spades'),
+    ];
+
+    controller.update(
+      makeState({
+        phase: 'showdown',
+        communityCards: board1,
+        secondBoard: board2,
+      }),
+      'solo'
+    );
+
+    vi.advanceTimersByTime(5000);
+    expect(controller.getState().communitySlots).toEqual([
+      'faceup',
+      'faceup',
+      'faceup',
+      'faceup',
+      'faceup',
+    ]);
+    expect(controller.getState().secondCommunitySlots).toEqual([
+      'faceup',
+      'faceup',
+      'faceup',
+      'faceup',
+      'faceup',
+    ]);
+    expect(controller.getState().riverSettled).toBe(true);
+    expect(controller.getState().secondRiverSettled).toBe(true);
+    expect(controller.getState().deckActive).toBe(false);
+
+    controller.dispose();
+  });
+});

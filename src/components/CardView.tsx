@@ -1,3 +1,4 @@
+import { forwardRef } from 'react';
 import type { Card, Suit } from '../engine/types';
 
 export type CardSize = 'xs' | 'mini' | 'rank' | 'sm' | 'md' | 'lg';
@@ -175,25 +176,28 @@ export function FlippableCard({
   );
 }
 
-export function DeckStack({ active = false }: { active?: boolean }) {
-  return (
-    <div
-      aria-label="牌堆"
-      className={`relative h-[30px] w-[22px] shrink-0 select-none transition-transform duration-200 ${
-        active ? 'scale-[1.03]' : 'opacity-90'
-      }`}
-    >
-      <div className="absolute left-[3px] top-[3px] h-[26px] w-[19px] rounded-[3.5px] border border-amber-300/25 bg-emerald-950/90 shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
-      <div className="absolute left-[1.5px] top-[1.5px] h-[26px] w-[19px] rounded-[3.5px] border border-amber-300/30 bg-emerald-950 shadow-[0_2px_5px_rgba(0,0,0,0.55)]" />
-      <div className="relative flex h-[26px] w-[19px] items-center justify-center overflow-hidden rounded-[3.5px] border border-amber-300/40 bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 shadow-[0_3px_8px_rgba(0,0,0,0.65)]">
-        <div
-          className="h-[78%] w-[74%] rounded-[2px] border border-amber-400/35 bg-emerald-950/90"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(45deg, rgba(16,185,129,0.16) 0px, rgba(16,185,129,0.16) 2px, transparent 2px, transparent 4px)',
-          }}
-        />
+export const DeckStack = forwardRef<HTMLDivElement, { active?: boolean }>(
+  function DeckStack({ active = false }, ref) {
+    return (
+      <div
+        ref={ref}
+        aria-label="牌堆"
+        className={`relative h-[30px] w-[22px] shrink-0 select-none transition-transform duration-200 ${
+          active ? 'scale-[1.03]' : 'opacity-90'
+        }`}
+      >
+        <div className="absolute left-[3px] top-[3px] h-[26px] w-[19px] rounded-[3.5px] border border-amber-300/25 bg-emerald-950/90 shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+        <div className="absolute left-[1.5px] top-[1.5px] h-[26px] w-[19px] rounded-[3.5px] border border-amber-300/30 bg-emerald-950 shadow-[0_2px_5px_rgba(0,0,0,0.55)]" />
+        <div className="relative flex h-[26px] w-[19px] items-center justify-center overflow-hidden rounded-[3.5px] border border-amber-300/40 bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 shadow-[0_3px_8px_rgba(0,0,0,0.65)]">
+          <div
+            className="h-[78%] w-[74%] rounded-[2px] border border-amber-400/35 bg-emerald-950/90"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(45deg, rgba(16,185,129,0.16) 0px, rgba(16,185,129,0.16) 2px, transparent 2px, transparent 4px)',
+            }}
+          />
+        </div>
       </div>
-    </div>
-  );
-}
+    );
+  }
+);

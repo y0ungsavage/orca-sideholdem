@@ -3,6 +3,7 @@ import type { TrysteroRoomFactory } from '../../network';
 import {
   SOLO_AUTO_DEAL_FOLD_MS,
   SOLO_AUTO_DEAL_SHOWDOWN_MS,
+  shouldAutoDealNextHand,
   useTableStore,
 } from '../useTableStore';
 
@@ -94,16 +95,7 @@ describe('Single-player auto-next-hand & AI animation sync', () => {
     expect(useTableStore.getState().gameState).toBeNull();
   });
 
-  it('pauses auto-next-hand when human player is busted or match is over', () => {
-    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
-    // Force human to all-in or busted at showdown by simulating a showdown where human has 0 chips
-    const settled = playToShowdownByFolding(10);
-    expect(settled.phase).toBe('showdown');
-
-    // Simulate human busted at showdown by leaving and verifying no autoNextHandDeadlineAt in tournament winner / busted
-    // More directly: set human stack to 0 in a 2-player all-in or verify via startNextHand guard
-    // Here we test match-over by setting mode/state via a second solo game where human goes all-in if needed,
-    // or checking that P2P host mode never sets autoNextHandDeadlineAt.
+  it('excludes P2P host mode from auto-next-hand', () => {
     const noopFactory: TrysteroRoomFactory = () => ({
       makeAction: () => [vi.fn(), vi.fn()],
       onPeerJoin: vi.fn(),
@@ -118,6 +110,58 @@ describe('Single-player auto-next-hand & AI animation sync', () => {
 
     vi.advanceTimersByTime(SOLO_AUTO_DEAL_SHOWDOWN_MS + 500);
     expect(useTableStore.getState().gameState?.handNumber).toBe(1);
+  });
+
+  it('pauses auto-next-hand when human chips reach 0 or all AI opponents are busted', () => {
+    // (a) Human chips === 0
+    expect(
+      shouldAutoDealNextHand(
+        'solo',
+        {
+          phase: 'showdown',
+          tournamentWinnerId: null,
+          players: [
+            { id: 'local-host', status: 'busted', stack: 0 } as never,
+            { id: 'bot-1', status: 'active', stack: 10000 } as never,
+            { id: 'bot-2', status: 'active', stack: 5000 } as never,
+          ],
+        },
+        'local-host'
+      )
+    ).toBe(false);
+
+    // (b) All AI opponents busted (match over, only human has chips)
+    expect(
+      shouldAutoDealNextHand(
+        'solo',
+        {
+          phase: 'showdown',
+          tournamentWinnerId: 'local-host',
+          players: [
+            { id: 'local-host', status: 'active', stack: 25000 } as never,
+            { id: 'bot-1', status: 'busted', stack: 0 } as never,
+            { id: 'bot-2', status: 'busted', stack: 0 } as never,
+          ],
+        },
+        'local-host'
+      )
+    ).toBe(false);
+
+    // Active solo showdown with >=2 eligible players returns true
+    expect(
+      shouldAutoDealNextHand(
+        'solo',
+        {
+          phase: 'showdown',
+          tournamentWinnerId: null,
+          players: [
+            { id: 'local-host', status: 'active', stack: 5000 } as never,
+            { id: 'bot-1', status: 'active', stack: 5000 } as never,
+          ],
+        },
+        'local-host'
+      )
+    ).toBe(true);
   });
 
   it('delays AI bot action during initial hole-card dealing animation when botDelayOverride is unset', () => {

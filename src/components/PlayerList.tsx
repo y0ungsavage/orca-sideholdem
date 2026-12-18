@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { isSquidAlivePlayer } from '../engine/game';
 import type { PlayerState, ShowdownResult } from '../engine/types';
 import { PHASE_LABELS } from '../lib/phaseLabels';
@@ -143,6 +143,57 @@ export function PlayerList() {
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode);
 
+  const deckStackRef = useRef<HTMLDivElement | null>(null);
+  const targetRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [dealDeltas, setDealDeltas] = useState<Record<string, { x: number; y: number }>>({});
+
+  const registerTargetRef = (key: string) => (el: HTMLDivElement | null) => {
+    if (el) {
+      targetRefs.current.set(key, el);
+    } else {
+      targetRefs.current.delete(key);
+    }
+  };
+
+  useLayoutEffect(() => {
+    const deckEl = deckStackRef.current;
+    if (!deckEl) return;
+    const deckRect = deckEl.getBoundingClientRect();
+    if (deckRect.width === 0 && deckRect.height === 0) {
+      return;
+    }
+    const deckCenterX = deckRect.left + deckRect.width / 2;
+    const deckCenterY = deckRect.top + deckRect.height / 2;
+
+    const nextDeltas: Record<string, { x: number; y: number }> = {};
+    for (const [key, el] of targetRefs.current.entries()) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      nextDeltas[key] = {
+        x: Math.round(deckCenterX - (r.left + r.width / 2)),
+        y: Math.round(deckCenterY - (r.top + r.height / 2)),
+      };
+    }
+    setDealDeltas(nextDeltas);
+  }, [
+    gameState?.handNumber,
+    gameState?.communityCards.length,
+    gameState?.secondBoard?.length,
+    gameState?.players.length,
+  ]);
+
+  const getDealOriginStyle = (
+    key: string,
+    fallbackX: number,
+    fallbackY: number
+  ): CSSProperties => {
+    const delta = dealDeltas[key];
+    return {
+      '--deal-from-x': `${delta ? delta.x : fallbackX}px`,
+      '--deal-from-y': `${delta ? delta.y : fallbackY}px`,
+    } as CSSProperties;
+  };
+
   if (!gameState) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center bg-slate-950 px-4 text-center">
@@ -246,7 +297,7 @@ export function PlayerList() {
 
                 {/* Pot Chip Stack + Minimalist Deck Stack */}
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <DeckStack active={choreography.deckActive} />
+                  <DeckStack ref={deckStackRef} active={choreography.deckActive} />
                   <ChipStack amount={totalPot} variant="pot" />
                   {sidePotCount > 0 && (
                     <span className="rounded-full border border-amber-400/35 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
@@ -263,13 +314,35 @@ export function PlayerList() {
                         第 1 组
                       </span>
                       <div className="flex items-center justify-center gap-[2.5px]">
-                        {[0, 1, 2, 3, 4].map((idx) => (
-                          <CardView
-                            key={`b1-${idx}`}
-                            card={gameState.communityCards[idx] ?? null}
-                            size="mini"
-                          />
-                        ))}
+                        {[0, 1, 2, 3, 4].map((idx) => {
+                          const liveCard = gameState.communityCards[idx];
+                          const slotState = choreography.communitySlots[idx] ?? 'faceup';
+                          return (
+                            <div key={`b1-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
+                              {liveCard && slotState !== 'empty' ? (
+                                <div
+                                  key={`${gameState.handNumber}-b1-${idx}`}
+                                  style={getDealOriginStyle(`b1-${idx}`, (2 - idx) * 10, -26)}
+                                  className="animate-community-slide-in"
+                                >
+                                  <FlippableCard
+                                    card={liveCard}
+                                    size="mini"
+                                    faceUp={slotState === 'faceup'}
+                                    isRiver={idx === 4}
+                                    settledHighlight={
+                                      idx === 4 &&
+                                      choreography.riverSettled &&
+                                      slotState === 'faceup'
+                                    }
+                                  />
+                                </div>
+                              ) : (
+                                <CardView card={null} size="mini" />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                     <div className="flex flex-col items-center gap-0.5">
@@ -277,13 +350,36 @@ export function PlayerList() {
                         第 2 组
                       </span>
                       <div className="flex items-center justify-center gap-[2.5px]">
-                        {[0, 1, 2, 3, 4].map((idx) => (
-                          <CardView
-                            key={`b2-${idx}`}
-                            card={gameState.secondBoard?.[idx] ?? null}
-                            size="mini"
-                          />
-                        ))}
+                        {[0, 1, 2, 3, 4].map((idx) => {
+                          const liveCard = gameState.secondBoard?.[idx];
+                          const slotState =
+                            choreography.secondCommunitySlots[idx] ?? 'faceup';
+                          return (
+                            <div key={`b2-${idx}`} ref={registerTargetRef(`b2-${idx}`)}>
+                              {liveCard && slotState !== 'empty' ? (
+                                <div
+                                  key={`${gameState.handNumber}-b2-${idx}`}
+                                  style={getDealOriginStyle(`b2-${idx}`, (2 - idx) * 10, -56)}
+                                  className="animate-community-slide-in"
+                                >
+                                  <FlippableCard
+                                    card={liveCard}
+                                    size="mini"
+                                    faceUp={slotState === 'faceup'}
+                                    isRiver={idx === 4}
+                                    settledHighlight={
+                                      idx === 4 &&
+                                      choreography.secondRiverSettled &&
+                                      slotState === 'faceup'
+                                    }
+                                  />
+                                </div>
+                              ) : (
+                                <CardView card={null} size="mini" />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -294,31 +390,29 @@ export function PlayerList() {
                         const liveCard = gameState.communityCards[idx];
                         if (liveCard) {
                           const slotState = choreography.communitySlots[idx] ?? 'faceup';
-                          if (slotState === 'empty') {
-                            return <CardView key={idx} card={null} size="sm" />;
-                          }
                           return (
-                            <div
-                              key={`${gameState.handNumber}-cc-${idx}`}
-                              style={
-                                {
-                                  '--slide-from-x': `${(2 - idx) * 10}px`,
-                                  '--slide-from-y': '-26px',
-                                } as CSSProperties
-                              }
-                              className="animate-community-slide-in"
-                            >
-                              <FlippableCard
-                                card={liveCard}
-                                size="sm"
-                                faceUp={slotState === 'faceup'}
-                                isRiver={idx === 4}
-                                settledHighlight={
-                                  idx === 4 &&
-                                  choreography.riverSettled &&
-                                  slotState === 'faceup'
-                                }
-                              />
+                            <div key={`cc-wrap-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
+                              {slotState === 'empty' ? (
+                                <CardView card={null} size="sm" />
+                              ) : (
+                                <div
+                                  key={`${gameState.handNumber}-cc-${idx}`}
+                                  style={getDealOriginStyle(`b1-${idx}`, (2 - idx) * 10, -26)}
+                                  className="animate-community-slide-in"
+                                >
+                                  <FlippableCard
+                                    card={liveCard}
+                                    size="sm"
+                                    faceUp={slotState === 'faceup'}
+                                    isRiver={idx === 4}
+                                    settledHighlight={
+                                      idx === 4 &&
+                                      choreography.riverSettled &&
+                                      slotState === 'faceup'
+                                    }
+                                  />
+                                </div>
+                              )}
                             </div>
                           );
                         }
@@ -337,7 +431,11 @@ export function PlayerList() {
                             </div>
                           );
                         }
-                        return <CardView key={idx} card={null} size="sm" />;
+                        return (
+                          <div key={`cc-empty-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
+                            <CardView card={null} size="sm" />
+                          </div>
+                        );
                       })}
                     </div>
                     {hasRabbitCards && (
@@ -466,7 +564,10 @@ export function PlayerList() {
                     {player.stack.toLocaleString('en-US')}
                   </span>
 
-                  <div className="flex shrink-0 items-center gap-[1.5px]">
+                  <div
+                    ref={registerTargetRef(`seat-${player.id}`)}
+                    className="flex shrink-0 items-center gap-[1.5px]"
+                  >
                     {showHoleCards && player.holeCards ? (
                       ([0, 1] as const).map((cardIdx) => {
                         const isDealt =
@@ -480,10 +581,11 @@ export function PlayerList() {
                             key={`${gameState.handNumber}-hc-${cardIdx}`}
                             style={
                               choreography.isDealingHoleCards
-                                ? ({
-                                    '--deal-from-x': `${dealFromX}px`,
-                                    '--deal-from-y': `${dealFromY}px`,
-                                  } as CSSProperties)
+                                ? getDealOriginStyle(
+                                    `seat-${player.id}`,
+                                    dealFromX,
+                                    dealFromY
+                                  )
                                 : undefined
                             }
                             className={
@@ -514,10 +616,11 @@ export function PlayerList() {
                             key={`${gameState.handNumber}-hb-${cardIdx}`}
                             style={
                               choreography.isDealingHoleCards
-                                ? ({
-                                    '--deal-from-x': `${dealFromX}px`,
-                                    '--deal-from-y': `${dealFromY}px`,
-                                  } as CSSProperties)
+                                ? getDealOriginStyle(
+                                    `seat-${player.id}`,
+                                    dealFromX,
+                                    dealFromY
+                                  )
                                 : undefined
                             }
                             className={

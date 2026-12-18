@@ -17,12 +17,16 @@ export type CommunitySlotVisual = 'empty' | 'back' | 'faceup';
 export interface TableChoreographyState {
   /** Keyed by `${playerId}:${cardIndex}` -> true once the card has been dealt */
   dealtHoleKeys: ReadonlySet<string>;
-  /** Keyed by `${playerId}:${cardIndex}` -> true while actively dealing this hand */
+  /** True while hole cards are actively being dealt this hand */
   isDealingHoleCards: boolean;
-  /** Visual state for each of the 5 community card slots */
+  /** Visual state for each of the 5 Board 1 community card slots */
   communitySlots: readonly CommunitySlotVisual[];
-  /** True during the River card's subtle settle highlight */
+  /** Visual state for each of the 5 Run It Twice Board 2 community card slots */
+  secondCommunitySlots: readonly CommunitySlotVisual[];
+  /** True during Board 1 River card's subtle settle highlight */
   riverSettled: boolean;
+  /** True during Board 2 River card's subtle settle highlight */
+  secondRiverSettled: boolean;
   /** True while cards are actively flying from the Deck Stack */
   deckActive: boolean;
 }
@@ -35,61 +39,104 @@ const INITIAL_SLOTS: readonly CommunitySlotVisual[] = [
   'empty',
 ];
 
-export function useTableChoreography(
-  gameState: SanitizedGameState | null,
-  activeMode: string
-): TableChoreographyState {
-  const [dealtHoleKeys, setDealtHoleKeys] = useState<Set<string>>(() => new Set());
-  const [isDealingHoleCards, setIsDealingHoleCards] = useState(false);
-  const [communitySlots, setCommunitySlots] = useState<readonly CommunitySlotVisual[]>(
-    INITIAL_SLOTS
-  );
-  const [riverSettled, setRiverSettled] = useState(false);
-  const [deckActive, setDeckActive] = useState(false);
+function createInitialState(): TableChoreographyState {
+  return {
+    dealtHoleKeys: new Set(),
+    isDealingHoleCards: false,
+    communitySlots: [...INITIAL_SLOTS],
+    secondCommunitySlots: [...INITIAL_SLOTS],
+    riverSettled: false,
+    secondRiverSettled: false,
+    deckActive: false,
+  };
+}
 
-  const prevHandNumberRef = useRef<number>(0);
-  const prevCommunityCountRef = useRef<number>(0);
-  const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+export interface ChoreographyController {
+  getState: () => TableChoreographyState;
+  update: (gameState: SanitizedGameState | null, activeMode: string) => void;
+  dispose: () => void;
+}
 
-  const clearAllTimers = () => {
-    for (const id of timersRef.current) {
-      clearTimeout(id);
-    }
-    timersRef.current = [];
+/**
+ * Pure timer-driven choreography controller with a monotonic timeline queue
+ * (`timelineEndAt`) so rapid P2P bursts or all-in runouts never flip Turn/River
+ * before earlier cards finish dealing and flipping.
+ */
+export function createChoreographyController(
+  onChange: (next: TableChoreographyState) => void,
+  isReducedMotion: () => boolean = prefersReducedMotion
+): ChoreographyController {
+  let state: TableChoreographyState = createInitialState();
+  let prevHandNumber = 0;
+  let prevCommunityCount = 0;
+  let prevSecondCount = 0;
+  let timelineEndAt = 0;
+  let timers: Array<ReturnType<typeof setTimeout>> = [];
+
+  const emit = (patch: Partial<TableChoreographyState>) => {
+    state = { ...state, ...patch };
+    onChange(state);
   };
 
-  useEffect(() => {
-    return () => {
-      clearAllTimers();
-    };
-  }, []);
+  const clearAllTimers = () => {
+    for (const id of timers) {
+      clearTimeout(id);
+    }
+    timers = [];
+  };
 
-  useEffect(() => {
+  const schedule = (fn: () => void, ms: number) => {
+    const id = setTimeout(fn, Math.max(0, ms));
+    timers.push(id);
+  };
+
+  const setSlot = (
+    board: 'primary' | 'second',
+    slotIdx: number,
+    visual: CommunitySlotVisual
+  ) => {
+    const current =
+      board === 'primary' ? state.communitySlots : state.secondCommunitySlots;
+    const copy = [...current];
+    copy[slotIdx] = visual;
+    if (board === 'primary') {
+      emit({ communitySlots: copy });
+    } else {
+      emit({ secondCommunitySlots: copy });
+    }
+  };
+
+  const reset = () => {
+    clearAllTimers();
+    prevHandNumber = 0;
+    prevCommunityCount = 0;
+    prevSecondCount = 0;
+    timelineEndAt = 0;
+    state = createInitialState();
+    onChange(state);
+  };
+
+  const update = (gameState: SanitizedGameState | null, activeMode: string) => {
     if (!gameState || activeMode === 'lobby') {
-      clearAllTimers();
-      prevHandNumberRef.current = 0;
-      prevCommunityCountRef.current = 0;
-      setDealtHoleKeys(new Set());
-      setIsDealingHoleCards(false);
-      setCommunitySlots(INITIAL_SLOTS);
-      setRiverSettled(false);
-      setDeckActive(false);
+      reset();
       return;
     }
 
-    const schedule = (fn: () => void, ms: number) => {
-      const id = setTimeout(fn, ms);
-      timersRef.current.push(id);
-    };
-
-    const reduced = prefersReducedMotion();
-    const handChanged = gameState.handNumber !== prevHandNumberRef.current;
+    const reduced = isReducedMotion();
+    const handChanged = gameState.handNumber !== prevHandNumber;
 
     if (handChanged) {
       clearAllTimers();
-      prevHandNumberRef.current = gameState.handNumber;
-      prevCommunityCountRef.current = 0;
-      setRiverSettled(false);
+      prevHandNumber = gameState.handNumber;
+      prevCommunityCount = 0;
+      prevSecondCount = 0;
+      timelineEndAt = 0;
+      emit({
+        communitySlots: [...INITIAL_SLOTS],
+        secondCommunitySlots: [...INITIAL_SLOTS],
+        riverSettled: false,
+        secondRiverSettled: false,
+      });
 
       if (gameState.handNumber > 0) {
         const plan = computeHoleDealOrder(
@@ -104,168 +151,226 @@ export function useTableChoreography(
           for (const step of plan.steps) {
             allKeys.add(`${step.playerId}:${step.cardIndex}`);
           }
-          setDealtHoleKeys(allKeys);
-          setIsDealingHoleCards(false);
-          setDeckActive(false);
-          playDeal();
+          emit({
+            dealtHoleKeys: allKeys,
+            isDealingHoleCards: false,
+            deckActive: false,
+          });
+          if (plan.steps.length > 0) {
+            playDeal();
+          }
         } else {
-          setDealtHoleKeys(new Set());
-          setIsDealingHoleCards(true);
-          setDeckActive(true);
+          const now = Date.now();
+          timelineEndAt = now + plan.totalDurationMs;
+          emit({
+            dealtHoleKeys: new Set(),
+            isDealingHoleCards: true,
+            deckActive: true,
+          });
 
           for (const step of plan.steps) {
             schedule(() => {
               playDeal();
-              setDealtHoleKeys((prev) => {
-                const next = new Set(prev);
-                next.add(`${step.playerId}:${step.cardIndex}`);
-                return next;
-              });
+              const nextKeys = new Set(state.dealtHoleKeys);
+              nextKeys.add(`${step.playerId}:${step.cardIndex}`);
+              emit({ dealtHoleKeys: nextKeys });
             }, step.delayMs);
           }
 
           schedule(() => {
-            setIsDealingHoleCards(false);
-            setDeckActive(false);
+            emit({
+              isDealingHoleCards: false,
+              deckActive: Date.now() < timelineEndAt - 10,
+            });
           }, plan.totalDurationMs);
         }
       } else {
-        setDealtHoleKeys(new Set());
-        setIsDealingHoleCards(false);
-        setDeckActive(false);
+        emit({
+          dealtHoleKeys: new Set(),
+          isDealingHoleCards: false,
+          deckActive: false,
+        });
       }
     }
 
-    const prevCount = prevCommunityCountRef.current;
     const nextCount = gameState.communityCards.length;
+    const nextSecondCount = gameState.secondBoard?.length ?? 0;
 
-    if (nextCount === 0) {
-      setCommunitySlots(INITIAL_SLOTS);
-      setRiverSettled(false);
-      prevCommunityCountRef.current = 0;
+    if (nextCount === 0 && nextSecondCount === 0) {
+      if (prevCommunityCount !== 0 || prevSecondCount !== 0) {
+        prevCommunityCount = 0;
+        prevSecondCount = 0;
+        emit({
+          communitySlots: [...INITIAL_SLOTS],
+          secondCommunitySlots: [...INITIAL_SLOTS],
+          riverSettled: false,
+          secondRiverSettled: false,
+        });
+      }
       return;
     }
 
-    if (nextCount > prevCount) {
-      prevCommunityCountRef.current = nextCount;
+    const hasPrimaryDelta = nextCount > prevCommunityCount;
+    const hasSecondDelta = nextSecondCount > prevSecondCount;
+    if (!hasPrimaryDelta && !hasSecondDelta) {
+      return;
+    }
 
-      if (reduced) {
-        setCommunitySlots(
-          [0, 1, 2, 3, 4].map((idx) => (idx < nextCount ? 'faceup' : 'empty'))
-        );
-        if (prevCount < 5 && nextCount >= 5) {
-          playRiverSettle();
-        } else {
-          playCardFlip();
-        }
-        return;
+    const prevCount = prevCommunityCount;
+    const prevSec = prevSecondCount;
+    prevCommunityCount = Math.max(prevCommunityCount, nextCount);
+    prevSecondCount = Math.max(prevSecondCount, nextSecondCount);
+
+    if (reduced) {
+      timelineEndAt = 0;
+      emit({
+        communitySlots: [0, 1, 2, 3, 4].map((idx) =>
+          idx < nextCount ? 'faceup' : 'empty'
+        ),
+        secondCommunitySlots: [0, 1, 2, 3, 4].map((idx) =>
+          idx < nextSecondCount ? 'faceup' : 'empty'
+        ),
+        deckActive: false,
+      });
+      if ((prevCount < 5 && nextCount >= 5) || (prevSec < 5 && nextSecondCount >= 5)) {
+        playRiverSettle();
+      } else {
+        playCardFlip();
       }
+      return;
+    }
 
-      const activePlayersCount = gameState.players.filter(
-        (p) => p.status === 'active'
-      ).length;
-      const runoutSuspense =
-        activePlayersCount <= 1 ? ALL_IN_RUNOUT_SUSPENSE_MS : 0;
+    const now = Date.now();
+    // Monotonic queue: never overlap or overtake previously scheduled hole/street animations
+    let cursorMs = Math.max(0, timelineEndAt - now);
 
-      let cursorMs = 0;
+    const activePlayersCount = gameState.players.filter(
+      (p) => p.status === 'active'
+    ).length;
+    const runoutSuspense =
+      activePlayersCount <= 1 ? ALL_IN_RUNOUT_SUSPENSE_MS : 0;
 
-      // Flop sequence (slots 0, 1, 2)
-      if (prevCount < 3 && nextCount >= 3) {
-        playDealerKnock();
-        setDeckActive(true);
+    const scheduleStreetSet = (
+      board: 'primary' | 'second',
+      fromCount: number,
+      toCount: number,
+      withDealerKnock: boolean
+    ) => {
+      // Flop (slots 0, 1, 2)
+      if (fromCount < 3 && toCount >= 3) {
+        const flopStart = cursorMs;
+        if (withDealerKnock) {
+          schedule(() => playDealerKnock(), flopStart);
+        }
+        const slideOffset = withDealerKnock ? 200 : 60;
+        const flipOffset = withDealerKnock ? 360 : 220;
 
-        // Slide 3 card backs out from deck stack
         [0, 1, 2].forEach((slotIdx, i) => {
           schedule(() => {
             if (i === 0) playDeal();
-            setCommunitySlots((prev) => {
-              const copy = [...prev];
-              copy[slotIdx] = 'back';
-              return copy;
-            });
-          }, 200 + i * 40);
+            setSlot(board, slotIdx, 'back');
+          }, flopStart + slideOffset + i * 40);
         });
 
-        // Sequential 3D flips staggered 90ms apart
         [0, 1, 2].forEach((slotIdx, i) => {
           schedule(() => {
             playCardFlip();
-            setCommunitySlots((prev) => {
-              const copy = [...prev];
-              copy[slotIdx] = 'faceup';
-              return copy;
-            });
-          }, 360 + i * 90);
+            setSlot(board, slotIdx, 'faceup');
+          }, flopStart + flipOffset + i * 90);
         });
 
-        cursorMs = 820;
+        cursorMs = flopStart + (withDealerKnock ? 820 : 660);
       }
 
-      // Turn sequence (slot 3)
-      if (prevCount <= 3 && nextCount >= 4) {
+      // Turn (slot 3)
+      if (fromCount <= 3 && toCount >= 4) {
         const turnStart = cursorMs + runoutSuspense;
-        setDeckActive(true);
-
         schedule(() => {
           playDeal();
-          setCommunitySlots((prev) => {
-            const copy = [...prev];
-            copy[3] = 'back';
-            return copy;
-          });
+          setSlot(board, 3, 'back');
         }, turnStart);
 
         schedule(() => {
           playCardFlip();
-          setCommunitySlots((prev) => {
-            const copy = [...prev];
-            copy[3] = 'faceup';
-            return copy;
-          });
+          setSlot(board, 3, 'faceup');
         }, turnStart + 160);
 
         cursorMs = turnStart + 460;
       }
 
-      // River sequence (slot 4)
-      if (prevCount <= 4 && nextCount >= 5) {
+      // River (slot 4)
+      if (fromCount <= 4 && toCount >= 5) {
         const riverStart = cursorMs;
         const dramaticBeat = 120 + runoutSuspense;
-        setDeckActive(true);
 
         schedule(() => {
           playDeal();
-          setCommunitySlots((prev) => {
-            const copy = [...prev];
-            copy[4] = 'back';
-            return copy;
-          });
+          setSlot(board, 4, 'back');
         }, riverStart);
 
         schedule(() => {
           playRiverSettle();
-          setCommunitySlots((prev) => {
-            const copy = [...prev];
-            copy[4] = 'faceup';
-            return copy;
-          });
-          setRiverSettled(true);
+          setSlot(board, 4, 'faceup');
+          if (board === 'primary') {
+            emit({ riverSettled: true });
+          } else {
+            emit({ secondRiverSettled: true });
+          }
         }, riverStart + 160 + dramaticBeat);
 
         cursorMs = riverStart + 160 + dramaticBeat + 380;
       }
+    };
 
-      schedule(() => {
-        setDeckActive(false);
-      }, cursorMs);
+    emit({ deckActive: true });
+
+    if (hasPrimaryDelta) {
+      scheduleStreetSet('primary', prevCount, nextCount, true);
     }
-  }, [gameState, activeMode]);
+    if (hasSecondDelta) {
+      scheduleStreetSet('second', prevSec, nextSecondCount, !hasPrimaryDelta);
+    }
+
+    timelineEndAt = now + cursorMs;
+    schedule(() => {
+      if (Date.now() >= timelineEndAt - 10) {
+        emit({ deckActive: false });
+      }
+    }, cursorMs);
+  };
 
   return {
-    dealtHoleKeys,
-    isDealingHoleCards,
-    communitySlots,
-    riverSettled,
-    deckActive,
+    getState: () => state,
+    update,
+    dispose: () => {
+      clearAllTimers();
+      timelineEndAt = 0;
+    },
   };
+}
+
+export function useTableChoreography(
+  gameState: SanitizedGameState | null,
+  activeMode: string
+): TableChoreographyState {
+  const [state, setState] = useState<TableChoreographyState>(createInitialState);
+  const controllerRef = useRef<ChoreographyController | null>(null);
+
+  if (!controllerRef.current) {
+    controllerRef.current = createChoreographyController((next) => {
+      setState(next);
+    });
+  }
+
+  useEffect(() => {
+    return () => {
+      controllerRef.current?.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    controllerRef.current?.update(gameState, activeMode);
+  }, [gameState, activeMode]);
+
+  return state;
 }

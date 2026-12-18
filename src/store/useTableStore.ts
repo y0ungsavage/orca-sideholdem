@@ -489,6 +489,27 @@ function sanitizePlayerName(rawName: unknown, peerId: string): string {
   return cleaned || `玩家-${peerId.slice(0, 4)}`;
 }
 
+export function shouldAutoDealNextHand(
+  mode: GameMode,
+  state: Pick<SanitizedGameState, 'phase' | 'tournamentWinnerId' | 'players'>,
+  localPlayerId: string
+): boolean {
+  if (mode !== 'solo' || state.phase !== 'showdown') {
+    return false;
+  }
+  if (state.tournamentWinnerId !== null) {
+    return false;
+  }
+  const me = state.players.find((p) => p.id === localPlayerId);
+  const humanBusted =
+    !me || me.status === 'busted' || me.status === 'sitting_out' || me.stack <= 0;
+  const eligibleCount = state.players.filter(
+    (p) => p.status !== 'sitting_out' && p.status !== 'busted' && p.stack > 0
+  ).length;
+
+  return !humanBusted && eligibleCount >= 2;
+}
+
 export const useTableStore = create<TableStoreState>((set, get) => {
   const pushNotice = (level: RoomNoticeLevel, message: string) => {
     set((s) => ({
@@ -862,26 +883,10 @@ export const useTableStore = create<TableStoreState>((set, get) => {
   const scheduleSoloAutoNextHandIfNeeded = (nextState: SanitizedGameState) => {
     clearAutoNextHandTimer();
     const { mode, localPlayerId } = get();
-    if (mode !== 'solo' || nextState.phase !== 'showdown') {
+    if (!shouldAutoDealNextHand(mode, nextState, localPlayerId)) {
       if (get().autoNextHandDeadlineAt !== null) {
         set({ autoNextHandDeadlineAt: null });
       }
-      return;
-    }
-
-    if (nextState.tournamentWinnerId !== null) {
-      set({ autoNextHandDeadlineAt: null });
-      return;
-    }
-
-    const me = nextState.players.find((p) => p.id === localPlayerId);
-    const humanBusted = !me || me.status === 'busted' || me.status === 'sitting_out' || me.stack <= 0;
-    const eligibleCount = nextState.players.filter(
-      (p) => p.status !== 'sitting_out' && p.status !== 'busted' && p.stack > 0
-    ).length;
-
-    if (humanBusted || eligibleCount < 2) {
-      set({ autoNextHandDeadlineAt: null });
       return;
     }
 
