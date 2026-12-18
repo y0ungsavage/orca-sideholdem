@@ -1278,4 +1278,45 @@ describe('useTableStore', () => {
       )
     ).toBe(true);
   });
+
+  it('disables requestShowCards in solo mode while keeping it active in P2P host and guest modes', () => {
+    // Solo mode: no-op
+    useTableStore.getState().startSoloGame({ botDelayMs: 10 });
+    expect(useTableStore.getState().mode).toBe('solo');
+    useTableStore.getState().requestShowCards();
+    expect(useTableStore.getState().gameState?.revealedPlayerIds).toEqual([]);
+
+    useTableStore.getState().leaveTable();
+
+    // Guest mode: sends SHOW_CARDS_REQUEST to host
+    const netGuest = createSimulatedNetwork();
+    const sentToHost: ProtocolMessage[] = [];
+    const hostRoom = netGuest.makeFactory('host-peer')({ appId: 'test' }, 'side-holdem-v1-SHW1');
+    const [hostSend, hostRecv] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    hostRecv((m) => sentToHost.push(m));
+
+    useTableStore.setState({ localPlayerId: 'guest-me' });
+    useTableStore.getState().joinGuestRoom('SHW1', {
+      roomFactory: netGuest.makeFactory('guest-peer'),
+    });
+    netGuest.connectPeers('host-peer', 'guest-peer');
+
+    const table = createTable({ players: [{ id: 'guest-me', name: 'GuestMe' }] });
+    hostSend(
+      {
+        type: 'STATE_SNAPSHOT',
+        viewerPlayerId: 'guest-me',
+        state: sanitizeStateForPlayer(table, 'guest-me'),
+        sentAt: Date.now(),
+      },
+      'guest-peer'
+    );
+
+    useTableStore.getState().requestShowCards();
+    expect(
+      sentToHost.some(
+        (m) => m.type === 'SHOW_CARDS_REQUEST' && m.playerId === 'guest-me'
+      )
+    ).toBe(true);
+  });
 });

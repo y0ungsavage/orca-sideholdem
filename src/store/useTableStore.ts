@@ -1835,7 +1835,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     requestShowCards: () => {
       const { mode, gameState, localPlayerId } = get();
-      if (!gameState) return;
+      if (mode === 'solo' || !gameState) return;
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
           pushNotice('error', '未连接到房主');

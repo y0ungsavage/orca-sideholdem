@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Eye, Home, Play, RotateCcw } from 'lucide-react';
-import { useTableStore } from '../store/useTableStore';
+import type { SanitizedGameState } from '../engine';
+import { useTableStore, type GameMode } from '../store/useTableStore';
 import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
 import { prefersReducedMotion } from './dealing'; // CHANGED
@@ -8,6 +9,24 @@ import { EMOTE_LIST } from './emotes';
 import { SquidToken } from './SquidToken';
 import { useTableChoreography } from './useTableChoreography';
 import { useTurnCountdown } from './useTurnCountdown';
+
+export function canShowCardsForPlayer(params: {
+  mode: GameMode;
+  gameState: SanitizedGameState;
+  localPlayerId: string;
+  hostOffline: boolean;
+}): boolean {
+  const { mode, gameState, localPlayerId, hostOffline } = params;
+  const endedByFold =
+    gameState.phase === 'showdown' && gameState.showdownResult?.endedByFold === true;
+  return Boolean(
+    mode !== 'solo' &&
+      endedByFold &&
+      !hostOffline &&
+      (gameState.showdownResult?.totalPayouts[localPlayerId] ?? 0) > 0 &&
+      !gameState.revealedPlayerIds.includes(localPlayerId)
+  );
+}
 
 export function ActionBar() {
   const mode = useTableStore((s) => s.mode);
@@ -98,12 +117,12 @@ export function ActionBar() {
 
   const endedByFold =
     gameState.phase === 'showdown' && gameState.showdownResult?.endedByFold === true;
-  const canShowCards = Boolean(
-    endedByFold &&
-      !hostOffline &&
-      (gameState.showdownResult?.totalPayouts[localPlayerId] ?? 0) > 0 &&
-      !gameState.revealedPlayerIds.includes(localPlayerId)
-  );
+  const canShowCards = canShowCardsForPlayer({
+    mode,
+    gameState,
+    localPlayerId,
+    hostOffline,
+  });
   const canRabbitHunt = Boolean(
     endedByFold &&
       !hostOffline &&
