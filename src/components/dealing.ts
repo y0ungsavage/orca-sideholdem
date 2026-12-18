@@ -14,12 +14,18 @@ export interface HoleDealPlan {
   totalDurationMs: number;
 }
 
-export const HOLE_CARD_FLIGHT_MS = 240;
-export const FLOP_TOTAL_MS = 820;
-export const FLOP_WITHOUT_KNOCK_MS = 660; // CHANGED
-export const TURN_TOTAL_MS = 460;
-export const RIVER_TOTAL_MS = 660;
-export const ALL_IN_RUNOUT_SUSPENSE_MS = 150;
+export const HOLE_CARD_FLIGHT_MS = 720;
+export const FLOP_TOTAL_MS = 2460;
+export const FLOP_WITHOUT_KNOCK_MS = 1980;
+export const TURN_TOTAL_MS = 1380;
+export const RIVER_TOTAL_MS = 1980;
+export const ALL_IN_RUNOUT_SUSPENSE_MS = 450;
+
+export function getHoleCardStaggerMs(totalCards: number): number {
+  return totalCards <= 12
+    ? 180
+    : Math.max(108, Math.floor(1860 / Math.max(1, totalCards - 1)));
+}
 
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -77,10 +83,7 @@ export function computeHoleDealOrder(
   }
 
   const totalCards = clockwisePlayers.length * 2;
-  const staggerMs =
-    totalCards <= 12
-      ? 60
-      : Math.max(36, Math.floor(620 / Math.max(1, totalCards - 1)));
+  const staggerMs = getHoleCardStaggerMs(totalCards);
 
   const steps: DealStep[] = [];
   let orderIndex = 0;
@@ -153,10 +156,7 @@ export function getTransitionAnimationDurationMs(
   let holeMs = 0;
   if (!sameHand && next.handNumber > 0 && next.eligiblePlayersCount > 0) {
     const totalCards = next.eligiblePlayersCount * 2;
-    const staggerMs =
-      totalCards <= 12
-        ? 60
-        : Math.max(36, Math.floor(620 / Math.max(1, totalCards - 1)));
+    const staggerMs = getHoleCardStaggerMs(totalCards);
     holeMs = (totalCards - 1) * staggerMs + HOLE_CARD_FLIGHT_MS;
   }
 

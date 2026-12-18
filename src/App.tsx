@@ -14,6 +14,10 @@ import { ChampionOverlay } from './components/ChampionOverlay';
 import { Lobby } from './components/Lobby';
 import { PlayerList } from './components/PlayerList';
 import { TableHeader } from './components/TableHeader';
+import {
+  TableChoreographyContext,
+  useTableChoreography,
+} from './components/useTableChoreography';
 import { useTableStore } from './store/useTableStore';
 
 const NOTICE_STYLES = {
@@ -34,6 +38,7 @@ export function App() {
 
   const prevActionKeyRef = useRef<string | null>(null);
   const prevActivePlayerRef = useRef<string | null>(null);
+  const choreography = useTableChoreography(gameState, mode);
 
   useEffect(() => {
     void initSettings();
@@ -140,12 +145,14 @@ export function App() {
           <Lobby />
         </main>
       ) : (
-        <div className="flex h-full min-h-0 flex-col overflow-hidden">
-          <TableHeader />
-          <PlayerList />
-          <ActionBar />
-          {showChampionOverlay && <ChampionOverlay />}
-        </div>
+        <TableChoreographyContext.Provider value={choreography}>
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+            <TableHeader />
+            <PlayerList />
+            <ActionBar />
+            {showChampionOverlay && <ChampionOverlay />}
+          </div>
+        </TableChoreographyContext.Provider>
       )}
     </div>
   );

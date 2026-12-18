@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_IN_RUNOUT_SUSPENSE_MS,
   FLOP_TOTAL_MS,
+  FLOP_WITHOUT_KNOCK_MS,
   HOLE_CARD_FLIGHT_MS,
   RIVER_TOTAL_MS,
   TURN_TOTAL_MS,
@@ -35,7 +36,7 @@ describe('computeHoleDealOrder', () => {
       ['p0', 1],
     ]);
     expect(plan.totalDurationMs).toBeGreaterThanOrEqual(HOLE_CARD_FLIGHT_MS);
-    expect(plan.totalDurationMs).toBeLessThanOrEqual(950);
+    expect(plan.totalDurationMs).toBeLessThanOrEqual(2850);
   });
 
   it('handles heads-up where dealer is Small Blind', () => {
@@ -54,7 +55,7 @@ describe('computeHoleDealOrder', () => {
     ]);
   });
 
-  it('caps total deal duration under ~900ms even at 9-handed tables', () => {
+  it('caps total deal duration under ~2700ms even at 9-handed tables', () => {
     const players = Array.from({ length: 9 }, (_, i) => ({
       id: `p${i}`,
       seatIndex: i,
@@ -65,12 +66,19 @@ describe('computeHoleDealOrder', () => {
 
     const plan = computeHoleDealOrder(players, 9, 1, 0);
     expect(plan.steps).toHaveLength(18);
-    expect(plan.totalDurationMs).toBeLessThanOrEqual(900);
+    expect(plan.totalDurationMs).toBeLessThanOrEqual(2700);
   });
 });
 
 describe('getTransitionAnimationDurationMs', () => {
-  it('returns hole deal duration on new hand and street durations on Flop/Turn/River', () => {
+  it('uses 3x dealing and street animation durations', () => {
+    expect(HOLE_CARD_FLIGHT_MS).toBe(720);
+    expect(FLOP_TOTAL_MS).toBe(2460);
+    expect(FLOP_WITHOUT_KNOCK_MS).toBe(1980);
+    expect(TURN_TOTAL_MS).toBe(1380);
+    expect(RIVER_TOTAL_MS).toBe(1980);
+    expect(ALL_IN_RUNOUT_SUSPENSE_MS).toBe(450);
+
     const holeMs = getTransitionAnimationDurationMs(null, {
       handNumber: 1,
       phase: 'preflop',
@@ -78,8 +86,8 @@ describe('getTransitionAnimationDurationMs', () => {
       activePlayersCount: 5,
       eligiblePlayersCount: 5,
     });
-    expect(holeMs).toBeGreaterThan(500);
-    expect(holeMs).toBeLessThanOrEqual(900);
+    expect(holeMs).toBeGreaterThan(1500);
+    expect(holeMs).toBeLessThanOrEqual(2700);
 
     const flopMs = getTransitionAnimationDurationMs(
       { handNumber: 1, phase: 'preflop', communityCardsCount: 0, activePlayersCount: 3, eligiblePlayersCount: 5 },

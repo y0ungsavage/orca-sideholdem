@@ -420,7 +420,23 @@ body,
 }
 
 .animate-deal-card-fly {
-  animation: deal-card-fly 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: deal-card-fly 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes hole-card-reveal {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.92);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-hole-card-reveal {
+  animation: hole-card-reveal 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -439,7 +455,7 @@ body,
 }
 
 .animate-community-slide-in {
-  animation: community-slide-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: community-slide-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -449,11 +465,11 @@ body,
 
 .card-3d-inner {
   transform-style: preserve-3d;
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 840ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .card-3d-inner.is-river {
-  transition: transform 360ms cubic-bezier(0.18, 0.9, 0.32, 1);
+  transition: transform 1080ms cubic-bezier(0.18, 0.9, 0.32, 1);
 }
 
 .card-3d-inner.is-face-down {
@@ -486,11 +502,12 @@ body,
 }
 
 .animate-river-settle {
-  animation: river-settle-glow 650ms ease-out forwards;
+  animation: river-settle-glow 1950ms ease-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-deal-card-fly,
+  .animate-hole-card-reveal,
   .animate-community-slide-in,
   .animate-river-settle {
     animation: none !important;

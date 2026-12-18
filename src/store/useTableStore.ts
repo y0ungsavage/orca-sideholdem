@@ -81,8 +81,6 @@ export const STACK_DEPTH_OPTIONS = [100, 200, 250] as const;
 export type StackDepthBB = (typeof STACK_DEPTH_OPTIONS)[number];
 
 export const P2P_TURN_TIMEOUT_MS = 25_000;
-export const SOLO_AUTO_DEAL_FOLD_MS = 1_500;
-export const SOLO_AUTO_DEAL_SHOWDOWN_MS = 3_200;
 export const EMOTE_DURATION_MS = 3_000;
 export const EMOTE_COOLDOWN_MS = 2_000;
 const MAX_HAND_LOG_ENTRIES = 150;
@@ -230,7 +228,6 @@ interface RuntimeContext {
   transport: P2PTransport | null;
   botTimerId: ReturnType<typeof setTimeout> | null;
   turnTimerId: ReturnType<typeof setTimeout> | null;
-  autoNextHandTimerId: ReturnType<typeof setTimeout> | null;
   guestTimeoutId: ReturnType<typeof setTimeout> | null;
   botDelayOverrideMs: number | null;
   animationLockUntil: number;
@@ -250,7 +247,6 @@ const runtime: RuntimeContext = {
   transport: null,
   botTimerId: null,
   turnTimerId: null,
-  autoNextHandTimerId: null,
   guestTimeoutId: null,
   botDelayOverrideMs: null,
   animationLockUntil: 0,
@@ -279,13 +275,6 @@ function clearTurnTimer(): void {
   }
 }
 
-function clearAutoNextHandTimer(): void {
-  if (runtime.autoNextHandTimerId !== null) {
-    clearTimeout(runtime.autoNextHandTimerId);
-    runtime.autoNextHandTimerId = null;
-  }
-}
-
 function clearEmoteTimers(): void {
   for (const timerId of runtime.emoteTimerIds.values()) {
     clearTimeout(timerId);
@@ -303,7 +292,6 @@ function clearGuestTimeout(): void {
 function cleanupRuntime(): void {
   clearBotTimer();
   clearTurnTimer();
-  clearAutoNextHandTimer();
   clearEmoteTimers();
   clearGuestTimeout();
   runtime.animationLockUntil = 0;
@@ -349,7 +337,6 @@ export interface TableStoreState {
   preAction: PreActionMode;
   preActionCallSnapshot: number | null;
   turnDeadlineAt: number | null;
-  autoNextHandDeadlineAt: number | null;
   activeEmotes: Record<string, ActiveEmote>;
 
   initSettings: () => Promise<void>;
@@ -487,27 +474,6 @@ function sanitizePlayerName(rawName: unknown, peerId: string): string {
   }
   const cleaned = rawName.replace(/[\r\n\t]/g, ' ').trim().slice(0, 16);
   return cleaned || `玩家-${peerId.slice(0, 4)}`;
-}
-
-export function shouldAutoDealNextHand(
-  mode: GameMode,
-  state: Pick<SanitizedGameState, 'phase' | 'tournamentWinnerId' | 'players'>,
-  localPlayerId: string
-): boolean {
-  if (mode !== 'solo' || state.phase !== 'showdown') {
-    return false;
-  }
-  if (state.tournamentWinnerId !== null) {
-    return false;
-  }
-  const me = state.players.find((p) => p.id === localPlayerId);
-  const humanBusted =
-    !me || me.status === 'busted' || me.status === 'sitting_out' || me.stack <= 0;
-  const eligibleCount = state.players.filter(
-    (p) => p.status !== 'sitting_out' && p.status !== 'busted' && p.stack > 0
-  ).length;
-
-  return !humanBusted && eligibleCount >= 2;
 }
 
 export const useTableStore = create<TableStoreState>((set, get) => {
@@ -882,41 +848,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     ).length,
   });
 
-  const scheduleSoloAutoNextHandIfNeeded = (nextState: SanitizedGameState) => {
-    clearAutoNextHandTimer();
-    const { mode, localPlayerId } = get();
-    if (!shouldAutoDealNextHand(mode, nextState, localPlayerId)) {
-      if (get().autoNextHandDeadlineAt !== null) {
-        set({ autoNextHandDeadlineAt: null });
-      }
-      return;
-    }
-
-    const settlementMs = nextState.showdownResult?.endedByFold // CHANGED
-      ? SOLO_AUTO_DEAL_FOLD_MS
-      : SOLO_AUTO_DEAL_SHOWDOWN_MS;
-    const expectedHandNumber = nextState.handNumber;
-    const now = Date.now(); // CHANGED
-    const delayMs = settlementMs + Math.max(0, runtime.animationLockUntil - now);
-    const deadline = now + delayMs;
-    set({ autoNextHandDeadlineAt: deadline });
-
-    runtime.autoNextHandTimerId = setTimeout(() => {
-      runtime.autoNextHandTimerId = null;
-      const current = get();
-      const latest = runtime.authoritativeState;
-      if (
-        current.mode !== 'solo' ||
-        !latest ||
-        latest.handNumber !== expectedHandNumber ||
-        latest.phase !== 'showdown'
-      ) {
-        return;
-      }
-      current.startNextHand();
-    }, delayMs);
-  };
-
   const syncAuthoritativeState = (nextState: GameState) => {
     runtime.authoritativeState = nextState;
     const { localPlayerId, mode, gameState: prevState } = get();
@@ -941,7 +872,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     recordTransitionLogsAndLedger(prevState, sanitizedForLocal);
     notifySquidSettlementIfNeeded(prevState, sanitizedForLocal);
     scheduleTurnTimerForHost(sanitizedForLocal);
-    scheduleSoloAutoNextHandIfNeeded(sanitizedForLocal);
 
     if (mode === 'host' && runtime.transport) {
       const sentAt = Date.now();
@@ -1406,7 +1336,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     preAction: null,
     preActionCallSnapshot: null,
     turnDeadlineAt: null,
-    autoNextHandDeadlineAt: null,
     activeEmotes: {},
 
     initSettings: async () => {
@@ -1523,7 +1452,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
-        autoNextHandDeadlineAt: null,
         activeEmotes: {},
       });
       syncAuthoritativeState(started);
@@ -1589,7 +1517,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
-        autoNextHandDeadlineAt: null,
         activeEmotes: {},
       });
       syncAuthoritativeState(initialTable);
@@ -1721,7 +1648,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
-        autoNextHandDeadlineAt: null,
         activeEmotes: {},
       });
     },
@@ -1785,7 +1711,6 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
-        autoNextHandDeadlineAt: null,
         activeEmotes: {},
       });
       syncAuthoritativeState(nextTable);
@@ -1806,14 +1731,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
-        autoNextHandDeadlineAt: null,
         activeEmotes: {},
       });
     },
 
     startNextHand: () => {
-      clearAutoNextHandTimer();
-      set({ autoNextHandDeadlineAt: null });
       const { mode, gameState, localPlayerId } = get();
       if (mode === 'guest') {
         if (runtime.transport && runtime.hostPeerId) {

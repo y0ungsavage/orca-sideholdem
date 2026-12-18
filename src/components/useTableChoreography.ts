@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   playCardFlip,
   playDeal,
@@ -127,6 +127,12 @@ export function createChoreographyController(
     }
 
     const reduced = isReducedMotion();
+    const isInitialMidHandJoin =
+      prevHandNumber === 0 &&
+      gameState.handNumber > 0 &&
+      (gameState.phase !== 'preflop' ||
+        gameState.communityCards.length > 0 ||
+        gameState.lastAction !== null);
     const handChanged = gameState.handNumber !== prevHandNumber;
 
     if (handChanged) {
@@ -150,7 +156,7 @@ export function createChoreographyController(
           gameState.dealerSeatIndex
         );
 
-        if (reduced || plan.steps.length === 0) {
+        if (reduced || isInitialMidHandJoin || plan.steps.length === 0) {
           const allKeys = new Set<string>();
           for (const step of plan.steps) {
             allKeys.add(`${step.playerId}:${step.cardIndex}`);
@@ -266,21 +272,21 @@ export function createChoreographyController(
         if (withDealerKnock) {
           schedule(() => playDealerKnock(), flopStart);
         }
-        const slideOffset = withDealerKnock ? 200 : 60;
-        const flipOffset = withDealerKnock ? 360 : 220;
+        const slideOffset = withDealerKnock ? 600 : 180;
+        const flipOffset = withDealerKnock ? 1080 : 660;
 
         [0, 1, 2].forEach((slotIdx, i) => {
           schedule(() => {
             if (i === 0) playDeal();
             setSlot(board, slotIdx, 'back');
-          }, flopStart + slideOffset + i * 40);
+          }, flopStart + slideOffset + i * 120);
         });
 
         [0, 1, 2].forEach((slotIdx, i) => {
           schedule(() => {
             playCardFlip();
             setSlot(board, slotIdx, 'faceup');
-          }, flopStart + flipOffset + i * 90);
+          }, flopStart + flipOffset + i * 270);
         });
 
         cursorMs = flopStart + (withDealerKnock ? FLOP_TOTAL_MS : FLOP_WITHOUT_KNOCK_MS); // CHANGED
@@ -297,7 +303,7 @@ export function createChoreographyController(
         schedule(() => {
           playCardFlip();
           setSlot(board, 3, 'faceup');
-        }, turnStart + 160);
+        }, turnStart + 480);
 
         cursorMs = turnStart + TURN_TOTAL_MS; // CHANGED
       }
@@ -305,7 +311,7 @@ export function createChoreographyController(
       // River (slot 4)
       if (fromCount <= 4 && toCount >= 5) {
         const riverStart = cursorMs;
-        const dramaticBeat = 120 + runoutSuspense;
+        const dramaticBeat = 360 + runoutSuspense;
 
         schedule(() => {
           playDeal();
@@ -320,7 +326,7 @@ export function createChoreographyController(
           } else {
             emit({ secondRiverSettled: true });
           }
-        }, riverStart + 160 + dramaticBeat);
+        }, riverStart + 480 + dramaticBeat);
 
         cursorMs = riverStart + RIVER_TOTAL_MS + runoutSuspense; // CHANGED
       }
@@ -354,14 +360,18 @@ export function createChoreographyController(
   };
 }
 
+export const TableChoreographyContext =
+  createContext<TableChoreographyState | null>(null);
+
 export function useTableChoreography(
   gameState: SanitizedGameState | null,
   activeMode: string
 ): TableChoreographyState {
+  const shared = useContext(TableChoreographyContext);
   const [state, setState] = useState<TableChoreographyState>(createInitialState);
   const controllerRef = useRef<ChoreographyController | null>(null);
 
-  if (!controllerRef.current) {
+  if (!shared && !controllerRef.current) {
     controllerRef.current = createChoreographyController((next) => {
       setState(next);
     });
@@ -374,8 +384,9 @@ export function useTableChoreography(
   }, []);
 
   useEffect(() => {
+    if (shared) return;
     controllerRef.current?.update(gameState, activeMode);
-  }, [gameState, activeMode]);
+  }, [shared, gameState, activeMode]);
 
-  return state;
+  return shared ?? state;
 }

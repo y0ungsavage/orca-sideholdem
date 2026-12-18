@@ -3,10 +3,14 @@ import * as React from 'react'; // CHANGED
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Card, SanitizedGameState } from '../../engine/types';
 import * as tableStore from '../../store/useTableStore';
+import { ActionBar } from '../ActionBar';
 import { FlippableCard } from '../CardView';
 import { PlayerList } from '../PlayerList';
 import * as choreography from '../useTableChoreography';
-import { createChoreographyController } from '../useTableChoreography';
+import {
+  TableChoreographyContext,
+  createChoreographyController,
+} from '../useTableChoreography';
 
 vi.mock('react', async (importOriginal) => ({ // CHANGED
   ...await importOriginal<typeof React>(),
@@ -132,9 +136,9 @@ describe('createChoreographyController monotonic queue', () => {
       () => false
     );
 
-    // Hand 1 preflop deal
+    // Hand 1 preflop deal (2-handed: 3 * 180 + 720 = 1260ms)
     controller.update(makeState({ handNumber: 1, phase: 'preflop', communityCards: [] }), 'solo');
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1500);
 
     // Rapid burst: Flop at t=0, Turn at t=115ms, River at t=150ms
     const flop = [makeCard('2'), makeCard('7', 'hearts'), makeCard('9', 'clubs')];
@@ -147,9 +151,9 @@ describe('createChoreographyController monotonic queue', () => {
     vi.advanceTimersByTime(35);
     controller.update(makeState({ phase: 'river', communityCards: river }), 'host');
 
-    // Run through the entire timeline in 20ms increments and assert strict monotonic order
-    for (let t = 0; t < 2500; t += 20) {
-      vi.advanceTimersByTime(20);
+    // Run through the entire 3x timeline in 50ms increments and assert strict monotonic order
+    for (let t = 0; t < 6500; t += 50) {
+      vi.advanceTimersByTime(50);
       const slots = controller.getState().communitySlots;
       if (slots[3] === 'faceup') {
         expect(slots[2]).toBe('faceup');
@@ -177,7 +181,7 @@ describe('createChoreographyController monotonic queue', () => {
     const controller = createChoreographyController(() => {}, () => false);
 
     controller.update(makeState({ handNumber: 1, phase: 'preflop', communityCards: [] }), 'solo');
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1500);
 
     const board1 = [
       makeCard('2'),
@@ -203,7 +207,7 @@ describe('createChoreographyController monotonic queue', () => {
       'solo'
     );
 
-    vi.advanceTimersByTime(5000);
+    vi.advanceTimersByTime(14000);
     expect(controller.getState().communitySlots).toEqual([
       'faceup',
       'faceup',
@@ -253,7 +257,7 @@ describe('createChoreographyController monotonic queue', () => {
     ];
     try {
       controller.update(gameState, 'solo');
-      vi.advanceTimersByTime(2_000);
+      vi.advanceTimersByTime(2_600);
       flopSettled = true;
       const before = renderFlop();
       expect(before).toHaveLength(3);
@@ -272,4 +276,65 @@ describe('createChoreographyController monotonic queue', () => {
     }
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('reveals human player hole cards one-by-one in ActionBar as each card is dealt', () => {
+    const controller = createChoreographyController(() => {}, () => false);
+    const gameState = makeState({ handNumber: 1, phase: 'preflop', communityCards: [] });
+    const initialStore = tableStore.useTableStore.getState();
+    const storeSpy = vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+      select({
+        ...initialStore,
+        mode: 'solo',
+        localPlayerId: 'p0',
+        gameState,
+      })
+    );
+
+    const renderActionBar = () =>
+      renderToStaticMarkup(
+        React.createElement(
+          TableChoreographyContext.Provider,
+          { value: controller.getState() },
+          React.createElement(ActionBar)
+        )
+      );
+
+    try {
+      // p1 (SB) is dealt at t=0ms, p0 (Hero) card 1 at t=180ms, p1 card 2 at t=360ms, p0 card 2 at t=540ms
+      controller.update(gameState, 'solo');
+      const htmlAt0 = renderActionBar();
+      expect(htmlAt0).not.toContain('aria-label="♠A"');
+      expect(htmlAt0).not.toContain('aria-label="♠K"');
+
+      vi.advanceTimersByTime(180);
+      const htmlAfterRound1 = renderActionBar();
+      expect(htmlAfterRound1).toContain('aria-label="♠A"');
+      expect(htmlAfterRound1).not.toContain('aria-label="♠K"');
+
+      vi.advanceTimersByTime(360);
+      const htmlAfterRound2 = renderActionBar();
+      expect(htmlAfterRound2).toContain('aria-label="♠A"');
+      expect(htmlAfterRound2).toContain('aria-label="♠K"');
+    } finally {
+      controller.dispose();
+      storeSpy.mockRestore();
+    }
+  });
+
+  it.each([false, true])(
+    'shows both human hole cards immediately on reduced-motion (%s) or mid-hand join',
+    (reduced) => {
+      const controller = createChoreographyController(() => {}, () => reduced);
+      const flop = [makeCard('2'), makeCard('7', 'hearts'), makeCard('9', 'clubs')];
+      const gameState = reduced
+        ? makeState({ handNumber: 1, phase: 'preflop', communityCards: [] })
+        : makeState({ handNumber: 2, phase: 'flop', communityCards: flop });
+
+      controller.update(gameState, 'guest');
+      expect(controller.getState().isDealingHoleCards).toBe(false);
+      expect(controller.getState().dealtHoleKeys.has('p0:0')).toBe(true);
+      expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(true);
+      controller.dispose();
+    }
+  );
 });

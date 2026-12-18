@@ -5,6 +5,7 @@ import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
 import { EMOTE_LIST } from './emotes';
 import { SquidToken } from './SquidToken';
+import { useTableChoreography } from './useTableChoreography';
 import { useTurnCountdown } from './useTurnCountdown';
 
 export function ActionBar() {
@@ -14,7 +15,6 @@ export function ActionBar() {
   const hostOffline = useTableStore((s) => s.hostOffline);
   const preAction = useTableStore((s) => s.preAction);
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
-  const autoNextHandDeadlineAt = useTableStore((s) => s.autoNextHandDeadlineAt);
   const performAction = useTableStore((s) => s.performAction);
   const startNextHand = useTableStore((s) => s.startNextHand);
   const requestRebuy = useTableStore((s) => s.requestRebuy);
@@ -45,9 +45,7 @@ export function ActionBar() {
       !hostOffline
   );
   const countdown = useTurnCountdown(isHeroTurnDeadline ? turnDeadlineAt : null);
-  const autoDealCountdown = useTurnCountdown(
-    mode === 'solo' ? autoNextHandDeadlineAt : null
-  );
+  const choreography = useTableChoreography(gameState, mode);
 
   useEffect(() => {
     setBetTarget(minSlider);
@@ -179,21 +177,24 @@ export function ActionBar() {
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex shrink-0 items-center gap-1">
-              {me?.holeCards ? (
-                <>
-                  <div className={holeAuraClass}>
-                    <CardView card={me.holeCards[0]} size="lg" />
+              {([0, 1] as const).map((cardIdx) => {
+                const card = me?.holeCards?.[cardIdx] ?? null;
+                const isDealt = Boolean(
+                  card &&
+                    (!choreography.isDealingHoleCards ||
+                      choreography.dealtHoleKeys.has(`${localPlayerId}:${cardIdx}`))
+                );
+                return isDealt && card ? (
+                  <div
+                    key={`${gameState.handNumber}:${cardIdx}`}
+                    className={`${holeAuraClass} animate-hole-card-reveal`}
+                  >
+                    <CardView card={card} size="lg" />
                   </div>
-                  <div className={holeAuraClass}>
-                    <CardView card={me.holeCards[1]} size="lg" />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <CardView size="lg" />
-                  <CardView size="lg" />
-                </>
-              )}
+                ) : (
+                  <CardView key={`empty:${cardIdx}`} size="lg" />
+                );
+              })}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -314,13 +315,7 @@ export function ActionBar() {
                   className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  <span>
-                    {gameState.handNumber === 0
-                      ? '开始发牌'
-                      : autoDealCountdown
-                        ? `下一手 (${autoDealCountdown.remainingSec}s)`
-                        : '下一手'}
-                  </span>
+                  <span>{gameState.handNumber === 0 ? '开始发牌' : '下一手'}</span>
                 </button>
               )}
             </div>
