@@ -21,6 +21,7 @@ export type CommunitySlotVisual = 'empty' | 'back' | 'faceup';
 
 export interface EliminationBannerState {
   key: string;
+  playerIds: readonly string[];
   playerNames: readonly string[];
   displayText: string;
 }
@@ -125,9 +126,9 @@ export function createChoreographyController(
   let prevSecondCount = 0;
   let timelineEndAt = 0;
   let timers: Array<ReturnType<typeof setTimeout>> = [];
-  let elimInitialized = false;
-  let knownEliminatedIds = new Set<string>();
+  let knownPlayerEliminated = new Map<string, boolean>();
   let elimTimers: Array<ReturnType<typeof setTimeout>> = [];
+  let pendingElimPlayers: Array<{ id: string; name: string }> = [];
 
   const emit = (patch: Partial<TableChoreographyState>) => {
     state = { ...state, ...patch };
@@ -146,6 +147,7 @@ export function createChoreographyController(
       clearTimeout(id);
     }
     elimTimers = [];
+    pendingElimPlayers = [];
   };
 
   const schedule = (fn: () => void, ms: number) => {
@@ -182,10 +184,72 @@ export function createChoreographyController(
     prevCommunityCount = 0;
     prevSecondCount = 0;
     timelineEndAt = 0;
-    elimInitialized = false;
-    knownEliminatedIds = new Set();
+    knownPlayerEliminated = new Map();
     state = createInitialState();
     onChange(state);
+  };
+
+  const pruneReboughtEliminationFx = (
+    reboughtSet: ReadonlySet<string>,
+    localPlayerId: string
+  ) => {
+    if (pendingElimPlayers.length > 0) {
+      pendingElimPlayers = pendingElimPlayers.filter((p) => !reboughtSet.has(p.id));
+      if (pendingElimPlayers.length === 0) {
+        clearElimTimers();
+      }
+    }
+
+    const hasActiveIds = Array.from(state.newlyEliminatedIds).some((id) =>
+      reboughtSet.has(id)
+    );
+    const hasBannerMatch = Boolean(
+      state.eliminationBanner?.playerIds.some((id) => reboughtSet.has(id))
+    );
+    const clearLocalVignette = Boolean(
+      state.localEliminatedVignette && localPlayerId && reboughtSet.has(localPlayerId)
+    );
+
+    if (!hasActiveIds && !hasBannerMatch && !clearLocalVignette) {
+      return;
+    }
+
+    const nextIds = new Set(
+      Array.from(state.newlyEliminatedIds).filter((id) => !reboughtSet.has(id))
+    );
+
+    let nextBanner = state.eliminationBanner;
+    if (nextBanner && hasBannerMatch) {
+      const remainingIds: string[] = [];
+      const remainingNames: string[] = [];
+      nextBanner.playerIds.forEach((id, idx) => {
+        if (!reboughtSet.has(id)) {
+          remainingIds.push(id);
+          remainingNames.push(nextBanner!.playerNames[idx] ?? '');
+        }
+      });
+      nextBanner =
+        remainingIds.length > 0
+          ? {
+              key: nextBanner.key,
+              playerIds: remainingIds,
+              playerNames: remainingNames,
+              displayText: formatEliminationNames(remainingNames),
+            }
+          : null;
+    }
+
+    const nextVignette = clearLocalVignette ? false : state.localEliminatedVignette;
+
+    if (nextIds.size === 0 && nextBanner === null && !nextVignette) {
+      clearElimTimers();
+    }
+
+    emit({
+      newlyEliminatedIds: nextIds,
+      eliminationBanner: nextBanner,
+      localEliminatedVignette: nextVignette,
+    });
   };
 
   const processEliminations = (
@@ -193,42 +257,59 @@ export function createChoreographyController(
     localPlayerId: string,
     reduced: boolean
   ) => {
-    const currentlyEliminated = gameState.players.filter((p) =>
-      isPlayerEliminated(p, gameState.phase)
-    );
-    const currentElimSet = new Set(currentlyEliminated.map((p) => p.id));
+    const nextKnown = new Map<string, boolean>();
+    const newlyEliminated: Array<{ id: string; name: string }> = [];
+    const reboughtIds = new Set<string>();
 
-    if (!elimInitialized) {
-      elimInitialized = true;
-      knownEliminatedIds = currentElimSet;
-      return;
+    for (const p of gameState.players) {
+      const isElim = isPlayerEliminated(p, gameState.phase);
+      const prevElim = knownPlayerEliminated.get(p.id);
+      nextKnown.set(p.id, isElim);
+
+      // Only trigger when a previously tracked active/non-busted seat transitions to eliminated
+      if (prevElim === false && isElim) {
+        newlyEliminated.push({ id: p.id, name: p.name });
+      } else if (prevElim === true && !isElim) {
+        reboughtIds.add(p.id);
+      }
     }
 
-    const newlyEliminated = currentlyEliminated.filter(
-      (p) => !knownEliminatedIds.has(p.id)
-    );
-    knownEliminatedIds = currentElimSet;
+    knownPlayerEliminated = nextKnown;
+
+    if (reboughtIds.size > 0) {
+      pruneReboughtEliminationFx(reboughtIds, localPlayerId);
+    }
 
     if (newlyEliminated.length === 0) {
       return;
     }
 
+    clearElimTimers();
+    pendingElimPlayers = newlyEliminated;
+
     const triggerEliminationFx = () => {
+      const targets = pendingElimPlayers;
+      pendingElimPlayers = [];
+      if (targets.length === 0) {
+        return;
+      }
+
       playElimination();
       if (isReducedMotion()) {
         return;
       }
 
-      clearElimTimers();
-      const elimIds = new Set(newlyEliminated.map((p) => p.id));
+      const elimIds = new Set(targets.map((p) => p.id));
       const hasLocal = Boolean(localPlayerId && elimIds.has(localPlayerId));
-      const names = newlyEliminated.map((p) => p.name);
-      const bannerKey = `elim-${gameState.handNumber}-${newlyEliminated.map((p) => p.id).join(',')}`;
+      const ids = targets.map((p) => p.id);
+      const names = targets.map((p) => p.name);
+      const bannerKey = `elim-${gameState.handNumber}-${ids.join(',')}`;
 
       emit({
         newlyEliminatedIds: elimIds,
         eliminationBanner: {
           key: bannerKey,
+          playerIds: ids,
           playerNames: names,
           displayText: formatEliminationNames(names),
         },

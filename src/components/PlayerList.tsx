@@ -481,7 +481,7 @@ export function PlayerList() {
 
               {/* Opponent Seat Pill */}
               <div
-                className={`relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 ${
+                className={`seat-elim-transition relative w-[78px] rounded-xl border px-1.5 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 motion-reduce:transition-none ${
                   isNewlyEliminated ? 'animate-seat-elim-pulse ' : ''
                 }${
                   isEliminated
@@ -703,7 +703,7 @@ export function PlayerList() {
             )}
 
             <div
-              className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 ${
+              className={`seat-elim-transition relative flex items-center gap-1.5 rounded-full border px-3 py-1 backdrop-blur-md transition-[filter,opacity,border-color,background-color] duration-200 motion-reduce:transition-none ${
                 heroNewlyEliminated ? 'animate-seat-elim-pulse ' : ''
               }${
                 heroEliminated

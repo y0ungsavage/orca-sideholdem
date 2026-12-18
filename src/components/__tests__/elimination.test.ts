@@ -396,9 +396,126 @@ describe('Plan C player elimination choreography', () => {
       expect(html).toContain('ELIMINATED');
       expect(html).not.toContain('animate-elim-crimson-slash');
       expect(html).not.toContain('animate-elim-stamp-in');
+      expect(html).toContain('motion-reduce:transition-none');
     } finally {
       controller.dispose();
       hooks.forEach((h) => h.mockRestore());
+    }
+  });
+
+  it('does NOT trigger elimination FX or SFX when a previously unseen seat appears already busted', () => {
+    const playElimSpy = vi.spyOn(soundEngine, 'playElimination').mockImplementation(() => {});
+    const controller = createChoreographyController(() => {}, () => false);
+
+    try {
+      // Initial state only has Hero and Alice (both active)
+      controller.update(
+        makeState({
+          handNumber: 1,
+          phase: 'preflop',
+          players: [
+            makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 5000 }),
+            makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, isBot: true, stack: 5000, holeCards: null }),
+          ],
+        }),
+        'guest',
+        1,
+        'p0'
+      );
+      vi.advanceTimersByTime(2000);
+      expect(playElimSpy).not.toHaveBeenCalled();
+
+      // A previously unseen seat (Bob, p2) appears already busted on a later snapshot
+      controller.update(
+        makeState({
+          handNumber: 1,
+          phase: 'showdown',
+          players: [
+            makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 5000 }),
+            makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, isBot: true, stack: 5000, holeCards: null }),
+            makePlayer({ id: 'p2', name: 'Bob', seatIndex: 2, isBot: true, stack: 0, status: 'busted', holeCards: null }),
+          ],
+        }),
+        'guest',
+        1,
+        'p0'
+      );
+      vi.advanceTimersByTime(2000);
+      expect(playElimSpy).not.toHaveBeenCalled();
+      expect(controller.getState().newlyEliminatedIds.size).toBe(0);
+      expect(controller.getState().eliminationBanner).toBeNull();
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('immediately clears seat FX, prunes banner, and clears local vignette on same-hand rebuy', () => {
+    const playElimSpy = vi.spyOn(soundEngine, 'playElimination').mockImplementation(() => {});
+    const controller = createChoreographyController(() => {}, () => false);
+
+    try {
+      controller.update(makeState({ handNumber: 1, phase: 'preflop' }), 'solo', 1, 'p0');
+      vi.advanceTimersByTime(2000);
+
+      // Both Hero (p0) and Alice (p1) bust in hand 1 showdown
+      controller.update(
+        makeState({
+          handNumber: 1,
+          phase: 'showdown',
+          players: [
+            makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 0, status: 'busted' }),
+            makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, isBot: true, stack: 0, status: 'busted', holeCards: null }),
+            makePlayer({ id: 'p2', name: 'Bob', seatIndex: 2, isBot: true, stack: 15000, holeCards: null }),
+          ],
+        }),
+        'solo',
+        1,
+        'p0'
+      );
+      expect(playElimSpy).toHaveBeenCalledTimes(1);
+      expect(controller.getState().newlyEliminatedIds).toEqual(new Set(['p0', 'p1']));
+      expect(controller.getState().eliminationBanner?.displayText).toBe('Hero & Alice');
+      expect(controller.getState().localEliminatedVignette).toBe(true);
+
+      // Hero rebuys during the same hand (still handNumber: 1, phase: 'showdown')
+      controller.update(
+        makeState({
+          handNumber: 1,
+          phase: 'showdown',
+          players: [
+            makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 5000, status: 'active' }),
+            makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, isBot: true, stack: 0, status: 'busted', holeCards: null }),
+            makePlayer({ id: 'p2', name: 'Bob', seatIndex: 2, isBot: true, stack: 15000, holeCards: null }),
+          ],
+        }),
+        'solo',
+        1,
+        'p0'
+      );
+      expect(controller.getState().newlyEliminatedIds).toEqual(new Set(['p1']));
+      expect(controller.getState().eliminationBanner?.displayText).toBe('Alice');
+      expect(controller.getState().localEliminatedVignette).toBe(false);
+
+      // Alice also rebuys during the same hand -> banner hides completely
+      controller.update(
+        makeState({
+          handNumber: 1,
+          phase: 'showdown',
+          players: [
+            makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 5000, status: 'active' }),
+            makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, isBot: true, stack: 5000, status: 'active', holeCards: null }),
+            makePlayer({ id: 'p2', name: 'Bob', seatIndex: 2, isBot: true, stack: 15000, holeCards: null }),
+          ],
+        }),
+        'solo',
+        1,
+        'p0'
+      );
+      expect(controller.getState().newlyEliminatedIds.size).toBe(0);
+      expect(controller.getState().eliminationBanner).toBeNull();
+      expect(controller.getState().localEliminatedVignette).toBe(false);
+    } finally {
+      controller.dispose();
     }
   });
 });
