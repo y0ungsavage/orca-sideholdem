@@ -483,12 +483,12 @@ describe('Texas Holdem Core Engine', () => {
     expect(state.lastFullBet).toBe(60);
     expect(state.minRaiseIncrement).toBe(20);
 
-    // p1 and p2 fold
+    // CHANGED: Keep p2 active so reopened betting rights remain legally exercisable.
     state = applyAction(state, 'p1', { type: 'fold' });
-    state = applyAction(state, 'p2', { type: 'fold' });
+    state = applyAction(state, 'p2', { type: 'call' });
 
     // Action returns to p3: cumulative short all-ins (50 then 60) totaled +20 >= minRaiseIncrement,
-    // so p3's betting rights MUST be reopened!
+    // so p3's betting rights MUST be reopened while an active opponent remains!
     expect(state.activePlayerId).toBe('p3');
     const legalP3 = getLegalActions(state, 'p3');
     expect(legalP3.canCall).toBe(true);

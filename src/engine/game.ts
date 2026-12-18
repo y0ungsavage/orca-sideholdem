@@ -1034,17 +1034,23 @@ export function getLegalActions(state: GameState, playerId: string): LegalAction
   const minBet = canBet ? Math.min(player.stack, state.config.bigBlind) : 0;
   const maxBet = canBet ? totalCommitAvailable : 0;
 
+  // CHANGED: A raise needs at least one remaining opponent who can still respond.
+  const hasActiveOpponent = state.players.some(
+    (p) => p.id !== player.id && p.status === 'active' && p.stack > 0
+  );
   const canRaise =
     state.currentHighestBet > 0 &&
     player.stack > toCall &&
-    player.canReopenBetting;
+    player.canReopenBetting &&
+    hasActiveOpponent;
   const minRaiseTo = canRaise
     ? state.currentHighestBet + Math.min(player.stack - toCall, state.minRaiseIncrement) // CHANGED
     : 0;
   const maxRaiseTo = canRaise ? totalCommitAvailable : 0;
 
   const canAllIn =
-    player.stack > 0 && (player.canReopenBetting || player.stack <= toCall);
+    player.stack > 0 &&
+    (player.stack <= toCall || (player.canReopenBetting && hasActiveOpponent)); // CHANGED: Keep exact/short all-in calls, block overcall shoves.
   const allInAmount = canAllIn ? totalCommitAvailable : 0;
 
   const allowedActions: ActionType[] = [];
