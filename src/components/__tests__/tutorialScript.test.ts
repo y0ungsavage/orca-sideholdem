@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyAction, decideBotAction, evaluateBestHand, getCoachAdvice, getLegalActions } from '../../engine';
+import { applyAction, decideBotAction, evaluateBestHand, getCoachAdvice, getLegalActions, submitRunItTwiceVote } from '../../engine';
 import {
   cardKey,
   evaluateHeroLiveHand,
@@ -391,9 +391,19 @@ describe('Tutorial Academy: Live Real-Engine Practice Sandbox (TutorialSandbox)'
       expect(state.phase).toBe('preflop');
 
       let steps = 0;
-      while (state.phase !== 'showdown' && state.activePlayerId) {
+      while (state.phase !== 'showdown') {
         steps++;
         expect(steps).toBeLessThan(100);
+        const prompt = state.runItTwicePrompt;
+        if (prompt && prompt.resolvedRuns === undefined) {
+          for (const id of prompt.eligiblePlayerIds) {
+            if (prompt.votes[id] === undefined) {
+              state = submitRunItTwiceVote(state, id, 1);
+            }
+          }
+          continue;
+        }
+        if (!state.activePlayerId) break;
         const actor = state.activePlayerId;
         if (actor === SANDBOX_HERO_ID) {
           const advice = getCoachAdvice(state, SANDBOX_HERO_ID);

@@ -8,6 +8,7 @@ import {
   getLegalActions,
   rebuyPlayer,
   startHand,
+  submitRunItTwiceVote,
   type CoachAdvice,
   type GameState,
   type GameVariant,
@@ -67,6 +68,20 @@ export function createSandboxTable(variant: GameVariant): GameState {
   return startHand(table);
 }
 
+function autoResolveSandboxRit(state: GameState): GameState {
+  const prompt = state.runItTwicePrompt;
+  if (!prompt || prompt.resolvedRuns !== undefined) {
+    return state;
+  }
+  let next = state;
+  for (const id of prompt.eligiblePlayerIds) {
+    if (prompt.votes[id] === undefined) {
+      next = submitRunItTwiceVote(next, id, 1);
+    }
+  }
+  return next;
+}
+
 interface TutorialSandboxProps {
   onHandCompleted: () => void;
 }
@@ -123,7 +138,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
           return prev;
         }
         const botAction = decideBotAction(prev, actorId);
-        return applyAction(prev, actorId, botAction);
+        return autoResolveSandboxRit(applyAction(prev, actorId, botAction));
       });
     }, 450);
 
@@ -162,7 +177,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
     setAllInHovered(false);
     setSandboxState((prev) => {
       if (prev.activePlayerId !== SANDBOX_HERO_ID) return prev;
-      return applyAction(prev, SANDBOX_HERO_ID, input);
+      return autoResolveSandboxRit(applyAction(prev, SANDBOX_HERO_ID, input));
     });
   };
 

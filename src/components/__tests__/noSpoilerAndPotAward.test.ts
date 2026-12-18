@@ -342,15 +342,28 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
       expect(controller.getState().board1WinnerRevealed).toBe(false);
       expect(controller.getState().board2WinnerRevealed).toBe(false);
 
-      // Right after Board 1 finishes (7170ms), Board 1 winner reveals while Board 2 & settlement stay false
-      vi.advanceTimersByTime(7250);
+      // At Board 1 River flip START (6420ms), Board 1 winner must NOT be revealed yet
+      vi.advanceTimersByTime(6450);
+      expect(controller.getState().board1WinnerRevealed).toBe(false);
+      expect(controller.getState().board2WinnerRevealed).toBe(false);
+      expect(controller.getState().settlementRevealed).toBe(false);
+
+      // After Board 1 River 1080ms flip finishes (7500ms total), Board 1 winner reveals
+      vi.advanceTimersByTime(1100);
       expect(controller.getState().board1WinnerRevealed).toBe(true);
       expect(controller.getState().board2WinnerRevealed).toBe(false);
       expect(controller.getState().settlementRevealed).toBe(false);
       expect(playAwardSpy).not.toHaveBeenCalled();
 
-      // After Board 2 finishes (total 13080ms + 400ms RIT beat = 13480ms), settlement reveals & multi-winner pot award fires
-      vi.advanceTimersByTime(6230);
+      // After Board 2 River 1080ms flip finishes (13420ms total), Board 2 winner pops BEFORE settlementRevealed
+      vi.advanceTimersByTime(6000);
+      expect(controller.getState().board1WinnerRevealed).toBe(true);
+      expect(controller.getState().board2WinnerRevealed).toBe(true);
+      expect(controller.getState().settlementRevealed).toBe(false);
+      expect(playAwardSpy).not.toHaveBeenCalled();
+
+      // After ~380ms Board 2 pop beat (13800ms total), settlement reveals & multi-winner pot award fires
+      vi.advanceTimersByTime(350);
       expect(controller.getState().board1WinnerRevealed).toBe(true);
       expect(controller.getState().board2WinnerRevealed).toBe(true);
       expect(controller.getState().settlementRevealed).toBe(true);
@@ -362,6 +375,45 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
         { playerId: 'p0', amount: 2000, delayMs: 0 },
         { playerId: 'p1', amount: 2000, delayMs: POT_AWARD_STAGGER_MS },
       ]);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('reveals already-settled dual-board showdown immediately on initial snapshot with zero pending timers', () => {
+    const controller = createChoreographyController(() => {}, () => false);
+    try {
+      const settledDualShowdown = makeState({
+        handNumber: 3,
+        phase: 'showdown',
+        communityCards: FIVE_CARDS,
+        secondBoard: SECOND_FIVE_CARDS,
+        players: [
+          makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, stack: 4000, status: 'all_in' }),
+          makePlayer({ id: 'p1', name: 'Alice', seatIndex: 1, stack: 0, status: 'busted' }),
+        ],
+        showdownResult: {
+          endedByFold: false,
+          handResults: [],
+          potPayouts: [],
+          totalPayouts: { p0: 2000 },
+        },
+        secondShowdownResult: {
+          endedByFold: false,
+          handResults: [],
+          potPayouts: [],
+          totalPayouts: { p0: 2000 },
+        },
+      });
+
+      controller.update(settledDualShowdown, 'guest', 1, 'p0');
+      const s = controller.getState();
+      expect(s.communitySlots).toEqual(['faceup', 'faceup', 'faceup', 'faceup', 'faceup']);
+      expect(s.secondCommunitySlots).toEqual(['faceup', 'faceup', 'faceup', 'faceup', 'faceup']);
+      expect(s.board1WinnerRevealed).toBe(true);
+      expect(s.board2WinnerRevealed).toBe(true);
+      expect(s.settlementRevealed).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       controller.dispose();
     }

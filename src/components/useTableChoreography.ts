@@ -89,7 +89,9 @@ export const ELIMINATION_VIGNETTE_MS = 950;
 export const POT_AWARD_FLIGHT_MS = 800;
 export const POT_AWARD_STAGGER_MS = 80;
 export const POT_AWARD_RUNOUT_BEAT_MS = 160;
+export const RIVER_FLIP_DURATION_MS = 1080;
 export const RIT_BOARD1_WINNER_BEAT_MS = 400;
+export const RIT_BOARD2_POP_BEAT_MS = 380;
 
 export function getPlayerPayout(
   gameState: Pick<SanitizedGameState, 'showdownResult' | 'secondShowdownResult'>,
@@ -248,7 +250,8 @@ export function createChoreographyController(
   let prevCommunityCount = 0;
   let prevSecondCount = 0;
   let timelineEndAt = 0;
-  let board1RiverFlipAt = 0;
+  let board1RiverFlipEndAt = 0;
+  let board2RiverFlipEndAt = 0;
   let timers: Array<ReturnType<typeof setTimeout>> = [];
   let knownPlayerEliminated = new Map<string, boolean>();
   let elimTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -484,7 +487,8 @@ export function createChoreographyController(
   const updateBoardAndDeal = (
     gameState: SanitizedGameState,
     dealSeq: number,
-    reduced: boolean
+    reduced: boolean,
+    isInitialShowdownJoin: boolean
   ) => {
     const isInitialMidHandJoin =
       prevHandNumber === 0 &&
@@ -505,7 +509,8 @@ export function createChoreographyController(
       prevCommunityCount = 0;
       prevSecondCount = 0;
       timelineEndAt = 0;
-      board1RiverFlipAt = 0;
+      board1RiverFlipEndAt = 0;
+      board2RiverFlipEndAt = 0;
       revealedHandKey = null;
       awardedHandKey = null;
       emit({
@@ -542,7 +547,7 @@ export function createChoreographyController(
             isDealingHoleCards: false,
             deckActive: false,
           });
-          if (plan.steps.length > 0) {
+          if (plan.steps.length > 0 && !isInitialShowdownJoin) {
             playDeal();
           }
         } else {
@@ -607,8 +612,10 @@ export function createChoreographyController(
     prevCommunityCount = Math.max(prevCommunityCount, nextCount);
     prevSecondCount = Math.max(prevSecondCount, nextSecondCount);
 
-    if (reduced) {
+    if (reduced || isInitialShowdownJoin) {
       timelineEndAt = 0;
+      board1RiverFlipEndAt = 0;
+      board2RiverFlipEndAt = 0;
       emit({
         communitySlots: [0, 1, 2, 3, 4].map((idx) =>
           idx < nextCount ? 'faceup' : 'empty'
@@ -617,11 +624,16 @@ export function createChoreographyController(
           idx < nextSecondCount ? 'faceup' : 'empty'
         ),
         deckActive: false,
+        board1WinnerRevealed: true,
+        board2WinnerRevealed: true,
+        settlementRevealed: true,
       });
-      if ((prevCount < 5 && nextCount >= 5) || (prevSec < 5 && nextSecondCount >= 5)) {
-        playRiverSettle();
-      } else {
-        playCardFlip();
+      if (!isInitialShowdownJoin) {
+        if ((prevCount < 5 && nextCount >= 5) || (prevSec < 5 && nextSecondCount >= 5)) {
+          playRiverSettle();
+        } else {
+          playCardFlip();
+        }
       }
       return;
     }
@@ -689,8 +701,11 @@ export function createChoreographyController(
         const riverStart = cursorMs;
         const dramaticBeat = 360 + runoutSuspense;
         const flipMs = riverStart + 480 + dramaticBeat;
+        const flipEndMs = flipMs + RIVER_FLIP_DURATION_MS;
         if (board === 'primary') {
-          board1RiverFlipAt = now + flipMs;
+          board1RiverFlipEndAt = now + flipEndMs;
+        } else {
+          board2RiverFlipEndAt = now + flipEndMs;
         }
 
         schedule(() => {
@@ -738,6 +753,12 @@ export function createChoreographyController(
         nextSecondCount,
         !hasPrimaryDelta
       );
+      if (board2RiverFlipEndAt > now) {
+        cursorMs = Math.max(
+          cursorMs,
+          board2RiverFlipEndAt - now + RIT_BOARD2_POP_BEAT_MS
+        );
+      }
     }
 
     timelineEndAt = now + cursorMs;
@@ -831,19 +852,32 @@ export function createChoreographyController(
 
     if (pendingBoardMs > 0) {
       const isRunItTwice = gameState.secondBoard !== null;
+      const nowMs = Date.now();
       const board1DelayMs = isRunItTwice
-        ? Math.max(0, board1RiverFlipAt - Date.now())
+        ? Math.max(0, board1RiverFlipEndAt - nowMs)
         : pendingBoardMs;
+      const board2DelayMs = isRunItTwice
+        ? Math.max(0, board2RiverFlipEndAt - nowMs)
+        : pendingBoardMs;
+      const settlementDelayMs = isRunItTwice
+        ? Math.max(pendingBoardMs, board2DelayMs + RIT_BOARD2_POP_BEAT_MS)
+        : pendingBoardMs;
+
       emit({
         settlementRevealed: false,
         board1WinnerRevealed: isRunItTwice ? board1DelayMs === 0 : false,
-        board2WinnerRevealed: false,
+        board2WinnerRevealed: isRunItTwice ? board2DelayMs === 0 : false,
       });
       clearSettlementTimers();
-      if (isRunItTwice && board1DelayMs > 0 && board1DelayMs < pendingBoardMs) {
+      if (isRunItTwice && board1DelayMs > 0 && board1DelayMs < settlementDelayMs) {
         scheduleSettlement(() => {
           emit({ board1WinnerRevealed: true });
         }, board1DelayMs);
+      }
+      if (isRunItTwice && board2DelayMs > 0 && board2DelayMs < settlementDelayMs) {
+        scheduleSettlement(() => {
+          emit({ board2WinnerRevealed: true });
+        }, board2DelayMs);
       }
       scheduleSettlement(() => {
         revealedHandKey = handKey;
@@ -853,7 +887,7 @@ export function createChoreographyController(
           board2WinnerRevealed: true,
         });
         launchPotAward(POT_AWARD_RUNOUT_BEAT_MS);
-      }, pendingBoardMs);
+      }, settlementDelayMs);
       return;
     }
 
@@ -891,8 +925,10 @@ export function createChoreographyController(
       });
     }
     const reduced = isReducedMotion();
-    updateBoardAndDeal(gameState, dealSeq, reduced);
-    processEliminations(gameState, localPlayerId, reduced);
+    updateBoardAndDeal(gameState, dealSeq, reduced, isInitialShowdownJoin);
+    if (!isInitialShowdownJoin) {
+      processEliminations(gameState, localPlayerId, reduced);
+    }
     processSettlementAndPotAward(
       gameState,
       dealSeq,

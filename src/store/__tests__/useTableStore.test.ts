@@ -1461,4 +1461,55 @@ describe('useTableStore', () => {
       useTableStore.getState().notices.some((n) => n.message === '有人选择发 1 次，本局发 1 次')
     ).toBe(true);
   });
+
+  it('defaults disconnected P2P guest to 1 run during pending RIT prompt even if host voted 2', () => {
+    const net = createSimulatedNetwork();
+    useTableStore.setState((s) => ({
+      localPlayerId: 'local-host',
+      settings: { ...s.settings, maxPlayers: 5, fillBotsInHost: false },
+    }));
+    useTableStore.getState().createHostRoom({
+      roomCode: 'RITD',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-RITD');
+    const [guestSend] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'guest-peer');
+    guestSend(
+      {
+        type: 'JOIN_REQUEST',
+        playerId: 'guest-1',
+        playerName: 'GuestOne',
+      },
+      'host-peer'
+    );
+
+    useTableStore.getState().startNextHand();
+    const firstActor = useTableStore.getState().gameState!.activePlayerId!;
+    if (firstActor === 'local-host') {
+      useTableStore.getState().performAction({ type: 'all_in' });
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'call' } },
+        'host-peer'
+      );
+    } else {
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'all_in' } },
+        'host-peer'
+      );
+      useTableStore.getState().performAction({ type: 'call' });
+    }
+
+    // Host votes 2, then guest disconnects without voting -> must resolve to 1 run immediately
+    useTableStore.getState().submitRunItTwiceVote(2);
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+
+    net.disconnectPeer('guest-peer', 'host-peer');
+    const resolved = useTableStore.getState().gameState!;
+    expect(resolved.phase).toBe('showdown');
+    expect(resolved.runItTwicePrompt?.resolvedRuns).toBe(1);
+    expect(resolved.secondBoard).toBeNull();
+  });
 });

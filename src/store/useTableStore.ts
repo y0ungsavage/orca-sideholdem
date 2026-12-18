@@ -1461,6 +1461,18 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         ),
       };
 
+      if (
+        next.runItTwicePrompt &&
+        next.runItTwicePrompt.resolvedRuns === undefined &&
+        next.runItTwicePrompt.eligiblePlayerIds.includes(playerId) &&
+        next.runItTwicePrompt.votes[playerId] === undefined
+      ) {
+        next = engineSubmitRunItTwiceVote(next, playerId, 1);
+        if (next.phase === 'showdown') {
+          next = seatPendingPeersIfPossible(next);
+        }
+      }
+
       if (next.activePlayerId === playerId) {
         const legal = getLegalActions(next, playerId);
         const fallbackAction: PlayerActionInput = legal.canCheck
