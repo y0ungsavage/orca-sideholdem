@@ -55,6 +55,7 @@ export interface WinnerBannerSummary {
   amount: number;
   isSplitPot: boolean;
   isMultiPotSplit: boolean;
+  isOddChipSplit?: boolean; // CHANGED
 }
 
 /**
@@ -63,7 +64,7 @@ export interface WinnerBannerSummary {
  *
  * - Fold wins omit the hand rank (`handNameZh: null`).
  * - Single winners display their truncated name, Chinese hand rank, and payout.
- * - Pure single-pot splits display `平分` with the shared Chinese hand rank and per-winner payout.
+ * - Pure single-pot splits display `平分` with the shared rank and the equal share or odd-chip pot total. // CHANGED
  * - Multi-pot distinct winner sets display `多池` with the main-pot rank (plus `等` when ranks differ)
  *   and the total awarded payout so no side-pot payout is hidden.
  */
@@ -91,8 +92,13 @@ export function buildWinnerSummary(
     };
   }
 
+  const singlePot = result.potPayouts.length === 1 ? result.potPayouts[0] : undefined; // CHANGED
+  const oddChipPot = singlePot?.winnerIds.some((pid) => (singlePot.payouts[pid] ?? 0) !== topAmount) // CHANGED
+    ? singlePot // CHANGED
+    : undefined; // CHANGED
+
   // Single winner on this board
-  if (entries.length === 1) {
+  if (entries.length === 1 && !oddChipPot) { // CHANGED
     const [topPid] = entries[0];
     const topHand = result.handResults.find((hr) => hr.playerId === topPid);
     return {
@@ -143,8 +149,9 @@ export function buildWinnerSummary(
   return {
     names: '平分',
     handNameZh: sharedHand ? translateHandName(sharedHand) : null,
-    amount: topAmount,
+    amount: oddChipPot?.potAmount ?? topAmount, // CHANGED
     isSplitPot: true,
     isMultiPotSplit: false,
+    isOddChipSplit: Boolean(oddChipPot), // CHANGED
   };
 }

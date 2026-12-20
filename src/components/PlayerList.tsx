@@ -129,7 +129,7 @@ function WinnerBadge({
       ? 'shrink-0 font-extrabold text-amber-100'
       : 'shrink-0 font-extrabold text-amber-200';
 
-  const formattedAmount = `+${formatCompactChipAmount(summary.amount)}`;
+  const formattedAmount = `${summary.isOddChipSplit ? '共' : '+'}${formatCompactChipAmount(summary.amount)}`; // CHANGED
 
   if (summary.isSplitPot || summary.isMultiPotSplit) {
     const scopeLabel = summary.isMultiPotSplit ? '多池' : '平分';

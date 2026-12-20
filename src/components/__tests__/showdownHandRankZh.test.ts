@@ -466,6 +466,43 @@ describe('Run It Twice (RIT) staged Board 1 & Board 2 winner capsules', () => {
     expect(html).toContain('+5,088');
   });
 
+  it.each([ // CHANGED
+    ['equal two-way', [1500, 1500], '+1,500'], // CHANGED
+    ['odd-chip two-way', [1501, 1500], '共3,001'], // CHANGED
+    ['odd-chip three-way', [1001, 1000, 1000], '共3,001'], // CHANGED
+    ['one-chip two-way', [1, 0], '共1'], // CHANGED
+    ['extreme odd-chip', [2_000_000_000_000_001, 2_000_000_000_000_000], '共4.0Q'], // CHANGED
+  ])('renders the %s split amount in single-board and RIT capsules', (_, shares, amountLabel) => { // CHANGED
+    const players = shares.map((_, seatIndex) => makePlayer({ id: `p${seatIndex}`, seatIndex })); // CHANGED
+    const winnerIds = players.map((player) => player.id); // CHANGED
+    const payouts = Object.fromEntries(winnerIds.map((id, index) => [id, shares[index]])); // CHANGED
+    const potAmount = shares.reduce((sum, share) => sum + share, 0); // CHANGED
+    const suits = ['spades', 'hearts', 'diamonds'] as const; // CHANGED
+    const showdownResult: ShowdownResult = { // CHANGED
+      endedByFold: false, // CHANGED
+      handResults: players.map((player, index) => ({ // CHANGED
+        playerId: player.id, // CHANGED
+        holeCards: [c('A', suits[index]), c('K', suits[index])], // CHANGED
+        handName: 'Straight', // CHANGED
+        handDescription: '', // CHANGED
+        bestFiveCards: [], // CHANGED
+      })), // CHANGED
+      potPayouts: [{ potId: 'main', potAmount, winnerIds, payouts }], // CHANGED
+      totalPayouts: payouts, // CHANGED
+    }; // CHANGED
+
+    const singleHtml = renderPlayerList(makeState({ players, showdownResult }), makeChoreography()); // CHANGED
+    const ritHtml = renderPlayerList( // CHANGED
+      makeState({ players, secondBoard, showdownResult, secondShowdownResult: showdownResult }), // CHANGED
+      makeChoreography() // CHANGED
+    ); // CHANGED
+    const singleBanner = singleHtml.match(/<div class="mt-0\.5 flex max-w-\[min\(178px,100%\)\][^>]*>.*?<\/div>/)?.[0] ?? ''; // CHANGED
+    const ritBadges = ritHtml.match(/<div class="animate-rit-winner-pop[^>]*>.*?<\/div>/g) ?? []; // CHANGED
+    const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\u00a0/g, ' '); // CHANGED
+    expect.soft(text(singleBanner)).toBe(`平分 · 顺子 ${amountLabel}`); // CHANGED
+    expect(ritBadges.map(text)).toEqual([`1组 平分 · 顺子 ${amountLabel}`, `2组 平分 · 顺子 ${amountLabel}`]); // CHANGED
+  }); // CHANGED
+
   it('handles side-pot multi-winner with multi-pot scope and full awarded payout', () => {
     const players = [
       makePlayer({ id: 'p0', name: 'Alice', seatIndex: 0 }),
