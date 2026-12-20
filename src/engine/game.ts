@@ -953,7 +953,7 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   }
 
   const isFirstHand = next.handNumber === 0;
-  const dealerPlayer = findNextPlayerClockwise(
+  let dealerPlayer = findNextPlayerClockwise(
     next.players,
     next.dealerSeatIndex,
     next.config.maxPlayers,
@@ -962,6 +962,22 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   );
   if (!dealerPlayer) {
     throw new Error('Failed to select dealer');
+  }
+
+  // CHANGED: Poker TDA Rule 36-C — starting heads-up play, adjust the button so
+  // no player posts the big blind twice in a row. The heads-up dealer posts the
+  // small blind, so if the naive button move would give the big blind to the
+  // previous hand's big blind, that player takes the button instead.
+  if (eligible.length === 2 && !isFirstHand && state.bigBlindSeatIndex !== null) {
+    const naiveBigBlind = findNextPlayerClockwise(
+      next.players,
+      dealerPlayer.seatIndex,
+      next.config.maxPlayers,
+      (p) => p.status === 'active'
+    );
+    if (naiveBigBlind && naiveBigBlind.seatIndex === state.bigBlindSeatIndex) {
+      dealerPlayer = naiveBigBlind;
+    }
   }
 
   dealerPlayer.isDealer = true;
@@ -1115,17 +1131,23 @@ export function getLegalActions(state: GameState, playerId: string): LegalAction
   const minBet = canBet ? Math.min(player.stack, state.config.bigBlind) : 0;
   const maxBet = canBet ? totalCommitAvailable : 0;
 
+  // CHANGED: A raise needs at least one remaining opponent who can still respond.
+  const hasActiveOpponent = state.players.some(
+    (p) => p.id !== player.id && p.status === 'active' && p.stack > 0
+  );
   const canRaise =
     state.currentHighestBet > 0 &&
     player.stack > toCall &&
-    player.canReopenBetting;
+    player.canReopenBetting &&
+    hasActiveOpponent;
   const minRaiseTo = canRaise
     ? state.currentHighestBet + Math.min(player.stack - toCall, state.minRaiseIncrement) // CHANGED
     : 0;
   const maxRaiseTo = canRaise ? totalCommitAvailable : 0;
 
   const canAllIn =
-    player.stack > 0 && (player.canReopenBetting || player.stack <= toCall);
+    player.stack > 0 &&
+    (player.stack <= toCall || (player.canReopenBetting && hasActiveOpponent)); // CHANGED: Keep exact/short all-in calls, block overcall shoves.
   const allInAmount = canAllIn ? totalCommitAvailable : 0;
 
   const allowedActions: ActionType[] = [];
