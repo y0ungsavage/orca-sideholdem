@@ -531,7 +531,7 @@ export function ActionBar() {
                   }`}
                 >
                   {isAllInChargeActive && <AllInHoverSparks />}
-                  <span className="relative z-10">All-in</span>
+                  <span className="relative z-10">全下</span>
                 </button>
               )}
             </div>
@@ -588,7 +588,7 @@ export function ActionBar() {
                     }`}
                   >
                     {isAllInChargeActive && <AllInHoverSparks />}
-                    <span className="relative z-10">All-in</span>
+                    <span className="relative z-10">全下</span>
                   </button>
                 </div>
 

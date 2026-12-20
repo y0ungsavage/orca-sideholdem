@@ -52,10 +52,10 @@ const OPPONENT_LAYOUTS: Record<number, SeatPosition[]> = {
     { left: 87, top: 33, betOffsetX: -14, betOffsetY: 38 },
   ],
   4: [
-    { left: 14, top: 68, betOffsetX: 42, betOffsetY: -18 },
+    { left: 14, top: 72, betOffsetX: 42, betOffsetY: -18 },
     { left: 17, top: 18, betOffsetX: 30, betOffsetY: 28 },
     { left: 83, top: 18, betOffsetX: -30, betOffsetY: 28 },
-    { left: 86, top: 68, betOffsetX: -42, betOffsetY: -18 },
+    { left: 86, top: 72, betOffsetX: -42, betOffsetY: -18 },
   ],
   5: [
     { left: 14, top: 68, betOffsetX: 42, betOffsetY: -18 },
@@ -470,8 +470,8 @@ export function PlayerList() {
 
               {/* Center Felt: Watermark + Phase + Pot + 5 Community Cards + Showdown Banner */}
               <div
-                className={`pointer-events-none absolute left-1/2 top-[48%] z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 ${
-                  isRunItTwice ? 'w-[228px] max-w-[calc(100%-16px)]' : 'w-[184px]'
+                className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 ${
+                  isRunItTwice ? 'top-[45%] w-[228px] max-w-[calc(100%-16px)]' : 'top-[48%] w-[184px]'
                 }`}
               >
                 <div className="flex items-center gap-1.5">

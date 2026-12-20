@@ -194,8 +194,8 @@ export function AllInTableVfxOverlay({
           <span className="max-w-[96px] truncate text-[11px] font-bold text-white">
             {playerName}
           </span>
-          <span className="rounded bg-gradient-to-r from-amber-400 to-rose-500 px-1.5 py-0.5 font-mono text-[10px] font-black tracking-wide text-slate-950">
-            ALL-IN
+          <span className="rounded bg-gradient-to-r from-amber-400 to-rose-500 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-slate-950">
+            全下
           </span>
           <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
             {amount.toLocaleString('en-US')} 分

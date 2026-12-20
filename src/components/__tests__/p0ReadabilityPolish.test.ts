@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Card, PlayerState, SanitizedGameState, ShowdownResult } from '../../engine/types';
 import * as tableStore from '../../store/useTableStore';
 import { App, NOTICE_AUTO_DISMISS_MS } from '../../App';
+import { ActionBar } from '../ActionBar';
+import { AllInTableVfxOverlay } from '../AllInVfx';
 import { ChipStack } from '../ChipStack';
 import { PlayerList } from '../PlayerList';
 import * as choreography from '../useTableChoreography';
@@ -261,5 +263,61 @@ describe('P0 table readability & polish', () => {
     expect(html).not.toContain('ELIMINATED');
     expect(html).toContain('全下');
     expect(html).not.toContain('>All-in<');
+
+    const vfxHtml = renderToStaticMarkup(
+      React.createElement(AllInTableVfxOverlay, {
+        vfxKey: 'vfx-1',
+        playerName: 'Phil Ivey',
+        amount: 2500,
+        originLeftPct: 50,
+        originTopPct: 50,
+      })
+    );
+    expect(vfxHtml).toContain('全下');
+    expect(vfxHtml).not.toContain('ALL-IN');
+
+    const initialStore = tableStore.useTableStore.getState();
+    const actionState = makeState({
+      phase: 'flop',
+      secondBoard: null,
+      activePlayerId: 'p0',
+      currentHighestBet: 200,
+      players: [
+        makePlayer({ id: 'p0', name: 'Hero', seatIndex: 0, status: 'active', stack: 150 }),
+        makePlayer({ id: 'p1', name: 'Phil Ivey', seatIndex: 1, isBot: true, status: 'active', stack: 5000, currentBet: 200 }),
+      ],
+    });
+    const storeSpy = vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
+      select({
+        ...initialStore,
+        mode: 'solo',
+        localPlayerId: 'p0',
+        gameState: actionState,
+        getMyLegalActions: () => ({
+          canFold: true,
+          canCheck: false,
+          canCall: false,
+          callAmount: 0,
+          canBet: false,
+          canRaise: false,
+          minBet: 0,
+          maxBet: 0,
+          minRaiseTo: 0,
+          maxRaiseTo: 0,
+          canAllIn: true,
+          allInAmount: 150,
+          canReopenRaise: false,
+          allowedActions: ['fold', 'all_in'],
+        }),
+      })
+    );
+    try {
+      const actionBarHtml = renderToStaticMarkup(React.createElement(ActionBar));
+      expect(actionBarHtml).toContain('全下');
+      expect(actionBarHtml).not.toContain('All-in');
+      expect(actionBarHtml).not.toContain('ALL-IN');
+    } finally {
+      storeSpy.mockRestore();
+    }
   });
 });
