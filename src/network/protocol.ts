@@ -72,6 +72,7 @@ export interface StateSnapshotMessage {
   viewerPlayerId: string;
   state: SanitizedGameState;
   sentAt: number;
+  ritDeadlineAt?: number; // CHANGED: Host-clock deadline for a pending RIT vote.
 }
 
 export type RoomNoticeLevel = 'info' | 'warning' | 'error';
@@ -510,7 +511,13 @@ export function isProtocolMessage(value: unknown): value is ProtocolMessage {
         isNonEmptyString(value.viewerPlayerId) &&
         isSanitizedGameState(value.state) && // CHANGED
         typeof value.sentAt === 'number' &&
-        Number.isFinite(value.sentAt)
+        Number.isFinite(value.sentAt) &&
+        (value.ritDeadlineAt === undefined || // CHANGED
+          (typeof value.ritDeadlineAt === 'number' &&
+            Number.isSafeInteger(value.ritDeadlineAt) &&
+            value.ritDeadlineAt >= 0 &&
+            Number.isSafeInteger(value.sentAt) &&
+            value.sentAt >= 0))
       );
 
     case 'ROOM_NOTICE':

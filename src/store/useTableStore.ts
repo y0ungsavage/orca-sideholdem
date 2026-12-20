@@ -243,6 +243,7 @@ interface RuntimeContext {
   pendingJoins: Map<string, PendingJoinPeer>;
   disconnectedMidHandIds: Set<string>;
   hostPeerId: string | null;
+  guestClockOffsetMs: number | null; // CHANGED
   emoteCooldowns: Map<string, number>;
   emoteTimerIds: Map<string, ReturnType<typeof setTimeout>>;
   lastLoggedActionKey: string | null;
@@ -264,6 +265,7 @@ const runtime: RuntimeContext = {
   pendingJoins: new Map(),
   disconnectedMidHandIds: new Set(),
   hostPeerId: null,
+  guestClockOffsetMs: null, // CHANGED
   emoteCooldowns: new Map(),
   emoteTimerIds: new Map(),
   lastLoggedActionKey: null,
@@ -335,6 +337,7 @@ function cleanupRuntime(): void {
   runtime.pendingJoins.clear();
   runtime.disconnectedMidHandIds.clear();
   runtime.hostPeerId = null;
+  runtime.guestClockOffsetMs = null; // CHANGED
   runtime.emoteCooldowns.clear();
   runtime.lastLoggedActionKey = null;
 }
@@ -980,6 +983,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           viewerPlayerId: peerPlayerId,
           state: snapshot,
           sentAt,
+          ritDeadlineAt: get().runItTwiceDeadlineAt ?? undefined, // CHANGED
         });
       }
     }
@@ -1205,6 +1209,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           viewerPlayerId: mappedPlayerId,
           state: snapshot,
           sentAt: Date.now(),
+          ritDeadlineAt: get().runItTwiceDeadlineAt ?? undefined, // CHANGED
         });
         return;
       }
@@ -1790,7 +1795,25 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 msg.state.runItTwicePrompt.eligiblePlayerIds.includes(localPlayerId) &&
                 msg.state.runItTwicePrompt.votes[localPlayerId] === undefined
             );
-            const prevRitDeadline = get().runItTwiceDeadlineAt;
+            // CHANGED: A replay of the pending vote cannot reopen a settled hand.
+            const sameHand = prevState?.handNumber === msg.state.handNumber;
+            if (isLocalRitPending && sameHand && prevState?.runItTwicePrompt?.resolvedRuns !== undefined) return;
+
+            const previousOffset = runtime.guestClockOffsetMs;
+            if (Number.isSafeInteger(msg.sentAt) && msg.sentAt >= 0) {
+              // The smallest receipt-minus-send sample includes the lowest observed delivery time.
+              const sample = Date.now() - msg.sentAt;
+              runtime.guestClockOffsetMs = Math.min(previousOffset ?? sample, sample);
+            }
+            let ritDeadlineAt = null;
+            if (isLocalRitPending && msg.ritDeadlineAt !== undefined) {
+              // A first pending snapshot has no earlier clock sample. Use wall time,
+              // capped by the host's remaining window at send time.
+              const offset = Math.min(previousOffset ?? 0, runtime.guestClockOffsetMs ?? 0);
+              const deadline = Math.min(msg.ritDeadlineAt, msg.sentAt + RUN_IT_TWICE_TIMEOUT_MS) + offset;
+              const previous = sameHand ? get().runItTwiceDeadlineAt : null;
+              ritDeadlineAt = Math.min(previous ?? deadline, deadline);
+            }
 
             set({
               gameState: msg.state,
@@ -1800,11 +1823,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                   ? Date.now() + P2P_TURN_TIMEOUT_MS
                   : get().turnDeadlineAt
                 : null,
-              runItTwiceDeadlineAt: isLocalRitPending
-                ? prevState?.handNumber === msg.state.handNumber && prevRitDeadline !== null
-                  ? prevRitDeadline
-                  : Date.now() + RUN_IT_TWICE_TIMEOUT_MS
-                : null,
+              runItTwiceDeadlineAt: ritDeadlineAt, // CHANGED
             });
             recordTransitionLogsAndLedger(prevState, msg.state);
             notifyBlindLevelUpIfNeeded(prevState, msg.state);

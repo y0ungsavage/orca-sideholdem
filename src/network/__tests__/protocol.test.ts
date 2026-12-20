@@ -131,6 +131,12 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     const pot = { id: 'main', amount: 30, eligiblePlayerIds: [player.id], isMain: true };
 
     expect(isProtocolMessage({ ...message, state })).toBe(true);
+    // CHANGED: Legacy snapshots can omit timing. Senders must use integer clock values when present.
+    expect(isProtocolMessage({ ...message, state, ritDeadlineAt: 10_100 })).toBe(true);
+    for (const ritDeadlineAt of [-1, Infinity, NaN, 100.5, '10100', null]) {
+      expect(isProtocolMessage({ ...message, state, ritDeadlineAt })).toBe(false);
+    }
+    expect(isProtocolMessage({ ...message, sentAt: 1.5, state, ritDeadlineAt: 10_100 })).toBe(false);
     expect(isProtocolMessage({ ...message, state: sanitizeStateForPlayer(table, 'bot-0') })).toBe(true);
     const invalidStates = {
       'empty state': {},
