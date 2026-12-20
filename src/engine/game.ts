@@ -112,6 +112,15 @@ function cloneState(state: GameState): GameState {
     rabbitCards: state.rabbitCards.map((c) => ({ ...c })),
     secondBoard: state.secondBoard ? state.secondBoard.map((c) => ({ ...c })) : null,
     secondShowdownResult: cloneShowdownResult(state.secondShowdownResult),
+    runItTwicePrompt: state.runItTwicePrompt
+      ? {
+          eligiblePlayerIds: [...state.runItTwicePrompt.eligiblePlayerIds],
+          votes: { ...state.runItTwicePrompt.votes },
+          ...(state.runItTwicePrompt.resolvedRuns !== undefined
+            ? { resolvedRuns: state.runItTwicePrompt.resolvedRuns }
+            : {}),
+        }
+      : null,
   };
 }
 
@@ -337,6 +346,7 @@ export function createTable(options: CreateTableOptions = {}): GameState {
     rabbitCards: [],
     secondBoard: null,
     secondShowdownResult: null,
+    runItTwicePrompt: null,
   };
 }
 
@@ -676,6 +686,51 @@ function resolveShowdown(state: GameState): void {
   finalizeShowdownPayouts(state, result.totalPayouts);
 }
 
+function executeRunItTwiceRunout(
+  state: GameState,
+  contenders: PlayerState[],
+  needed: number
+): void {
+  const sharedBoard = state.communityCards.map((c) => ({ ...c }));
+  const board1Extra = state.deck.slice(0, needed).map((c) => ({ ...c }));
+  const board2Extra = state.deck.slice(needed, needed * 2).map((c) => ({ ...c }));
+  state.deck = state.deck.slice(needed * 2);
+
+  const board1 = [...sharedBoard, ...board1Extra];
+  const board2 = [...sharedBoard, ...board2Extra];
+
+  state.pots = calculatePots(state.players);
+  state.activePlayerId = null;
+  state.phase = 'showdown';
+  state.communityCards = board1;
+  state.secondBoard = board2;
+
+  const board1Result = evaluateShowdownBoard(
+    state,
+    contenders,
+    board1,
+    (pot) => Math.ceil(pot.amount / 2)
+  );
+  const board2Result = evaluateShowdownBoard(
+    state,
+    contenders,
+    board2,
+    (pot) => Math.floor(pot.amount / 2)
+  );
+
+  const combinedPayouts: Record<string, number> = {};
+  for (const [id, amount] of Object.entries(board1Result.totalPayouts)) {
+    combinedPayouts[id] = (combinedPayouts[id] ?? 0) + amount;
+  }
+  for (const [id, amount] of Object.entries(board2Result.totalPayouts)) {
+    combinedPayouts[id] = (combinedPayouts[id] ?? 0) + amount;
+  }
+
+  state.showdownResult = board1Result;
+  state.secondShowdownResult = board2Result;
+  finalizeShowdownPayouts(state, combinedPayouts);
+}
+
 function resolveAllInRunout(state: GameState): void {
   const contenders = state.players.filter(
     (p) => p.status === 'active' || p.status === 'all_in'
@@ -685,47 +740,14 @@ function resolveAllInRunout(state: GameState): void {
   if (
     contenders.length >= 2 &&
     needed > 0 &&
-    state.config.runItTwiceEnabled &&
     state.deck.length >= needed * 2
   ) {
-    const sharedBoard = state.communityCards.map((c) => ({ ...c }));
-    const board1Extra = state.deck.slice(0, needed).map((c) => ({ ...c }));
-    const board2Extra = state.deck.slice(needed, needed * 2).map((c) => ({ ...c }));
-    state.deck = state.deck.slice(needed * 2);
-
-    const board1 = [...sharedBoard, ...board1Extra];
-    const board2 = [...sharedBoard, ...board2Extra];
-
     state.pots = calculatePots(state.players);
     state.activePlayerId = null;
-    state.phase = 'showdown';
-    state.communityCards = board1;
-    state.secondBoard = board2;
-
-    const board1Result = evaluateShowdownBoard(
-      state,
-      contenders,
-      board1,
-      (pot) => Math.ceil(pot.amount / 2)
-    );
-    const board2Result = evaluateShowdownBoard(
-      state,
-      contenders,
-      board2,
-      (pot) => Math.floor(pot.amount / 2)
-    );
-
-    const combinedPayouts: Record<string, number> = {};
-    for (const [id, amount] of Object.entries(board1Result.totalPayouts)) {
-      combinedPayouts[id] = (combinedPayouts[id] ?? 0) + amount;
-    }
-    for (const [id, amount] of Object.entries(board2Result.totalPayouts)) {
-      combinedPayouts[id] = (combinedPayouts[id] ?? 0) + amount;
-    }
-
-    state.showdownResult = board1Result;
-    state.secondShowdownResult = board2Result;
-    finalizeShowdownPayouts(state, combinedPayouts);
+    state.runItTwicePrompt = {
+      eligiblePlayerIds: contenders.map((p) => p.id),
+      votes: {},
+    };
     return;
   }
 
@@ -733,6 +755,63 @@ function resolveAllInRunout(state: GameState): void {
     dealCommunityCards(state, needed);
   }
   resolveShowdown(state);
+}
+
+/**
+ * Records a contender's Run It Twice vote (1 or 2 runs) during an all-in runout pause.
+ * Resolves to 2 runs only when all eligible contenders unanimously vote 2; any vote for 1 runs once.
+ */
+export function submitRunItTwiceVote(
+  state: GameState,
+  playerId: string,
+  runs: 1 | 2
+): GameState {
+  const prompt = state.runItTwicePrompt;
+  if (!prompt || prompt.resolvedRuns !== undefined) {
+    throw new Error('No active Run It Twice vote is pending');
+  }
+  if (runs !== 1 && runs !== 2) {
+    throw new Error(`Invalid Run It Twice vote: ${String(runs)}`);
+  }
+  if (!prompt.eligiblePlayerIds.includes(playerId)) {
+    throw new Error(`Player ${playerId} is not eligible to vote for Run It Twice`);
+  }
+  if (prompt.votes[playerId] !== undefined) {
+    return state;
+  }
+
+  const next = cloneState(state);
+  const nextPrompt = next.runItTwicePrompt!;
+  nextPrompt.votes[playerId] = runs;
+
+  const allVoted = nextPrompt.eligiblePlayerIds.every(
+    (id) => nextPrompt.votes[id] !== undefined
+  );
+  if (!allVoted) {
+    return next;
+  }
+
+  const unanimousTwo = nextPrompt.eligiblePlayerIds.every(
+    (id) => nextPrompt.votes[id] === 2
+  );
+  const resolvedRuns: 1 | 2 = unanimousTwo ? 2 : 1;
+  nextPrompt.resolvedRuns = resolvedRuns;
+
+  const contenders = next.players.filter(
+    (p) => p.status === 'active' || p.status === 'all_in'
+  );
+  const needed = 5 - next.communityCards.length;
+
+  if (resolvedRuns === 2 && contenders.length >= 2 && needed > 0 && next.deck.length >= needed * 2) {
+    executeRunItTwiceRunout(next, contenders, needed);
+  } else {
+    if (needed > 0) {
+      dealCommunityCards(next, needed);
+    }
+    resolveShowdown(next);
+  }
+
+  return next;
 }
 
 function dealCommunityCards(state: GameState, count: number): void {
@@ -980,6 +1059,7 @@ export function startHand(state: GameState, rng: Rng = Math.random): GameState {
   next.rabbitCards = [];
   next.secondBoard = null;
   next.secondShowdownResult = null;
+  next.runItTwicePrompt = null;
   next.pots = calculatePots(next.players);
 
   const activePlayers = next.players.filter((p) => p.status === 'active');
@@ -1029,6 +1109,7 @@ export function getLegalActions(state: GameState, playerId: string): LegalAction
   if (
     state.phase === 'waiting' ||
     state.phase === 'showdown' ||
+    (state.runItTwicePrompt !== null && state.runItTwicePrompt.resolvedRuns === undefined) ||
     state.activePlayerId !== playerId
   ) {
     return empty;
@@ -1143,6 +1224,9 @@ export function applyAction(
 ): GameState {
   if (state.phase === 'waiting' || state.phase === 'showdown') {
     throw new Error(`Cannot apply action in phase "${state.phase}"`);
+  }
+  if (state.runItTwicePrompt !== null && state.runItTwicePrompt.resolvedRuns === undefined) {
+    throw new Error('Cannot apply action while waiting for Run It Twice votes');
   }
   if (state.activePlayerId !== playerId) {
     throw new Error(`Not ${playerId}'s turn (active: ${state.activePlayerId})`);

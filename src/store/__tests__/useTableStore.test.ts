@@ -483,6 +483,7 @@ describe('useTableStore', () => {
         rabbitCards: [],
         secondBoard: null,
         secondShowdownResult: null,
+        runItTwicePrompt: null,
       },
     });
 
@@ -1393,5 +1394,286 @@ describe('useTableStore', () => {
         (m) => m.type === 'SHOW_CARDS_REQUEST' && m.playerId === 'guest-me'
       )
     ).toBe(true);
+  });
+
+  it('handles P2P RUN_IT_TWICE_VOTE with 10s timeout defaulting to 1', () => {
+    vi.useFakeTimers();
+
+    // P2P Host/Guest: 10s timeout defaults unvoted human to 1
+    const net = createSimulatedNetwork();
+    useTableStore.setState((s) => ({
+      localPlayerId: 'local-host',
+      settings: { ...s.settings, maxPlayers: 5, fillBotsInHost: false },
+    }));
+    useTableStore.getState().createHostRoom({
+      roomCode: 'RIT1',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-RIT1');
+    const [guestSend] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'guest-peer');
+    guestSend(
+      {
+        type: 'JOIN_REQUEST',
+        playerId: 'guest-1',
+        playerName: 'GuestOne',
+      },
+      'host-peer'
+    );
+
+    useTableStore.getState().startNextHand();
+    const firstActor = useTableStore.getState().gameState!.activePlayerId!;
+    if (firstActor === 'local-host') {
+      useTableStore.getState().performAction({ type: 'all_in' });
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'call' } },
+        'host-peer'
+      );
+    } else {
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'all_in' } },
+        'host-peer'
+      );
+      useTableStore.getState().performAction({ type: 'call' });
+    }
+
+    expect(useTableStore.getState().gameState?.runItTwicePrompt?.eligiblePlayerIds).toEqual([
+      'local-host',
+      'guest-1',
+    ]);
+    expect(useTableStore.getState().runItTwiceDeadlineAt).not.toBeNull();
+
+    // Guest votes 2, Host times out after 10s -> Host defaults to 1 -> runs once!
+    guestSend(
+      { type: 'RUN_IT_TWICE_VOTE', playerId: 'guest-1', handNumber: 1, runs: 2 },
+      'host-peer'
+    );
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+
+    vi.advanceTimersByTime(10_000);
+    expect(useTableStore.getState().gameState?.phase).toBe('showdown');
+    expect(useTableStore.getState().gameState?.runItTwicePrompt?.resolvedRuns).toBe(1);
+    expect(useTableStore.getState().gameState?.secondBoard).toBeNull();
+    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+    expect(
+      useTableStore.getState().notices.some((n) => n.message === '有人选择发 1 次，本局发 1 次')
+    ).toBe(true);
+  });
+
+  // CHANGED: Capture actual host output before switching the singleton store to guest.
+  function capturePendingRit() {
+    const net = createSimulatedNetwork();
+    useTableStore.setState((s) => ({ settings: { ...s.settings, mode: 'cash' } }));
+    useTableStore.getState().createHostRoom({ roomCode: 'RITC', roomFactory: net.makeFactory('host-peer') });
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-RITC');
+    const [guestSend, guestReceive] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    const snapshots: Extract<ProtocolMessage, { type: 'STATE_SNAPSHOT' }>[] = [];
+    const replies: Extract<ProtocolMessage, { type: 'RIT_TIMING_REPLY' }>[] = [];
+    guestReceive((msg) => {
+      if (msg.type === 'STATE_SNAPSHOT') snapshots.push(msg);
+      if (msg.type === 'RIT_TIMING_REPLY') replies.push(msg);
+    });
+    net.connectPeers('host-peer', 'guest-peer');
+    guestSend({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest' }, 'host-peer');
+    const waiting = snapshots.at(-1)!;
+    useTableStore.getState().startNextHand();
+    const hostActsFirst = useTableStore.getState().gameState!.activePlayerId === 'local-host';
+    if (hostActsFirst) useTableStore.getState().performAction({ type: 'all_in' });
+    guestSend({
+      type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1,
+      action: { type: hostActsFirst ? 'call' : 'all_in' },
+    }, 'host-peer');
+    if (!hostActsFirst) useTableStore.getState().performAction({ type: 'call' });
+    const pending = snapshots.at(-1)!;
+    return { waiting, pending, guestSend, snapshots, replies };
+  }
+
+  function connectRitGuest() {
+    useTableStore.getState().leaveTable();
+    const net = createSimulatedNetwork();
+    const [hostSend, hostReceive] = net.makeFactory('host-peer')({ appId: 'test' }, 'side-holdem-v1-RITC')
+      .makeAction<ProtocolMessage>('sh-msg-v1');
+    const [otherSend] = net.makeFactory('other-peer')({ appId: 'test' }, 'side-holdem-v1-RITC')
+      .makeAction<ProtocolMessage>('sh-msg-v1');
+    const outgoing: ProtocolMessage[] = [];
+    hostReceive((msg) => outgoing.push(msg));
+    useTableStore.setState({ localPlayerId: 'guest-1' });
+    useTableStore.getState().joinGuestRoom('RITC', { roomFactory: net.makeFactory('guest-peer') });
+    return { net, hostSend, otherSend, outgoing };
+  }
+
+  it.each([[0, true], [60_000, true], [60_000, false], [-60_000, false]] as const)(
+    'bounds RIT time with asymmetric delivery and clock offset %i (prior snapshot %s)', (offset, hasPrior) => {
+      const { waiting, pending, guestSend, snapshots, replies } = capturePendingRit();
+      const request = {
+        type: 'RIT_TIMING_REQUEST', requestId: pending.sequence!,
+        handNumber: 1, ritDeadlineAt: pending.ritDeadlineAt!,
+      } as const;
+      expect(pending.ritDeadlineAt).toBe(useTableStore.getState().runItTwiceDeadlineAt);
+      vi.advanceTimersByTime(2_000);
+      guestSend({ ...request, handNumber: 0 }, 'host-peer');
+      expect(replies).toEqual([]);
+      guestSend(request, 'host-peer');
+      expect(replies).toEqual([{ type: 'RIT_TIMING_REPLY', requestId: request.requestId, remainingMs: 8_000 }]);
+      guestSend({ type: 'JOIN_REQUEST', playerId: 'guest-1', playerName: 'Guest' }, 'host-peer');
+      const resync = snapshots.at(-1)!;
+      expect(resync.ritDeadlineAt).toBe(pending.ritDeadlineAt);
+      vi.advanceTimersByTime(7_999);
+      expect(useTableStore.getState().gameState?.runItTwicePrompt?.resolvedRuns).toBeUndefined();
+      vi.advanceTimersByTime(1);
+      const settled = snapshots.at(-1)!;
+
+      const { hostSend, otherSend, outgoing } = connectRitGuest();
+      vi.setSystemTime(pending.sentAt + offset + 1_500);
+      if (hasPrior) hostSend(waiting, 'guest-peer');
+      hostSend(pending, 'guest-peer');
+      expect(outgoing).toEqual([request]);
+      expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+      vi.advanceTimersByTime(2_000);
+      otherSend(replies[0], 'guest-peer');
+      hostSend({ ...replies[0], requestId: request.requestId + 1 }, 'guest-peer');
+      expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+      hostSend(replies[0], 'guest-peer');
+      const bound = performance.now() + 6_000;
+      expect(useTableStore.getState().runItTwiceDeadlineAt).toBe(bound);
+      vi.setSystemTime(Date.now() + 120_000);
+      hostSend(resync, 'guest-peer');
+      hostSend(pending, 'guest-peer');
+      hostSend({ ...replies[0], remainingMs: 10_000 }, 'guest-peer');
+      expect(outgoing).toEqual([request]);
+      expect(useTableStore.getState().runItTwiceDeadlineAt).toBe(bound);
+      hostSend(settled, 'guest-peer');
+      hostSend(pending, 'guest-peer');
+      expect(useTableStore.getState().gameState?.runItTwicePrompt?.resolvedRuns).toBe(1);
+      expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+    },
+  );
+
+  it('keeps votes available when an RIT timing reply provides no positive bound', () => {
+    const { pending } = capturePendingRit();
+    const { hostSend, outgoing } = connectRitGuest();
+    hostSend(pending, 'guest-peer');
+    vi.advanceTimersByTime(2_000);
+    const reply = { type: 'RIT_TIMING_REPLY', requestId: pending.sequence!, remainingMs: 1_900 } as const;
+    hostSend(reply, 'guest-peer');
+    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+    useTableStore.getState().submitRunItTwiceVote(2);
+    expect(outgoing.at(-1)).toMatchObject({ type: 'RUN_IT_TWICE_VOTE', handNumber: 1, runs: 2 });
+    hostSend({ ...reply, remainingMs: 10_000 }, 'guest-peer');
+    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+  });
+
+  it('orders RIT snapshots across acknowledgement, next hand, restart and host rebinding', () => {
+    const { waiting, pending, guestSend, snapshots } = capturePendingRit();
+    guestSend({ type: 'RUN_IT_TWICE_VOTE', playerId: 'guest-1', handNumber: 1, runs: 2 }, 'host-peer');
+    const ack = snapshots.at(-1)!;
+    expect(ack.sentAt).toBe(pending.sentAt);
+    vi.advanceTimersByTime(10_000);
+    const settled = snapshots.at(-1)!;
+    const busted = settled.state.players.find((player) => player.stack === 0);
+    if (busted?.id === 'local-host') useTableStore.getState().requestRebuy();
+    if (busted?.id === 'guest-1') guestSend({ type: 'REBUY_REQUEST', playerId: 'guest-1' }, 'host-peer');
+    useTableStore.getState().startNextHand();
+    const next = snapshots.at(-1)!;
+    useTableStore.getState().restartTable();
+    const restarted = snapshots.at(-1)!;
+    const { net, hostSend, otherSend } = connectRitGuest();
+    hostSend(waiting, 'guest-peer');
+    hostSend(pending, 'guest-peer');
+    hostSend(ack, 'guest-peer');
+    hostSend(pending, 'guest-peer');
+    expect.soft(useTableStore.getState().gameState).toEqual(ack.state);
+    hostSend(next, 'guest-peer');
+    hostSend(pending, 'guest-peer');
+    expect.soft(useTableStore.getState().gameState?.handNumber).toBe(2);
+    hostSend(restarted, 'guest-peer');
+    expect(useTableStore.getState().gameState?.handNumber).toBe(0);
+
+    net.disconnectPeer('host-peer', 'guest-peer');
+    net.connectPeers('host-peer', 'guest-peer');
+    otherSend({ ...next, sequence: restarted.sequence! + 1 }, 'guest-peer');
+    hostSend(next, 'guest-peer');
+    expect(useTableStore.getState().hostOffline).toBe(true);
+    hostSend({ ...restarted, sequence: restarted.sequence! + 1 }, 'guest-peer');
+    expect(useTableStore.getState().hostOffline).toBe(false);
+
+    const newRoom = createSimulatedNetwork();
+    const [newHostSend] = newRoom.makeFactory('new-host')({ appId: 'test' }, 'side-holdem-v1-RITD')
+      .makeAction<ProtocolMessage>('sh-msg-v1');
+    useTableStore.getState().joinGuestRoom('RITD', { roomFactory: newRoom.makeFactory('guest-peer') });
+    hostSend(next, 'guest-peer');
+    expect(useTableStore.getState().gameState).toBeNull();
+    newHostSend({ ...waiting, sequence: 1 }, 'guest-peer');
+    expect(useTableStore.getState().gameState).toEqual(waiting.state);
+  });
+
+  it('accepts ordered legacy votes without a countdown and rejects a later sequence downgrade', () => {
+    const { waiting, pending, guestSend, snapshots } = capturePendingRit();
+    guestSend({ type: 'RUN_IT_TWICE_VOTE', playerId: 'guest-1', handNumber: 1, runs: 1 }, 'host-peer');
+    const ack = snapshots.at(-1)!;
+    const { hostSend, outgoing } = connectRitGuest();
+    hostSend({ ...waiting, sequence: undefined }, 'guest-peer');
+    hostSend({ ...pending, sequence: undefined }, 'guest-peer');
+    expect(useTableStore.getState().gameState).toEqual(pending.state);
+    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
+    expect(outgoing).toEqual([]);
+    useTableStore.getState().submitRunItTwiceVote(1);
+    expect(outgoing.at(-1)).toMatchObject({ type: 'RUN_IT_TWICE_VOTE', handNumber: 1, runs: 1 });
+    hostSend(ack, 'guest-peer');
+    hostSend({ ...pending, sequence: undefined, sentAt: ack.sentAt + 1 }, 'guest-peer');
+    expect(useTableStore.getState().gameState).toEqual(ack.state);
+  });
+
+  it('defaults disconnected P2P guest to 1 run during pending RIT prompt even if host voted 2', () => {
+    const net = createSimulatedNetwork();
+    useTableStore.setState((s) => ({
+      localPlayerId: 'local-host',
+      settings: { ...s.settings, maxPlayers: 5, fillBotsInHost: false },
+    }));
+    useTableStore.getState().createHostRoom({
+      roomCode: 'RITD',
+      roomFactory: net.makeFactory('host-peer'),
+      botDelayMs: 10,
+    });
+
+    const guestRoom = net.makeFactory('guest-peer')({ appId: 'test' }, 'side-holdem-v1-RITD');
+    const [guestSend] = guestRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    net.connectPeers('host-peer', 'guest-peer');
+    guestSend(
+      {
+        type: 'JOIN_REQUEST',
+        playerId: 'guest-1',
+        playerName: 'GuestOne',
+      },
+      'host-peer'
+    );
+
+    useTableStore.getState().startNextHand();
+    const firstActor = useTableStore.getState().gameState!.activePlayerId!;
+    if (firstActor === 'local-host') {
+      useTableStore.getState().performAction({ type: 'all_in' });
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'call' } },
+        'host-peer'
+      );
+    } else {
+      guestSend(
+        { type: 'PLAYER_ACTION', playerId: 'guest-1', handNumber: 1, action: { type: 'all_in' } },
+        'host-peer'
+      );
+      useTableStore.getState().performAction({ type: 'call' });
+    }
+
+    // Host votes 2, then guest disconnects without voting -> must resolve to 1 run immediately
+    useTableStore.getState().submitRunItTwiceVote(2);
+    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
+
+    net.disconnectPeer('guest-peer', 'host-peer');
+    const resolved = useTableStore.getState().gameState!;
+    expect(resolved.phase).toBe('showdown');
+    expect(resolved.runItTwicePrompt?.resolvedRuns).toBe(1);
+    expect(resolved.secondBoard).toBeNull();
   });
 });

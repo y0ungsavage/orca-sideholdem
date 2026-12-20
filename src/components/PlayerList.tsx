@@ -6,6 +6,7 @@ import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView, DeckStack, FlippableCard } from './CardView';
 import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
+import { getSharedPrefixCount } from './dealing';
 import { EMOTE_META_MAP } from './emotes';
 import { SquidToken } from './SquidToken';
 import {
@@ -138,6 +139,8 @@ function EmoteBubble({
   );
 }
 
+const readMonotonicTime = () => performance.now(); // CHANGED
+
 export function PlayerList() {
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
@@ -146,7 +149,12 @@ export function PlayerList() {
   const hostOffline = useTableStore((s) => s.hostOffline);
   const activeEmotes = useTableStore((s) => s.activeEmotes);
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
+  const runItTwiceDeadlineAt = useTableStore((s) => s.runItTwiceDeadlineAt);
+  const submitRunItTwiceVote = useTableStore((s) => s.submitRunItTwiceVote);
   const countdown = useTurnCountdown(turnDeadlineAt);
+  const ritCountdown = useTurnCountdown( // CHANGED
+    runItTwiceDeadlineAt, mode === 'guest' ? readMonotonicTime : Date.now, mode === 'guest'
+  );
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
@@ -299,6 +307,9 @@ export function PlayerList() {
   const showdown = gameState.showdownResult;
   const secondShowdown = gameState.secondShowdownResult;
   const isRunItTwice = gameState.secondBoard !== null;
+  const sharedPrefixCount = isRunItTwice
+    ? getSharedPrefixCount(gameState.communityCards, gameState.secondBoard)
+    : 0;
   const primaryCardSize = isRunItTwice ? 'mini' : 'sm'; // CHANGED
   const hasRabbitCards = !isRunItTwice && gameState.rabbitCards.length > 0;
   const isShortDeck = gameState.config.variant === 'short_deck';
@@ -330,14 +341,26 @@ export function PlayerList() {
   };
 
   // Build compact winner summary for the center banner at showdown
-  const winnerBanner =
-    gameState.phase === 'showdown' && isSettlementRevealed
-      ? buildWinnerSummary(showdown, gameState.players)
-      : null;
-  const secondWinnerBanner =
-    gameState.phase === 'showdown' && isSettlementRevealed
-      ? buildWinnerSummary(secondShowdown, gameState.players)
-      : null;
+  const isBoard1WinnerRevealed =
+    gameState.phase === 'showdown' &&
+    (isRunItTwice ? choreography.board1WinnerRevealed : isSettlementRevealed);
+  const isBoard2WinnerRevealed =
+    gameState.phase === 'showdown' && isRunItTwice && choreography.board2WinnerRevealed;
+
+  const winnerBanner = isBoard1WinnerRevealed
+    ? buildWinnerSummary(showdown, gameState.players)
+    : null;
+  const secondWinnerBanner = isBoard2WinnerRevealed
+    ? buildWinnerSummary(secondShowdown, gameState.players)
+    : null;
+
+  const ritPrompt = gameState.runItTwicePrompt;
+  const showRitModal = Boolean(
+    ritPrompt &&
+      ritPrompt.resolvedRuns === undefined &&
+      ritPrompt.eligiblePlayerIds.includes(localPlayerId) &&
+      ritPrompt.votes[localPlayerId] === undefined
+  );
 
   const heroIsTurn = Boolean(hero && gameState.activePlayerId === hero.id);
   const heroPayout = hero ? getPlayerPayout(gameState, hero.id) : 0;
@@ -492,28 +515,39 @@ export function PlayerList() {
                       <div className="flex items-center justify-center gap-[2.5px]">
                         {[0, 1, 2, 3, 4].map((idx) => {
                           const liveCard = gameState.secondBoard?.[idx];
-                          const slotState =
-                            choreography.secondCommunitySlots[idx] ?? 'faceup';
+                          const isSharedPrefix = idx < sharedPrefixCount;
+                          const slotState = isSharedPrefix
+                            ? 'faceup'
+                            : (choreography.secondCommunitySlots[idx] ?? 'faceup');
                           return (
                             <div key={`b2-${idx}`} ref={registerTargetRef(`b2-${idx}`)}>
                               {liveCard && slotState !== 'empty' ? (
-                                <div
-                                  key={`${gameState.handNumber}-b2-${idx}`}
-                                  style={getDealOriginStyle(`b2-${idx}`, (2 - idx) * 10, -56)}
-                                  className="animate-community-slide-in"
-                                >
+                                isSharedPrefix ? (
                                   <FlippableCard
                                     card={liveCard}
                                     size="mini"
-                                    faceUp={slotState === 'faceup'}
-                                    isRiver={idx === 4}
-                                    settledHighlight={
-                                      idx === 4 &&
-                                      choreography.secondRiverSettled &&
-                                      slotState === 'faceup'
-                                    }
+                                    faceUp={true}
+                                    dimmed={true}
                                   />
-                                </div>
+                                ) : (
+                                  <div
+                                    key={`${gameState.handNumber}-b2-${idx}`}
+                                    style={getDealOriginStyle(`b2-${idx}`, (2 - idx) * 10, -56)}
+                                    className="animate-community-slide-in"
+                                  >
+                                    <FlippableCard
+                                      card={liveCard}
+                                      size="mini"
+                                      faceUp={slotState === 'faceup'}
+                                      isRiver={idx === 4}
+                                      settledHighlight={
+                                        idx === 4 &&
+                                        choreography.secondRiverSettled &&
+                                        slotState === 'faceup'
+                                      }
+                                    />
+                                  </div>
+                                )
                               ) : (
                                 <CardView card={null} size="mini" />
                               )}
@@ -529,13 +563,13 @@ export function PlayerList() {
                 {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
                   <div className="mt-0.5 flex max-w-[180px] flex-col items-center gap-0.5">
                     {winnerBanner && (
-                      <div className="max-w-full truncate rounded-full border border-amber-400/50 bg-slate-950/85 px-2 py-0.5 text-center text-[9px] font-bold text-amber-300 shadow-md">
-                        1组 {winnerBanner.names} +{winnerBanner.amount.toLocaleString('en-US')}
+                      <div className="animate-rit-winner-pop max-w-full truncate rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-center text-[9px] font-bold text-amber-300 shadow-md">
+                        1组 · {winnerBanner.names} +{winnerBanner.amount.toLocaleString('en-US')}
                       </div>
                     )}
                     {secondWinnerBanner && (
-                      <div className="max-w-full truncate rounded-full border border-emerald-400/50 bg-slate-950/85 px-2 py-0.5 text-center text-[9px] font-bold text-emerald-300 shadow-md">
-                        2组 {secondWinnerBanner.names} +
+                      <div className="animate-rit-winner-pop max-w-full truncate rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-center text-[9px] font-bold text-amber-200 shadow-md">
+                        2组 · {secondWinnerBanner.names} +
                         {secondWinnerBanner.amount.toLocaleString('en-US')}
                       </div>
                     )}
@@ -940,6 +974,53 @@ export function PlayerList() {
             );
           })}
       </div>
+
+      {/* Run It Twice Consent Modal (Apple Minimalist Frosted Glass) */}
+      {showRitModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="全下跑马 · 发几次？"
+          className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-[272px] rounded-2xl border border-white/15 bg-slate-900/90 p-4 text-center shadow-[0_16px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl">
+            <h3 className="text-sm font-bold tracking-tight text-white">
+              全下跑马 · 发几次？
+            </h3>
+            <p className="mt-1 text-[11px] leading-snug text-slate-300">
+              全员同意发 2 次；任一玩家选 1 次则发 1 次
+            </p>
+            {(mode === 'guest' || (mode === 'host' && ritCountdown)) && ( // CHANGED
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200 tabular-nums">
+                {mode === 'guest' && !ritCountdown?.remainingSec ? (
+                  <span role="status">等待房主确认</span>
+                ) : ritCountdown && (
+                  <>
+                    <span>{mode === 'guest' ? '预计剩余' : '剩余'} {ritCountdown.remainingSec}s</span>
+                    <span className="text-amber-200/70">· 超时发 1 次</span>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => submitRunItTwiceVote(1)}
+                className="rounded-xl border border-white/15 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 active:scale-[0.98]"
+              >
+                发 1 次
+              </button>
+              <button
+                type="button"
+                onClick={() => submitRunItTwiceVote(2)}
+                className="rounded-xl border border-amber-300/45 bg-gradient-to-b from-amber-400 to-amber-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-[0_4px_14px_rgba(251,191,36,0.35)] transition hover:brightness-105 active:scale-[0.98]"
+              >
+                发 2 次
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Top Frosted-Glass KO Banner (Apple Minimalist Red, pointer-events-none) */}
       {choreography.eliminationBanner && (

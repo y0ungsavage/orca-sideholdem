@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createTable, getLegalActions, startHand } from '../index';
+import { applyAction, createTable, getLegalActions, startHand, submitRunItTwiceVote } from '../index'; // CHANGED
 import type { GameState, Rng } from '../index';
 
 function createSeededRng(seed: number): Rng {
@@ -36,6 +36,26 @@ function faceSingleAllIn(stacks: [number, number, number, number, number], seed:
   return state;
 }
 
+// CHANGED: Check that the legal action still reaches showdown through explicit consent.
+function expectConsentedRunout(state: GameState, first: string, second: string, runs: 1 | 2) {
+  expect(state.phase).toBe(state.lastAction?.street);
+  expect(state.activePlayerId).toBeNull();
+  expect(state.runItTwicePrompt?.eligiblePlayerIds).toHaveLength(2);
+  expect(state.runItTwicePrompt?.votes).toEqual({});
+  expect(state.showdownResult).toBeNull();
+  expect(state.secondBoard).toBeNull();
+  const pending = submitRunItTwiceVote(state, first, 2);
+  expect(pending.runItTwicePrompt?.resolvedRuns).toBeUndefined();
+  expect(pending.showdownResult).toBeNull();
+  const settled = submitRunItTwiceVote(pending, second, runs);
+  expect(settled.phase).toBe('showdown');
+  expect(settled.showdownResult).not.toBeNull();
+  expect(settled.runItTwicePrompt?.resolvedRuns).toBe(runs);
+  expect(settled.communityCards).toHaveLength(5);
+  if (runs === 2) expect(settled.secondBoard).toHaveLength(5);
+  else expect(settled.secondBoard).toBeNull();
+}
+
 describe('all-in legal actions', () => {
   it('blocks advertised raises and overcall shoves when all remaining opponents are all-in', () => {
     const state = faceSingleAllIn([1000, 1000, 1000, 1000, 100], 101);
@@ -66,7 +86,7 @@ describe('all-in legal actions', () => {
     );
 
     const called = applyAction(state, 'p2', { type: 'call' });
-    expect(called.phase).toBe('showdown');
+    expectConsentedRunout(called, 'p4', 'p2', 1); // CHANGED
     expect(called.lastAction).toEqual({
       playerId: 'p2',
       type: 'call',
@@ -111,7 +131,7 @@ describe('all-in legal actions', () => {
     );
 
     const called = applyAction(state, 'p0', { type: 'call' });
-    expect(called.phase).toBe('showdown');
+    expectConsentedRunout(called, 'p4', 'p0', 2); // CHANGED
   });
 
   it('preserves an exact all-in call without allowing a raise or overcall shove', () => {
@@ -137,7 +157,7 @@ describe('all-in legal actions', () => {
     );
 
     const shoved = applyAction(state, 'p2', { type: 'all_in' });
-    expect(shoved.phase).toBe('showdown');
+    expectConsentedRunout(shoved, 'p4', 'p2', 2); // CHANGED
     expect(shoved.lastAction).toEqual({
       playerId: 'p2',
       type: 'all_in',
@@ -146,7 +166,7 @@ describe('all-in legal actions', () => {
     });
 
     const called = applyAction(state, 'p2', { type: 'call' });
-    expect(called.phase).toBe('showdown');
+    expectConsentedRunout(called, 'p4', 'p2', 1); // CHANGED
     expect(called.lastAction).toEqual({
       playerId: 'p2',
       type: 'call',
@@ -178,7 +198,7 @@ describe('all-in legal actions', () => {
     );
 
     const shoved = applyAction(state, 'p2', { type: 'all_in' });
-    expect(shoved.phase).toBe('showdown');
+    expectConsentedRunout(shoved, 'p4', 'p2', 2); // CHANGED
     expect(shoved.lastAction).toEqual({
       playerId: 'p2',
       type: 'all_in',
@@ -187,7 +207,7 @@ describe('all-in legal actions', () => {
     });
 
     const called = applyAction(state, 'p2', { type: 'call' });
-    expect(called.phase).toBe('showdown');
+    expectConsentedRunout(called, 'p4', 'p2', 1); // CHANGED
     expect(called.lastAction).toEqual({
       playerId: 'p2',
       type: 'call',

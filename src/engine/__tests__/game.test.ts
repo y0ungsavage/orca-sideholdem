@@ -21,6 +21,7 @@ import {
   rebuyPlayer,
   revealWinningCards,
   startHand,
+  submitRunItTwiceVote,
 } from '../index';
 import type { Card, GameState, PlayerState, Rng } from '../types';
 import { isProtocolMessage, sanitizeStateForPlayer } from '../../network/protocol';
@@ -686,6 +687,8 @@ describe('Texas Holdem Core Engine', () => {
     }), createSeededRng(90));
     state = applyAction(state, state.activePlayerId!, { type: 'all_in' });
     state = applyAction(state, state.activePlayerId!, { type: 'all_in' });
+    state = submitRunItTwiceVote(state, 'a', 1);
+    state = submitRunItTwiceVote(state, 'b', 1);
 
     expect(state.phase).toBe('showdown');
     expect(state.pots.reduce((sum, pot) => sum + pot.amount, 0)).toBe(cap);
@@ -1443,6 +1446,9 @@ describe('Texas Holdem Core Engine', () => {
       std = applyAction(std, 'p0', { type: 'all_in' });
       std = applyAction(std, 'p1', { type: 'fold' });
       std = applyAction(std, 'p2', { type: 'fold' });
+      expect(std.runItTwicePrompt?.eligiblePlayerIds).toEqual(['p0', 'p3']);
+      std = submitRunItTwiceVote(std, 'p0', 2);
+      std = submitRunItTwiceVote(std, 'p3', 2);
 
       expect(std.phase).toBe('showdown');
       expect(std.communityCards).toEqual(board1Cards);
@@ -1492,6 +1498,8 @@ describe('Texas Holdem Core Engine', () => {
       sd = applyAction(sd, 's1', { type: 'all_in' });
       sd = applyAction(sd, 's2', { type: 'fold' });
       sd = applyAction(sd, 's0', { type: 'call' });
+      sd = submitRunItTwiceVote(sd, 's0', 2);
+      sd = submitRunItTwiceVote(sd, 's1', 2);
 
       expect(sd.phase).toBe('showdown');
       expect(sd.communityCards).toEqual([...flop, ...b1TurnRiver]);
@@ -1505,6 +1513,85 @@ describe('Texas Holdem Core Engine', () => {
         loserId: 's2',
         totalPaid: 80,
       });
+    });
+
+    it('enforces unanimous Run It Twice consent rules across preflop/flop/turn/river and AI-vs-AI', () => {
+      const setupHeadsUp = (seed: number) => {
+        const table = createTable({
+          config: { variant: 'short_deck', mode: 'cash', maxPlayers: 3, smallBlind: 10, bigBlind: 20, startingStack: 100 },
+          players: [
+            { id: 'h', name: 'Human', seatIndex: 0, isBot: false, stack: 100 },
+            { id: 'b1', name: 'Bot1', seatIndex: 1, isBot: true, stack: 100 },
+            { id: 'b2', name: 'Bot2', seatIndex: 2, isBot: true, stack: 100 },
+          ],
+        });
+        return startHand(table, createSeededRng(seed));
+      };
+
+      // 1. Human votes 2 + AI votes 1 -> runs once (resolvedRuns === 1, secondBoard === null)
+      let s1 = setupHeadsUp(910);
+      s1 = applyAction(s1, 'h', { type: 'all_in' });
+      s1 = applyAction(s1, 'b1', { type: 'fold' });
+      s1 = applyAction(s1, 'b2', { type: 'call' });
+      expect(s1.phase).toBe('preflop');
+      expect(s1.runItTwicePrompt).toEqual({
+        eligiblePlayerIds: ['h', 'b2'],
+        votes: {},
+      });
+      s1 = submitRunItTwiceVote(s1, 'h', 2);
+      expect(s1.phase).toBe('preflop'); // waits for b2
+      s1 = submitRunItTwiceVote(s1, 'b2', 1);
+      expect(s1.phase).toBe('showdown');
+      expect(s1.runItTwicePrompt?.resolvedRuns).toBe(1);
+      expect(s1.secondBoard).toBeNull();
+
+      // 2. AI-vs-AI with one 1 -> runs once; AI-vs-AI all 2 -> runs twice
+      let s2 = setupHeadsUp(911);
+      s2 = applyAction(s2, 'h', { type: 'fold' });
+      s2 = applyAction(s2, 'b1', { type: 'all_in' });
+      s2 = applyAction(s2, 'b2', { type: 'call' });
+      expect(s2.runItTwicePrompt?.eligiblePlayerIds).toEqual(['b1', 'b2']);
+      const s2Once = submitRunItTwiceVote(submitRunItTwiceVote(s2, 'b1', 2), 'b2', 1);
+      expect(s2Once.phase).toBe('showdown');
+      expect(s2Once.runItTwicePrompt?.resolvedRuns).toBe(1);
+      expect(s2Once.secondBoard).toBeNull();
+
+      const s2Twice = submitRunItTwiceVote(submitRunItTwiceVote(s2, 'b1', 2), 'b2', 2);
+      expect(s2Twice.phase).toBe('showdown');
+      expect(s2Twice.runItTwicePrompt?.resolvedRuns).toBe(2);
+      expect(s2Twice.secondBoard).toHaveLength(5);
+
+      // 3. Turn all-in triggers prompt; River all-in (board.length === 5) skips prompt
+      let sTurn = setupHeadsUp(912);
+      sTurn = applyAction(sTurn, 'h', { type: 'call' });
+      sTurn = applyAction(sTurn, 'b1', { type: 'call' });
+      sTurn = applyAction(sTurn, 'b2', { type: 'check' });
+      // Flop
+      sTurn = applyAction(sTurn, 'b1', { type: 'check' });
+      sTurn = applyAction(sTurn, 'b2', { type: 'check' });
+      sTurn = applyAction(sTurn, 'h', { type: 'check' });
+      expect(sTurn.phase).toBe('turn');
+      expect(sTurn.communityCards).toHaveLength(4);
+      const sTurnAllIn = applyAction(
+        applyAction(applyAction(sTurn, 'b1', { type: 'all_in' }), 'b2', { type: 'fold' }),
+        'h',
+        { type: 'call' }
+      );
+      expect(sTurnAllIn.phase).toBe('turn');
+      expect(sTurnAllIn.runItTwicePrompt?.eligiblePlayerIds).toEqual(['h', 'b1']);
+
+      // Continue to River and go all-in on River -> skips prompt
+      let sRiver = applyAction(sTurn, 'b1', { type: 'check' });
+      sRiver = applyAction(sRiver, 'b2', { type: 'check' });
+      sRiver = applyAction(sRiver, 'h', { type: 'check' });
+      expect(sRiver.phase).toBe('river');
+      expect(sRiver.communityCards).toHaveLength(5);
+      sRiver = applyAction(sRiver, 'b1', { type: 'all_in' });
+      sRiver = applyAction(sRiver, 'b2', { type: 'fold' });
+      sRiver = applyAction(sRiver, 'h', { type: 'call' });
+      expect(sRiver.phase).toBe('showdown');
+      expect(sRiver.runItTwicePrompt).toBeNull();
+      expect(sRiver.secondBoard).toBeNull();
     });
   });
 });

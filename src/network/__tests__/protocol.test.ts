@@ -131,6 +131,16 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     const pot = { id: 'main', amount: 30, eligiblePlayerIds: [player.id], isMain: true };
 
     expect(isProtocolMessage({ ...message, state })).toBe(true);
+    // CHANGED: Legacy snapshots can omit timing. Senders must use integer clock values when present.
+    expect(isProtocolMessage({ ...message, state, ritDeadlineAt: 10_100 })).toBe(true);
+    for (const ritDeadlineAt of [-1, Infinity, NaN, 100.5, '10100', null]) {
+      expect(isProtocolMessage({ ...message, state, ritDeadlineAt })).toBe(false);
+    }
+    expect(isProtocolMessage({ ...message, sentAt: 1.5, state, ritDeadlineAt: 10_100 })).toBe(false);
+    expect(isProtocolMessage({ ...message, state, sequence: 1 })).toBe(true); // CHANGED
+    for (const sequence of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
+      expect(isProtocolMessage({ ...message, state, sequence })).toBe(false);
+    }
     expect(isProtocolMessage({ ...message, state: sanitizeStateForPlayer(table, 'bot-0') })).toBe(true);
     const invalidStates = {
       'empty state': {},
@@ -270,6 +280,21 @@ describe('P2P Protocol & Anti-Peek Sanitizer', () => {
     };
     for (const [reason, invalidState] of Object.entries(invalidSquidStates)) {
       expect.soft(isProtocolMessage({ ...message, state: invalidState }), reason).toBe(false);
+    }
+  });
+
+  // CHANGED: Timing probes accept only correlated, nonnegative integer wire values.
+  it('validates RIT timing requests and replies', () => {
+    const request = { type: 'RIT_TIMING_REQUEST', requestId: 1, handNumber: 1, ritDeadlineAt: 10_100 };
+    const reply = { type: 'RIT_TIMING_REPLY', requestId: 1, remainingMs: 8_000 };
+    expect(isProtocolMessage(request)).toBe(true);
+    expect(isProtocolMessage(reply)).toBe(true);
+    expect(isProtocolMessage({ ...request, requestId: 0 })).toBe(false);
+    expect(isProtocolMessage({ ...request, handNumber: -1 })).toBe(false);
+    expect(isProtocolMessage({ ...request, ritDeadlineAt: '10100' })).toBe(false);
+    expect(isProtocolMessage({ ...reply, requestId: undefined })).toBe(false);
+    for (const remainingMs of [-1, 0.5, NaN, Infinity]) {
+      expect(isProtocolMessage({ ...reply, remainingMs })).toBe(false);
     }
   });
 

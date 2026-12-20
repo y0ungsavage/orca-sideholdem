@@ -1,4 +1,4 @@
-import type { GamePhase, PlayerState } from '../engine/types';
+import type { Card, GamePhase, PlayerState } from '../engine/types';
 
 export interface DealStep {
   playerId: string;
@@ -176,4 +176,25 @@ export function getTransitionAnimationDurationMs(
     runoutBonus
   );
   return holeMs + primaryMs + secondMs;
+}
+
+/**
+ * Counts how many leading community cards on Board 2 match Board 1
+ * (0 for preflop all-in, 3 for flop all-in, 4 for turn all-in).
+ */
+export function getSharedPrefixCount(
+  board1: readonly Card[],
+  board2: readonly Card[] | null | undefined
+): number {
+  if (!board2 || board2.length === 0) return 0;
+  const limit = Math.min(board1.length, board2.length);
+  let count = 0;
+  for (let i = 0; i < limit; i++) {
+    if (board1[i].rank === board2[i].rank && board1[i].suit === board2[i].suit) {
+      count++;
+    } else {
+      break;
+    }
+  }
+  return count;
 }

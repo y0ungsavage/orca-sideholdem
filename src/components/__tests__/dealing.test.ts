@@ -7,8 +7,10 @@ import {
   RIVER_TOTAL_MS,
   TURN_TOTAL_MS,
   computeHoleDealOrder,
+  getSharedPrefixCount,
   getTransitionAnimationDurationMs,
 } from '../dealing';
+import type { Card } from '../../engine/types';
 
 describe('computeHoleDealOrder', () => {
   it('deals 2 rounds clockwise starting from Small Blind and skips busted/sitting_out seats', () => {
@@ -115,5 +117,41 @@ describe('getTransitionAnimationDurationMs', () => {
       true
     );
     expect(ms).toBe(0);
+  });
+});
+
+describe('getSharedPrefixCount', () => {
+  const card = (rank: Card['rank'], suit: Card['suit']): Card => ({ rank, suit });
+
+  it('returns 0 for preflop all-in, 3 for flop all-in, and 4 for turn all-in', () => {
+    const b1: Card[] = [
+      card('A', 'spades'),
+      card('K', 'hearts'),
+      card('7', 'diamonds'),
+      card('2', 'clubs'),
+      card('9', 'spades'),
+    ];
+
+    const preflopB2: Card[] = [
+      card('Q', 'clubs'),
+      card('J', 'diamonds'),
+      card('5', 'hearts'),
+      card('4', 'spades'),
+      card('3', 'clubs'),
+    ];
+    expect(getSharedPrefixCount(b1, preflopB2)).toBe(0);
+
+    const flopB2: Card[] = [
+      ...b1.slice(0, 3),
+      card('T', 'hearts'),
+      card('6', 'clubs'),
+    ];
+    expect(getSharedPrefixCount(b1, flopB2)).toBe(3);
+
+    const turnB2: Card[] = [
+      ...b1.slice(0, 4),
+      card('J', 'clubs'),
+    ];
+    expect(getSharedPrefixCount(b1, turnB2)).toBe(4);
   });
 });

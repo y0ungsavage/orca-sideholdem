@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAction,
   chooseBotAction,
+  chooseBotRunItTwiceVote,
   createTable,
   decideBotAction,
   getBotThinkingDelayMs,
@@ -9,6 +10,7 @@ import {
   getLegalActions,
   rebuyPlayer,
   startHand,
+  submitRunItTwiceVote,
 } from '../index';
 import type { BotStyle, Card, Rng } from '../types';
 
@@ -140,9 +142,19 @@ describe('Bot AI Engine', () => {
       }
       state = startHand(state, rng);
       let steps = 0;
-      while (state.phase !== 'showdown' && state.activePlayerId) {
+      while (state.phase !== 'showdown') {
         steps++;
         expect(steps).toBeLessThan(150);
+        const ritPrompt = state.runItTwicePrompt;
+        if (ritPrompt && ritPrompt.resolvedRuns === undefined) {
+          for (const id of ritPrompt.eligiblePlayerIds) {
+            if (ritPrompt.votes[id] === undefined) {
+              state = submitRunItTwiceVote(state, id, chooseBotRunItTwiceVote(rng));
+            }
+          }
+          continue;
+        }
+        if (!state.activePlayerId) break;
         const actor = state.activePlayerId;
         const legal = getLegalActions(state, actor);
         const action = decideBotAction(state, actor, rng);

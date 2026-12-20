@@ -1073,3 +1073,10 @@ export function getCoachAdvice(
     reason,
   };
 }
+
+/**
+ * Picks an AI contender's Run It Twice vote (~60% chance to run twice, ~40% once).
+ */
+export function chooseBotRunItTwiceVote(rng: Rng = Math.random): 1 | 2 {
+  return rng() < 0.6 ? 2 : 1;
+}
