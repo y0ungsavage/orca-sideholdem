@@ -9,7 +9,7 @@ import {
 import { PHASE_LABELS } from '../lib/phaseLabels';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
-import { CardView, DeckStack, FlippableCard } from './CardView';
+import { CardView, FlippableCard } from './CardView';
 import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
 import { getSharedPrefixCount } from './dealing';
 import { EMOTE_META_MAP } from './emotes';
@@ -98,7 +98,7 @@ function getCompactStatus(player: PlayerState): { label: string; className: stri
     case 'folded':
       return { label: '弃牌', className: 'bg-slate-800/90 text-slate-400 border-slate-700' };
     case 'all_in':
-      return { label: 'All-in', className: 'bg-amber-500/20 text-amber-300 border-amber-400/50' };
+      return { label: '全下', className: 'bg-amber-500/20 text-amber-300 border-amber-400/50' };
     case 'busted':
       return { label: '归零', className: 'bg-rose-500/20 text-rose-300 border-rose-400/40' };
     case 'sitting_out':
@@ -119,10 +119,10 @@ function WinnerBadge({
 }) {
   const containerClass =
     variant === 'single'
-      ? 'mt-0.5 flex max-w-[min(178px,100%)] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/50 bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 shadow-md'
+      ? 'mt-0.5 flex max-w-[min(178px,100%)] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 shadow-md'
       : variant === 'primary'
-        ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-[9px] font-bold text-amber-300 shadow-md'
-        : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-[9px] font-bold text-amber-200 shadow-md';
+        ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 shadow-md'
+        : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 shadow-md';
 
   const handRankClass =
     variant === 'secondary'
@@ -212,7 +212,6 @@ export function PlayerList() {
 
   const feltRef = useRef<HTMLDivElement | null>(null); // CHANGED
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
-  const deckStackRef = useRef<HTMLDivElement | null>(null);
   const potRef = useRef<HTMLDivElement | null>(null);
   const targetRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const seatRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -240,22 +239,21 @@ export function PlayerList() {
   };
 
   useLayoutEffect(() => {
-    const deckEl = deckStackRef.current;
     const feltEl = feltRef.current; // CHANGED
-    if (!deckEl || !feltEl) return;
+    if (!feltEl) return;
     const measure = () => {
-      const deckRect = deckEl.getBoundingClientRect();
-      if (deckRect.width === 0 && deckRect.height === 0) return;
-      const deckCenterX = deckRect.left + deckRect.width / 2;
-      const deckCenterY = deckRect.top + deckRect.height / 2;
+      const feltRect = feltEl.getBoundingClientRect();
+      if (feltRect.width === 0 && feltRect.height === 0) return;
+      const originX = feltRect.left + feltRect.width / 2;
+      const originY = feltRect.top + feltRect.height * 0.34;
 
       const nextDeltas: Record<string, { x: number; y: number }> = {};
       for (const [key, el] of targetRefs.current.entries()) {
         const r = el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
         nextDeltas[key] = {
-          x: Math.round(deckCenterX - (r.left + r.width / 2)),
-          y: Math.round(deckCenterY - (r.top + r.height / 2)),
+          x: Math.round(originX - (r.left + r.width / 2)),
+          y: Math.round(originY - (r.top + r.height / 2)),
         };
       }
       setDealDeltas(nextDeltas);
@@ -362,7 +360,7 @@ export function PlayerList() {
   const sharedPrefixCount = isRunItTwice
     ? getSharedPrefixCount(gameState.communityCards, gameState.secondBoard)
     : 0;
-  const primaryCardSize = isRunItTwice ? 'mini' : 'sm'; // CHANGED
+  const primaryCardSize = isRunItTwice ? 'rit' : 'sm'; // CHANGED
   const hasRabbitCards = !isRunItTwice && gameState.rabbitCards.length > 0;
   const isShortDeck = gameState.config.variant === 'short_deck';
   const squidEnabled = gameState.config.squidGameEnabled;
@@ -471,7 +469,11 @@ export function PlayerList() {
               <div className="pointer-events-none absolute inset-4 rounded-[92px] border border-emerald-200/10" />
 
               {/* Center Felt: Watermark + Phase + Pot + 5 Community Cards + Showdown Banner */}
-              <div className="pointer-events-none absolute left-1/2 top-[47%] z-10 flex w-[184px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1">
+              <div
+                className={`pointer-events-none absolute left-1/2 top-[48%] z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 ${
+                  isRunItTwice ? 'w-[228px] max-w-[calc(100%-16px)]' : 'w-[184px]'
+                }`}
+              >
                 <div className="flex items-center gap-1.5">
                   <span className="text-[8px] font-bold uppercase tracking-[0.14em] text-emerald-200/35">
                     {isShortDeck ? 'SIDEHOLDEM · 6+ 短牌' : 'SIDEHOLDEM · 标准长牌'}
@@ -481,9 +483,8 @@ export function PlayerList() {
                   </span>
                 </div>
 
-                {/* Pot Chip Stack + Minimalist Deck Stack */}
+                {/* High-Contrast Pot Chip Stack */}
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <DeckStack ref={deckStackRef} active={choreography.deckActive} />
                   <div
                     ref={potRef}
                     className={
@@ -505,11 +506,14 @@ export function PlayerList() {
                 <div className="flex flex-col items-center gap-1">{/* CHANGED: Keep Board 1 in the same slot. */}
                   <div className="flex flex-col items-center gap-0.5">
                     {isRunItTwice && (
-                      <span className="text-[7px] font-semibold tracking-wider text-emerald-200/75">
+                      <span className="text-[9px] font-semibold tracking-wider text-emerald-100/85">
                         第 1 组
                       </span>
                     )}
-                    <div className={`flex items-center justify-center ${isRunItTwice ? 'gap-[2.5px]' : 'gap-[3px]'}`}>
+                    <div
+                      data-testid="rit-board-1"
+                      className={`flex items-center justify-center ${isRunItTwice ? 'gap-[2px]' : 'gap-[3px]'}`}
+                    >
                       {[0, 1, 2, 3, 4].map((idx) => {
                         const liveCard = gameState.communityCards[idx];
                         if (liveCard) {
@@ -585,10 +589,10 @@ export function PlayerList() {
                   </div>
                   {isRunItTwice && (
                     <div className="flex flex-col items-center gap-0.5">
-                      <span className="text-[7px] font-semibold tracking-wider text-amber-200/80">
+                      <span className="text-[9px] font-semibold tracking-wider text-amber-200/90">
                         第 2 组
                       </span>
-                      <div className="flex items-center justify-center gap-[2.5px]">
+                      <div data-testid="rit-board-2" className="flex items-center justify-center gap-[2px]">
                         {[0, 1, 2, 3, 4].map((idx) => {
                           const liveCard = gameState.secondBoard?.[idx];
                           const isSharedPrefix = idx < sharedPrefixCount;
@@ -621,7 +625,7 @@ export function PlayerList() {
                                 isSharedPrefix ? (
                                   <FlippableCard
                                     card={liveCard}
-                                    size="mini"
+                                    size="rit"
                                     faceUp={true}
                                     highlighted={b2Visual.highlighted}
                                     dimmed={b2Visual.dimmed}
@@ -634,7 +638,7 @@ export function PlayerList() {
                                   >
                                     <FlippableCard
                                       card={liveCard}
-                                      size="mini"
+                                      size="rit"
                                       faceUp={slotState === 'faceup'}
                                       isRiver={idx === 4}
                                       onFlipComplete={idx === 4 && choreography.secondRiverSettled ? finishSecondRiver : undefined} // CHANGED
@@ -649,7 +653,7 @@ export function PlayerList() {
                                   </div>
                                 )
                               ) : (
-                                <CardView card={null} size="mini" />
+                                <CardView card={null} size="rit" />
                               )}
                             </div>
                           );
@@ -661,7 +665,7 @@ export function PlayerList() {
 
                 {/* Showdown Winner Banner */}
                 {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
-                  <div className="mt-0.5 flex max-w-[180px] flex-col items-center gap-0.5">
+                  <div className="mt-0.5 flex max-w-[228px] flex-col items-center gap-0.5">
                     {winnerBanner && (
                       <WinnerBadge prefix="1组" summary={winnerBanner} variant="primary" />
                     )}
@@ -724,7 +728,9 @@ export function PlayerList() {
                         : isActiveTurn
                           ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.4)]'
                           : isDimmed
-                            ? 'border-slate-700/70 bg-slate-950/70 opacity-65'
+                            ? isRunItTwice && isFolded
+                              ? 'border-slate-700/60 bg-slate-950/60 opacity-40 grayscale-[50%]'
+                              : 'border-slate-700/70 bg-slate-950/70 opacity-65'
                             : 'border-slate-700/90 bg-slate-950/85 shadow-md'
                 }`}
               >
@@ -844,18 +850,18 @@ export function PlayerList() {
                   </div>
                 </div>
 
-                {/* Status / Winner Payout / ELIMINATED Stamp Badge */}
+                {/* Status / Winner Payout / 出局 Stamp Badge */}
                 {isWinner ? (
                   <div className="mt-0.5 truncate rounded bg-amber-400/20 px-1 text-center font-mono text-[9px] font-bold text-amber-300">
                     +{payout.toLocaleString('en-US')}
                   </div>
                 ) : isEliminated ? (
                   <div
-                    className={`mt-0.5 -rotate-[4deg] truncate rounded border border-[#FF3B30]/80 bg-slate-950/90 px-1 py-[0.5px] text-center text-[7px] font-bold uppercase tracking-[0.12em] text-[#FF3B30] ${
+                    className={`mt-0.5 -rotate-[4deg] truncate rounded border border-[#FF3B30]/80 bg-slate-950/90 px-1 py-[0.5px] text-center text-[8px] font-bold tracking-[0.12em] text-[#FF3B30] ${
                       isNewlyEliminated ? 'animate-elim-stamp-in' : ''
                     }`}
                   >
-                    ELIMINATED
+                    出局
                   </div>
                 ) : statusBadge ? (
                   <div
@@ -953,7 +959,9 @@ export function PlayerList() {
                       ? 'animate-seat-allin-pulse border-amber-400/90 bg-slate-900/95'
                       : heroIsTurn
                         ? 'border-emerald-400 bg-slate-900/95 ring-2 ring-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
-                        : 'border-slate-700/90 bg-slate-950/90 shadow-lg'
+                        : isRunItTwice && hero.status === 'folded'
+                          ? 'border-slate-700/60 bg-slate-950/70 opacity-45 grayscale-[50%]'
+                          : 'border-slate-700/90 bg-slate-950/90 shadow-lg'
               }`}
             >
               {heroNewlyEliminated && (
@@ -1013,11 +1021,11 @@ export function PlayerList() {
                 </span>
               ) : heroEliminated ? (
                 <span
-                  className={`-rotate-[4deg] rounded border border-[#FF3B30]/80 bg-slate-950/90 px-1.5 py-[0.5px] text-[8px] font-bold uppercase tracking-[0.1em] text-[#FF3B30] ${
+                  className={`-rotate-[4deg] rounded border border-[#FF3B30]/80 bg-slate-950/90 px-1.5 py-[0.5px] text-[9px] font-bold tracking-[0.1em] text-[#FF3B30] ${
                     heroNewlyEliminated ? 'animate-elim-stamp-in' : ''
                   }`}
                 >
-                  ELIMINATED
+                  出局
                 </span>
               ) : heroStatus ? (
                 <span
@@ -1073,6 +1081,24 @@ export function PlayerList() {
               </div>
             );
           })}
+        {/* Top Frosted-Glass KO Banner (positioned in non-overlapping felt safe zone) */}
+        {choreography.eliminationBanner && (
+          <div
+            key={choreography.eliminationBanner.key}
+            data-testid="elimination-banner"
+            aria-hidden="true"
+            className="animate-elim-ko-banner pointer-events-none absolute left-1/2 top-[18%] z-40 flex max-w-[144px] -translate-x-1/2 items-center gap-1.5 overflow-hidden rounded-full border border-white/15 bg-slate-950/85 py-1 pl-2 pr-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-md"
+          >
+            <span className="h-3 w-[2.5px] shrink-0 rounded-full bg-[#FF3B30]" />
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.85)]" />
+            <span className="min-w-0 truncate text-[11px] font-semibold text-white">
+              {choreography.eliminationBanner.displayText}
+            </span>
+            <span className="shrink-0 text-[11px] font-bold tracking-[0.06em] text-[#FF3B30]">
+              出局
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Run It Twice Consent Modal (Apple Minimalist Frosted Glass) */}
@@ -1119,24 +1145,6 @@ export function PlayerList() {
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Top Frosted-Glass KO Banner (Apple Minimalist Red, pointer-events-none) */}
-      {choreography.eliminationBanner && (
-        <div
-          key={choreography.eliminationBanner.key}
-          aria-hidden="true"
-          className="animate-elim-ko-banner pointer-events-none absolute left-1/2 top-2.5 z-40 flex max-w-[calc(100%-24px)] items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-slate-950/75 py-1.5 pl-2.5 pr-3 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-md"
-        >
-          <span className="h-3.5 w-[2.5px] shrink-0 rounded-full bg-[#FF3B30]" />
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF3B30] shadow-[0_0_6px_rgba(255,59,48,0.85)]" />
-          <span className="min-w-0 truncate text-[11px] font-semibold text-white">
-            {choreography.eliminationBanner.displayText}
-          </span>
-          <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.14em] text-[#FF3B30]">
-            ELIMINATED
-          </span>
         </div>
       )}
 

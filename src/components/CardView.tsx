@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useRef } from 'react'; // CHANGED
 import type { Card, Suit } from '../engine/types';
 import { RIVER_FLIP_DURATION_MS, RIVER_FLIP_SETTLE_MARGIN_MS } from './useTableChoreography'; // CHANGED
 
-export type CardSize = 'xs' | 'mini' | 'rank' | 'sm' | 'md' | 'lg';
+export type CardSize = 'xs' | 'mini' | 'rank' | 'sm' | 'rit' | 'md' | 'lg';
 
 interface CardViewProps {
   card?: Card | null;
@@ -47,6 +47,12 @@ const SIZE_CLASSES: Record<
     rank: 'text-[10px] leading-none',
     suit: 'text-[12px] leading-none',
     centerSuit: 'text-[18px] leading-[0.85]',
+  },
+  rit: {
+    box: 'h-[50px] w-[36px] rounded-[5px]',
+    rank: 'text-[11px] leading-none',
+    suit: 'text-[12.5px] leading-none',
+    centerSuit: 'text-[20px] leading-[0.85]',
   },
   md: {
     box: 'h-14 w-10 rounded-md',
@@ -125,7 +131,7 @@ export function CardView({
     );
   }
 
-  const padClass = size === 'mini' || size === 'rank' ? 'p-[2.5px]' : 'p-1';
+  const padClass = size === 'mini' || size === 'rank' ? 'p-[2.5px]' : size === 'rit' ? 'p-[3px]' : 'p-1';
 
   return (
     <div

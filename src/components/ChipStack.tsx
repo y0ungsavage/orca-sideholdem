@@ -303,7 +303,10 @@ export function ChipStack({ amount, variant }: ChipStackProps) {
 
   if (variant === 'pot') {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-slate-950/80 px-2.5 py-0.5 shadow-md backdrop-blur-sm">
+      <div
+        data-testid="pot-capsule"
+        className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-2.5 py-0.5 shadow-[0_4px_14px_rgba(0,0,0,0.55)] backdrop-blur-md"
+      >
         <div className="flex items-end -space-x-2" aria-hidden="true">
           {columns.map((col, idx) => (
             <div key={idx} className={idx === 1 ? 'z-10' : 'z-0'}>
@@ -311,8 +314,10 @@ export function ChipStack({ amount, variant }: ChipStackProps) {
             </div>
           ))}
         </div>
-        <span className="font-mono text-[11px] font-bold tabular-nums text-amber-200">
-          {`底池 ${formatted} 分`}
+        <span className="inline-flex items-baseline gap-1 font-mono tabular-nums">
+          <span className="text-[11px] font-semibold text-white/95">底池</span>
+          <span className="text-[12px] font-extrabold text-amber-300">{formatted}</span>
+          <span className="text-[10px] font-medium text-white/85">分</span>
         </span>
       </div>
     );

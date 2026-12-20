@@ -394,7 +394,8 @@ describe('Plan C player elimination choreography', () => {
 
     try {
       const html = renderToStaticMarkup(React.createElement(PlayerList));
-      expect(html).toContain('ELIMINATED');
+      expect(html).toContain('出局');
+      expect(html).not.toContain('ELIMINATED');
       expect(html).not.toContain('animate-elim-crimson-slash');
       expect(html).not.toContain('animate-elim-stamp-in');
       expect(html).toContain('motion-reduce:transition-none');

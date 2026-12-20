@@ -249,8 +249,10 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
       expect(maskedHtml).not.toContain('下一手');
       expect(maskedHtml).not.toContain('+4,000');
       expect(maskedHtml).not.toContain('ELIMINATED');
+      expect(maskedHtml).not.toContain('>出局<');
       // Hero's pre-settlement stack was 0 (all-in), NOT 4,000
-      expect(maskedHtml).not.toContain('4,000</span>');
+      expect(maskedHtml).toContain('你的积分: <span class="font-semibold text-amber-300">0</span>');
+      expect(maskedHtml).not.toContain('你的积分: <span class="font-semibold text-amber-300">4,000</span>');
 
       // Advance halfway (during Turn/River) -> still masked
       vi.advanceTimersByTime(4000);
@@ -293,7 +295,8 @@ describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => 
       expect(revealedHtml).toContain('摊牌结算完成');
       expect(revealedHtml).toContain('下一手');
       expect(revealedHtml).toContain('+4,000');
-      expect(revealedHtml).toContain('ELIMINATED');
+      expect(revealedHtml).toContain('出局');
+      expect(revealedHtml).not.toContain('ELIMINATED');
       storeSpy.mockRestore();
 
       // Cleanup after flight duration

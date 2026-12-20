@@ -20,6 +20,8 @@ import {
 } from './components/useTableChoreography';
 import { useTableStore } from './store/useTableStore';
 
+export const NOTICE_AUTO_DISMISS_MS = 2000;
+
 const NOTICE_STYLES = {
   info: 'border-sky-500/40 bg-sky-950/90 text-sky-200',
   warning: 'border-amber-500/40 bg-amber-950/90 text-amber-200',
@@ -120,18 +122,55 @@ export function App() {
     ? notices.filter((notice) => notice.squidSettlementHandNumber !== gameState.handNumber)
     : notices;
 
+  const noticeTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    const timers = noticeTimersRef.current;
+    const activeIds = new Set(visibleNotices.map((n) => n.id));
+
+    for (const [id, timer] of timers.entries()) {
+      if (!activeIds.has(id)) {
+        clearTimeout(timer);
+        timers.delete(id);
+      }
+    }
+
+    for (const notice of visibleNotices) {
+      if (!timers.has(notice.id)) {
+        const timer = setTimeout(() => {
+          timers.delete(notice.id);
+          dismissNotice(notice.id);
+        }, NOTICE_AUTO_DISMISS_MS);
+        timers.set(notice.id, timer);
+      }
+    }
+  }, [visibleNotices, dismissNotice]);
+
+  useEffect(() => {
+    const timers = noticeTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
       {/* Dismissible Toast Notices */}
       {visibleNotices.length > 0 && ( // CHANGED
         <div
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto flex w-full max-w-[400px] flex-col gap-1.5 px-3"
+          data-testid="toast-container"
+          className={`pointer-events-none fixed inset-x-0 z-50 mx-auto flex w-full max-w-[400px] flex-col gap-1.5 px-3 ${
+            mode === 'lobby' ? 'top-2' : 'top-[58px]'
+          }`}
         >
           {visibleNotices.map((notice) => ( // CHANGED
             <div
               key={notice.id}
-              className={`pointer-events-auto flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs shadow-lg backdrop-blur ${NOTICE_STYLES[notice.level]}`}
+              className={`pointer-events-auto flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur ${NOTICE_STYLES[notice.level]}`}
             >
               <span className="min-w-0 flex-1">{notice.message}</span>
               <button
