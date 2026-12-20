@@ -3,7 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { evaluateBestHand } from '../../engine/evaluator';
 import type { Card, PlayerState, SanitizedGameState, ShowdownResult } from '../../engine/types';
-import { buildWinnerSummary, translateHandName } from '../../lib/handRankLabels';
+import {
+  buildWinnerSummary,
+  formatCompactChipAmount,
+  translateHandName,
+} from '../../lib/handRankLabels';
 import * as tableStore from '../../store/useTableStore';
 import { PlayerList } from '../PlayerList';
 import { TableChoreographyContext, type TableChoreographyState } from '../useTableChoreography';
@@ -462,7 +466,7 @@ describe('Run It Twice (RIT) staged Board 1 & Board 2 winner capsules', () => {
     expect(html).toContain('+5,088');
   });
 
-  it('handles side-pot multi-winner gracefully without attaching the wrong rank', () => {
+  it('handles side-pot multi-winner with multi-pot scope and full awarded payout', () => {
     const players = [
       makePlayer({ id: 'p0', name: 'Alice', seatIndex: 0 }),
       makePlayer({ id: 'p1', name: 'Bob', seatIndex: 1 }),
@@ -484,11 +488,123 @@ describe('Run It Twice (RIT) staged Board 1 & Board 2 winner capsules', () => {
 
     const summary = buildWinnerSummary(sidePotResult, players);
     expect(summary).toEqual({
-      names: 'Alice',
-      handNameZh: '三条',
-      amount: 3000,
+      names: '多池',
+      handNameZh: '三条 等',
+      amount: 4200,
       isSplitPot: false,
       isMultiPotSplit: true,
     });
+  });
+
+  it('surfaces multi-pot scope and total payout for mixed main-pot split + distinct side-pot winner (single-board & RIT)', () => {
+    const players = [
+      makePlayer({ id: 'p0', name: 'Alice', seatIndex: 0 }),
+      makePlayer({ id: 'p1', name: 'Bob', seatIndex: 1 }),
+      makePlayer({ id: 'p2', name: 'Carol', seatIndex: 2 }),
+    ];
+    const mixedBoard1: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p0', holeCards: [c('9', 'spades'), c('8', 'spades')], handName: 'Straight', handDescription: '', bestFiveCards: [] },
+        { playerId: 'p1', holeCards: [c('9', 'hearts'), c('8', 'hearts')], handName: 'Straight', handDescription: '', bestFiveCards: [] },
+        { playerId: 'p2', holeCards: [c('A', 'clubs'), c('A', 'diamonds')], handName: 'Three of a Kind', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: 3000, winnerIds: ['p0', 'p1'], payouts: { p0: 1500, p1: 1500 } },
+        { potId: 'side-1', potAmount: 4200, winnerIds: ['p2'], payouts: { p2: 4200 } },
+      ],
+      totalPayouts: { p0: 1500, p1: 1500, p2: 4200 },
+    };
+    const sameRankMultiPotBoard2: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p0', holeCards: [c('A', 'spades'), c('K', 'spades')], handName: 'Two Pair', handDescription: '', bestFiveCards: [] },
+        { playerId: 'p2', holeCards: [c('A', 'hearts'), c('K', 'hearts')], handName: 'Two Pair', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: 2000, winnerIds: ['p0'], payouts: { p0: 2000 } },
+        { potId: 'side-1', potAmount: 3000, winnerIds: ['p2'], payouts: { p2: 3000 } },
+      ],
+      totalPayouts: { p0: 2000, p2: 3000 },
+    };
+
+    // Single-board showdown must NOT collapse into `平分 · 顺子 +1,500`
+    const singleHtml = renderPlayerList(
+      makeState({ players, showdownResult: mixedBoard1 }),
+      makeChoreography()
+    );
+    const singleBanner = singleHtml.match(/<div class="mt-0\.5 flex max-w-\[min\(178px,100%\)\][^>]*>.*?<\/div>/)?.[0] ?? '';
+    expect(singleBanner).toContain('多池');
+    expect(singleBanner).toContain('顺子 等');
+    expect(singleBanner).toContain('+7,200');
+    expect(singleBanner).not.toContain('平分');
+    expect(singleBanner).not.toContain('+1,500');
+
+    // RIT capsules show multi-pot scope and full awarded total on each board
+    const ritHtml = renderPlayerList(
+      makeState({
+        players,
+        secondBoard,
+        showdownResult: mixedBoard1,
+        secondShowdownResult: sameRankMultiPotBoard2,
+      }),
+      makeChoreography()
+    );
+    expect(ritHtml).toContain('1组 多池');
+    expect(ritHtml).toContain('顺子 等');
+    expect(ritHtml).toContain('+7,200');
+    expect(ritHtml).toContain('2组 多池');
+    expect(ritHtml).toContain('两对');
+    expect(ritHtml).toContain('+5,000');
+    expect(ritHtml).not.toContain('两对 等');
+  });
+
+  it('formats extreme safe-integer payouts compactly while preserving exact normal payouts', () => {
+    expect(formatCompactChipAmount(2390)).toBe('2,390');
+    expect(formatCompactChipAmount(999_999_999)).toBe('999,999,999');
+    expect(formatCompactChipAmount(1_000_000_000)).toBe('1.0B');
+    expect(formatCompactChipAmount(4_000_000_000_000_000)).toBe('4.0Q');
+    expect(formatCompactChipAmount(Number.MAX_SAFE_INTEGER)).toBe('9.0Q');
+
+    const extremeSingle: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p0', holeCards: [c('A', 'spades'), c('K', 'spades')], handName: 'Royal Flush', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: 4_000_000_000_000_000, winnerIds: ['p0'], payouts: { p0: 4_000_000_000_000_000 } },
+      ],
+      totalPayouts: { p0: 4_000_000_000_000_000 },
+    };
+    const extremeRit2: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p1', holeCards: [c('K', 'spades'), c('K', 'hearts')], handName: 'Four of a Kind', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: Number.MAX_SAFE_INTEGER, winnerIds: ['p1'], payouts: { p1: Number.MAX_SAFE_INTEGER } },
+      ],
+      totalPayouts: { p1: Number.MAX_SAFE_INTEGER },
+    };
+
+    const singleHtml = renderPlayerList(makeState({ showdownResult: extremeSingle }), makeChoreography());
+    const singleBanner = singleHtml.match(/<div class="mt-0\.5 flex max-w-\[min\(178px,100%\)\][^>]*>.*?<\/div>/)?.[0] ?? '';
+    expect(singleBanner).toContain('+4.0Q');
+    expect(singleBanner).not.toContain('4,000,000,000,000,000');
+
+    const ritHtml = renderPlayerList(
+      makeState({
+        secondBoard,
+        showdownResult: extremeSingle,
+        secondShowdownResult: extremeRit2,
+      }),
+      makeChoreography()
+    );
+    const ritBadges = ritHtml.match(/<div class="animate-rit-winner-pop[^>]*>.*?<\/div>/g) ?? [];
+    expect(ritBadges).toHaveLength(2);
+    expect(ritBadges[0]).toContain('+4.0Q');
+    expect(ritBadges[0]).not.toContain('4,000,000,000,000,000');
+    expect(ritBadges[1]).toContain('+9.0Q');
+    expect(ritBadges[1]).not.toContain('9,007,199,254,740,991');
   });
 });

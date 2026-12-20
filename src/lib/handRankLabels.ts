@@ -22,6 +22,33 @@ export function translateHandName(handName: string): string {
   return HAND_NAME_ZH[handName] ?? handName;
 }
 
+const COMPACT_CHIP_THRESHOLD = 1_000_000_000;
+const COMPACT_SUFFIXES: ReadonlyArray<readonly [number, string]> = [
+  [1e15, 'Q'],
+  [1e12, 'T'],
+  [1e9, 'B'],
+];
+
+/**
+ * Formats chip payouts for winner banners:
+ * - Normal amounts (< 1,000,000,000) keep exact comma-separated digits (e.g. `12,000`).
+ * - Extreme amounts (>= 1,000,000,000) format compactly (e.g. `4.0Q`, `9.0Q`)
+ *   so banners never clip horizontally at 360px/420px side-panel widths.
+ */
+export function formatCompactChipAmount(amount: number): string {
+  const abs = Math.abs(amount);
+  if (!Number.isFinite(amount) || abs < COMPACT_CHIP_THRESHOLD) {
+    return amount.toLocaleString('en-US');
+  }
+  const sign = amount < 0 ? '-' : '';
+  for (const [unit, suffix] of COMPACT_SUFFIXES) {
+    if (abs >= unit) {
+      return `${sign}${(abs / unit).toFixed(1)}${suffix}`;
+    }
+  }
+  return amount.toLocaleString('en-US');
+}
+
 export interface WinnerBannerSummary {
   names: string;
   handNameZh: string | null;
@@ -36,8 +63,9 @@ export interface WinnerBannerSummary {
  *
  * - Fold wins omit the hand rank (`handNameZh: null`).
  * - Single winners display their truncated name, Chinese hand rank, and payout.
- * - True split pots display `平分` with the shared Chinese hand rank.
- * - Multi-pot side-pot splits show the main pot winner(s) and never attach a wrong rank.
+ * - Pure single-pot splits display `平分` with the shared Chinese hand rank and per-winner payout.
+ * - Multi-pot distinct winner sets display `多池` with the main-pot rank (plus `等` when ranks differ)
+ *   and the total awarded payout so no side-pot payout is hidden.
  */
 export function buildWinnerSummary(
   result: ShowdownResult | null,
@@ -76,7 +104,7 @@ export function buildWinnerSummary(
     };
   }
 
-  // Multiple payout recipients: distinguish tied split pot vs side-pot multi-winner.
+  // Multiple payout recipients: distinguish tied split pot vs multi-pot distinct winner sets.
   const mainPot =
     result.potPayouts.find((pp) => pp.potId === 'main' && pp.winnerIds.length > 0) ??
     result.potPayouts.find((pp) => pp.winnerIds.length > 0);
@@ -92,20 +120,21 @@ export function buildWinnerSummary(
   const uniqueMainHands = new Set(mainWinnerHands);
 
   if (hasMultipleDistinctWinners) {
-    const primaryAmount =
-      mainPot && mainPot.winnerIds.length > 0
-        ? Math.max(...mainPot.winnerIds.map((pid) => mainPot.payouts[pid] ?? 0))
-        : topAmount;
-    const isMainPotSplit = mainWinnerIds.length > 1 && uniqueMainHands.size === 1;
+    const totalAwarded = entries.reduce((sum, [, amt]) => sum + amt, 0);
+    const allWinningHandNames = winnerIds
+      .map((pid) => result.handResults.find((hr) => hr.playerId === pid)?.handName)
+      .filter((name): name is string => Boolean(name));
+    const uniqueAllHands = new Set(allWinningHandNames);
     const sharedMainHand = uniqueMainHands.size === 1 ? mainWinnerHands[0] : null;
-    const displayNames =
-      mainWinnerIds.length === 1 ? getPlayerName(mainWinnerIds[0]) : winnerNames;
+    const allShareSameRank = uniqueAllHands.size === 1 && sharedMainHand !== null;
 
     return {
-      names: isMainPotSplit ? '平分' : displayNames,
-      handNameZh: sharedMainHand ? translateHandName(sharedMainHand) : null,
-      amount: primaryAmount > 0 ? primaryAmount : topAmount,
-      isSplitPot: isMainPotSplit,
+      names: '多池',
+      handNameZh: sharedMainHand
+        ? `${translateHandName(sharedMainHand)}${allShareSameRank ? '' : ' 等'}`
+        : null,
+      amount: totalAwarded > 0 ? totalAwarded : topAmount,
+      isSplitPot: false,
       isMultiPotSplit: true,
     };
   }

@@ -1,7 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'; // CHANGED
 import { isSquidAlivePlayer } from '../engine/game';
 import type { PlayerState } from '../engine/types';
-import { buildWinnerSummary, type WinnerBannerSummary } from '../lib/handRankLabels';
+import {
+  buildWinnerSummary,
+  formatCompactChipAmount,
+  type WinnerBannerSummary,
+} from '../lib/handRankLabels';
 import { PHASE_LABELS } from '../lib/phaseLabels';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
@@ -115,7 +119,7 @@ function WinnerBadge({
 }) {
   const containerClass =
     variant === 'single'
-      ? 'mt-0.5 flex max-w-[178px] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/50 bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 shadow-md'
+      ? 'mt-0.5 flex max-w-[min(178px,100%)] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/50 bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 shadow-md'
       : variant === 'primary'
         ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-[9px] font-bold text-amber-300 shadow-md'
         : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-[9px] font-bold text-amber-200 shadow-md';
@@ -125,12 +129,13 @@ function WinnerBadge({
       ? 'shrink-0 font-extrabold text-amber-100'
       : 'shrink-0 font-extrabold text-amber-200';
 
-  const formattedAmount = `+${summary.amount.toLocaleString('en-US')}`;
+  const formattedAmount = `+${formatCompactChipAmount(summary.amount)}`;
 
-  if (summary.isSplitPot) {
+  if (summary.isSplitPot || summary.isMultiPotSplit) {
+    const scopeLabel = summary.isMultiPotSplit ? '多池' : '平分';
     return (
       <div className={containerClass}>
-        <span className="shrink-0">{prefix ? `${prefix} 平分` : '平分'}</span>
+        <span className="shrink-0">{prefix ? `${prefix} ${scopeLabel}` : scopeLabel}</span>
         {summary.handNameZh && (
           <>
             <span className="shrink-0 opacity-75">&nbsp;·&nbsp;</span>
