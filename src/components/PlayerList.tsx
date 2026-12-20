@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'; // CHANGED
 import { isSquidAlivePlayer } from '../engine/game';
-import type { PlayerState, ShowdownResult } from '../engine/types';
+import type { PlayerState } from '../engine/types';
+import { buildWinnerSummary, type WinnerBannerSummary } from '../lib/handRankLabels';
 import { PHASE_LABELS } from '../lib/phaseLabels';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
@@ -103,24 +104,57 @@ function getCompactStatus(player: PlayerState): { label: string; className: stri
   }
 }
 
-function buildWinnerSummary(
-  result: ShowdownResult | null,
-  players: PlayerState[]
-): { names: string; handName: string | null; amount: number } | null {
-  if (!result) return null;
-  const entries = Object.entries(result.totalPayouts).filter(([, amt]) => amt > 0);
-  if (entries.length === 0) return null;
-  const winnerNames = entries
-    .map(([pid]) => players.find((p) => p.id === pid)?.name ?? '玩家')
-    .join(' & ');
-  const topAmount = Math.max(...entries.map(([, amt]) => amt));
-  const topPid = entries.find(([, amt]) => amt === topAmount)?.[0];
-  const topHand = result.handResults.find((hr) => hr.playerId === topPid);
-  return {
-    names: winnerNames,
-    handName: topHand?.handName ?? null,
-    amount: topAmount,
-  };
+function WinnerBadge({
+  prefix,
+  summary,
+  variant,
+}: {
+  prefix?: string;
+  summary: WinnerBannerSummary;
+  variant: 'single' | 'primary' | 'secondary';
+}) {
+  const containerClass =
+    variant === 'single'
+      ? 'mt-0.5 flex max-w-[178px] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/50 bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 shadow-md'
+      : variant === 'primary'
+        ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-[9px] font-bold text-amber-300 shadow-md'
+        : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-[9px] font-bold text-amber-200 shadow-md';
+
+  const handRankClass =
+    variant === 'secondary'
+      ? 'shrink-0 font-extrabold text-amber-100'
+      : 'shrink-0 font-extrabold text-amber-200';
+
+  const formattedAmount = `+${summary.amount.toLocaleString('en-US')}`;
+
+  if (summary.isSplitPot) {
+    return (
+      <div className={containerClass}>
+        <span className="shrink-0">{prefix ? `${prefix} 平分` : '平分'}</span>
+        {summary.handNameZh && (
+          <>
+            <span className="shrink-0 opacity-75">&nbsp;·&nbsp;</span>
+            <span className={handRankClass}>{summary.handNameZh}</span>
+          </>
+        )}
+        <span className="shrink-0">&nbsp;{formattedAmount}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className={containerClass}>
+      {prefix && <span className="shrink-0">{prefix}&nbsp;·&nbsp;</span>}
+      <span className="min-w-0 truncate">{summary.names}</span>
+      {summary.handNameZh && (
+        <>
+          <span className="shrink-0 opacity-75">&nbsp;·&nbsp;</span>
+          <span className={handRankClass}>{summary.handNameZh}</span>
+        </>
+      )}
+      <span className="shrink-0">&nbsp;{formattedAmount}</span>
+    </div>
+  );
 }
 
 function EmoteBubble({
@@ -624,23 +658,14 @@ export function PlayerList() {
                 {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
                   <div className="mt-0.5 flex max-w-[180px] flex-col items-center gap-0.5">
                     {winnerBanner && (
-                      <div className="animate-rit-winner-pop max-w-full truncate rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-center text-[9px] font-bold text-amber-300 shadow-md">
-                        1组 · {winnerBanner.names} +{winnerBanner.amount.toLocaleString('en-US')}
-                      </div>
+                      <WinnerBadge prefix="1组" summary={winnerBanner} variant="primary" />
                     )}
                     {secondWinnerBanner && (
-                      <div className="animate-rit-winner-pop max-w-full truncate rounded-full border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 text-center text-[9px] font-bold text-amber-200 shadow-md">
-                        2组 · {secondWinnerBanner.names} +
-                        {secondWinnerBanner.amount.toLocaleString('en-US')}
-                      </div>
+                      <WinnerBadge prefix="2组" summary={secondWinnerBanner} variant="secondary" />
                     )}
                   </div>
                 ) : winnerBanner ? (
-                  <div className="mt-0.5 max-w-[178px] truncate rounded-full border border-amber-400/50 bg-slate-950/85 px-2.5 py-0.5 text-center text-[10px] font-bold text-amber-300 shadow-md">
-                    {winnerBanner.names}
-                    {winnerBanner.handName ? ` · ${winnerBanner.handName}` : ''} +
-                    {winnerBanner.amount.toLocaleString('en-US')}
-                  </div>
+                  <WinnerBadge summary={winnerBanner} variant="single" />
                 ) : null}
 
                 {/* Squid Game Settlement Line */}

@@ -14,6 +14,9 @@ import {
   type Suit,
 } from '../engine';
 import { rankToValue } from '../engine/deck';
+import { translateHandName } from '../lib/handRankLabels';
+
+export { translateHandName };
 
 export const TUTORIAL_HERO_ID = 'tutorial-hero';
 export const TUTORIAL_PHIL_ID = 'tutorial-phil';
@@ -23,23 +26,6 @@ export type LessonId = 1 | 2 | 3;
 
 export function cardKey(c: Card): string {
   return `${c.rank}-${c.suit}`;
-}
-
-const HAND_NAME_ZH: Record<string, string> = {
-  'Royal Flush': '皇家同花顺',
-  'Straight Flush': '同花顺',
-  'Four of a Kind': '四条',
-  'Full House': '葫芦',
-  Flush: '同花',
-  Straight: '顺子',
-  'Three of a Kind': '三条',
-  'Two Pair': '两对',
-  Pair: '一对',
-  'High Card': '高牌',
-};
-
-export function translateHandName(handName: string): string {
-  return HAND_NAME_ZH[handName] ?? handName;
 }
 
 export interface LiveHeroEvaluation {
