@@ -8,22 +8,10 @@
 >
 > Every chip on the table is a virtual point. SideHoldem has **no deposits, withdrawals, purchases, or cash-out** of any kind, and the points you win are worth exactly nothing in the real world. Think of it as a cozy card table for learning, tinkering, and friendly games.
 
-<table>
-  <tr>
-    <td align="center">
-      <img src="./docs/demo-menu.gif" alt="Main menu, game setup, and the Interactive Poker Academy" width="240" /><br />
-      <sub><b>Main menu, game setup &amp; the Interactive Poker Academy</b></sub>
-    </td>
-    <td align="center">
-      <img src="./docs/demo-table.gif" alt="Deep-emerald table, 3D clay chips, hand log and ledger, emotes, and All-in VFX" width="240" /><br />
-      <sub><b>Emerald felt, 3D clay chips, live log &amp; ledger, emotes and All-in VFX</b></sub>
-    </td>
-    <td align="center">
-      <img src="./docs/demo-champion.gif" alt="Tournament win with a champion trophy jump and green confetti celebration" width="240" /><br />
-      <sub><b>Championship win — trophy jump and green confetti celebration</b></sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="./docs/showcase.gif" alt="SideHoldem v0.6.5 live side-panel gameplay showcase — all-in Run It Twice negotiation, best-5 winning hand highlights, and 3D chip flights" width="760" /><br />
+  <sub><b>Live side-panel gameplay — all-in Run It Twice negotiation, best-5 winning hand highlights, and 3D chip flights</b></sub>
+</p>
 
 ---
 
@@ -33,7 +21,7 @@
 Runs right in the **Chrome & Edge Side Panel** at a tidy `360px–420px`, so your poker table sits beside whatever else you're doing. No backend, no tracking, no ads — just you, the felt, and a few friends if you feel like it.
 
 ### Classic Felt & Tactile Polish
-Apple-minimalist meets micro-pixel in the main menu, complete with a looping pixel-card waterfall. On the table you get a deep-emerald oval felt, classic **3D SVG casino clay chips** with directional push-out animation, **All-in hover sparks** and a table shockwave VFX, plus a champion **trophy jump with green confetti** when you take down a tournament.
+Apple-minimalist meets micro-pixel in the main menu, complete with a looping pixel-card waterfall. On the table you get a deep-emerald oval felt, classic **3D SVG casino clay chips** with directional push-out animation, **All-in hover sparks** and a table shockwave VFX, a **zero-spoiler all-in runout reveal mask** (keeping payouts and bust-outs hidden until the River finishes flipping), **best-5 winning card golden highlights** (dimming non-participating cards, with full multi-winner split/side-pot union), winning **hand-rank badges** across both single and dual boards, **3D pot-award chip flights** soaring to the winners, crisp **elimination VFX**, and a champion **trophy jump with green confetti** when you take down a tournament.
 
 ### Standard & Short Deck 6+
 - **Standard Hold'em** — full 52-card deck, 5–9 players.
@@ -43,7 +31,7 @@ Apple-minimalist meets micro-pixel in the main menu, complete with a looping pix
 - **Tournaments** — 100BB / 200BB / 250BB deep stacks with blind escalation every 10 hands and freezeout-style elimination until one champion remains.
 - **Cash tables** — no blind increases, and Rebuy lets broke players top up between hands.
 - **Squid Game (Stand-Up)** — optional mode where winning the main pot earns a safety spot; the last player without one pays `2×BB` to each safe player.
-- **Run It Twice** — optional dual-board all-in runouts with a split-pot that settles cleanly to the last point.
+- **Run It Twice** — live all-in popup negotiation whenever players are all-in before the River (unanimous agreement required; 10s countdown in P2P defaulting to once; background AI negotiation in solo/mixed tables), a dimmed shared prefix on Board 2, and staged per-board winner reveals that settle cleanly to the last point.
 
 ### 8 Legendary Shark AI Pros
 Pick a table and you might run into **Phil Ivey**, **Tom Dwan**, **Daniel Negreanu**, **Phil Hellmuth**, **Doyle Brunson**, **Patrik Antonius**, **Fedor Holz**, or **Stu Ungar**. They play position-aware poker with Monte Carlo equity, pot odds, C-Bets, and semi-bluffs — all decided in **under 1.5ms**, with zero card peeking.
@@ -52,9 +40,10 @@ Pick a table and you might run into **Phil Ivey**, **Tom Dwan**, **Daniel Negrea
 - **Pure Web Audio sounds** — deal, check knock, chip clink, and turn chime, all synthesized on the fly with a mute toggle.
 - **Hand Log & net-zero Session Ledger** — a crisp glass drawer with the full action history, table-wide net-zero accounting, and one-click copy.
 - **Pre-Action** — queue `Auto Check/Fold` or `Auto Call` when it isn't your turn.
+- **Manual `Next Hand` progression** — review every showdown, best-5 highlight, and hand log at your own pace before dealing the next hand.
 - **P2P-only 25s turn countdown** — keeps online games moving; single-player stays relaxed with no timer.
-- **Show / Muck & Rabbit Hunt** — show off a bluff, or peek at the runout you never got to see.
-- **Quick seat emote bubbles** — six friendly one-tap emotes with a short cooldown.
+- **Show / Muck & Rabbit Hunt** — `Show Cards` is P2P-only so you can flash a bluff to friends while keeping solo tables clean, and `Rabbit Hunt` lets you peek at the runout you never got to see.
+- **Quick seat emote bubbles (P2P)** — six friendly one-tap emotes with a short cooldown for online rooms, keeping solo tables distraction-free.
 - **Hover-peek Hand Rankings** — a translucent cheat sheet that flips automatically for Short Deck 6+.
 
 ### 3-Stage Interactive Poker Academy (V6.1)
@@ -116,7 +105,7 @@ Enter a nickname, choose your table size and blind preset, then pick how you wan
 
 ```text
 side-holdem/
-├── docs/                      # 360x720 demo GIFs (menu, table, champion)
+├── docs/                      # Cinematic showcase GIF (showcase.gif)
 ├── public/
 │   ├── manifest.json          # MV3 manifest — sidePanel + storage only
 │   ├── background.js          # Tiny service worker: toolbar click opens the side panel
@@ -124,23 +113,29 @@ side-holdem/
 ├── src/
 │   ├── engine/                # Pure TypeScript poker engine (no UI / DOM / Chrome / network)
 │   │   ├── bot.ts             # 8 shark personas: equity, pot odds, C-Bets, semi-bluffs
+│   │   ├── botProfiles.ts     # Legendary shark AI roster and play-style parameters
 │   │   ├── deck.ts            # Standard 52-card and Short Deck 6+ 36-card decks
-│   │   ├── evaluator.ts       # Hand evaluation and equity estimation
-│   │   ├── game.ts            # Immutable state machine: hands, streets, showdowns, blinds, rebuys
+│   │   ├── evaluator.ts       # Hand evaluation, best-5 card extraction, and equity estimation
+│   │   ├── game.ts            # Immutable state machine: hands, streets, RIT, showdowns, blinds, rebuys
 │   │   ├── pots.ts            # Main pot, side pots, and payout distribution
 │   │   ├── types.ts           # Engine types
-│   │   └── __tests__/         # game.test.ts, bot.test.ts
+│   │   └── __tests__/         # 5 suites: game, bot, all-in-actions, bestFiveHighlight, heads-up-blinds
+│   ├── lib/                   # Shared UI helpers and persistence
+│   │   ├── handRankLabels.ts  # Unified Chinese hand-rank labels and compact winner summaries
+│   │   ├── phaseLabels.ts     # Street and phase display labels
+│   │   └── storage.ts         # chrome.storage.local wrapper with localStorage fallback
 │   ├── network/               # P2P transport and protocol
 │   │   ├── p2p.ts             # trystero/nostr rooms and 4-character room codes
 │   │   ├── protocol.ts        # Wire-format validation and per-viewer state redaction
-│   │   └── __tests__/         # p2p.test.ts, protocol.test.ts
+│   │   └── __tests__/         # 2 suites: p2p, protocol
 │   ├── store/
-│   │   ├── useTableStore.ts   # Zustand store: formats, rooms, AI scheduling
-│   │   └── __tests__/         # useTableStore.test.ts
+│   │   ├── useTableStore.ts   # Zustand store: formats, rooms, RIT timers, AI scheduling
+│   │   └── __tests__/         # 2 suites: useTableStore, autoNextHand
 │   ├── audio/
-│   │   └── soundEngine.ts     # Pure Web Audio synthesis, zero audio files
-│   ├── components/            # Lobby, table, chips, cards, VFX, academy, drawers, emotes
-│   │   └── __tests__/         # tutorialScript.test.ts
+│   │   ├── soundEngine.ts     # Pure Web Audio synthesis, zero audio files
+│   │   └── __tests__/         # 1 suite: soundEngine
+│   ├── components/            # Lobby, table, chips, cards, VFX, choreography, academy, drawers, emotes
+│   │   └── __tests__/         # 10 suites: ActionBar, choreography, dealing, elimination, RIT, showdown, tutorial
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
@@ -173,7 +168,7 @@ npm test           # Run all Vitest unit tests
 npm run build      # Build the production extension into dist/
 ```
 
-- **86/86 Vitest tests passing across 6 files**, covering engine rules, side pots, short-stack all-ins, Short Deck 6+, Squid Game settlement, Run It Twice, blind escalation, AI decisions, the academy script, protocol validation, state redaction, rooms, and store flows.
+- **202/202 Vitest tests passing across 20 files**, covering engine rules, side pots, short-stack all-ins, Short Deck 6+, Squid Game settlement, Run It Twice negotiation & countdowns, best-5 winning card highlights, Chinese hand-rank labels, zero-spoiler runout choreography, 3D pot-award chip flights, elimination VFX, blind escalation, AI decisions, the academy script, protocol validation, state redaction, rooms, audio, and store flows.
 - `npm run test:watch` keeps Vitest in watch mode, and `npm run preview` serves the production build locally.
 - Browser-extension APIs like `chrome.sidePanel` and `chrome.storage.local` need a real extension context: build and refresh `dist/` in `chrome://extensions` or `edge://extensions` when testing those. In plain `npm run dev`, storage gracefully falls back to `localStorage`.
 - Before opening a PR, please run `npm run typecheck` and `npm test`, and make sure `git diff --name-only` contains no build artifacts.
