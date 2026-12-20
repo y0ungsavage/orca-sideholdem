@@ -121,8 +121,8 @@ function WinnerBadge({
     variant === 'single'
       ? 'mt-0.5 flex max-w-[min(178px,100%)] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 shadow-md'
       : variant === 'primary'
-        ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 shadow-md'
-        : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 shadow-md';
+        ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-px text-[11px] font-bold leading-[14px] text-amber-300 shadow-md' // CHANGED
+        : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-px text-[11px] font-bold leading-[14px] text-amber-200 shadow-md'; // CHANGED
 
   const handRankClass =
     variant === 'secondary'
@@ -471,7 +471,7 @@ export function PlayerList() {
               {/* Center Felt: Watermark + Phase + Pot + 5 Community Cards + Showdown Banner */}
               <div
                 className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 ${
-                  isRunItTwice ? 'top-[45%] w-[228px] max-w-[calc(100%-16px)]' : 'top-[48%] w-[184px]'
+                  isRunItTwice ? 'top-[40%] w-[228px] max-w-[calc(100%-16px)]' : 'top-[48%] w-[184px]' // CHANGED
                 }`}
               >
                 <div className="flex items-center gap-1.5">
@@ -665,7 +665,7 @@ export function PlayerList() {
 
                 {/* Showdown Winner Banner */}
                 {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
-                  <div className="mt-0.5 flex max-w-[228px] flex-col items-center gap-0.5">
+                  <div className="mt-0.5 flex max-w-[min(216px,100%)] flex-col items-center gap-0.5">{/* CHANGED */}
                     {winnerBanner && (
                       <WinnerBadge prefix="1组" summary={winnerBanner} variant="primary" />
                     )}

@@ -153,6 +153,7 @@ describe('P0 table readability & polish', () => {
   });
 
   it('P0-1: renders RIT dual-board cards at 36px width with 11px readable winner capsules and dimmed folded seats', () => {
+    const nickname = '一二三四五六七八九十甲乙丙丁戊己'; // CHANGED
     const sr: ShowdownResult = {
       endedByFold: false,
       handResults: [
@@ -164,11 +165,13 @@ describe('P0 table readability & polish', () => {
           bestFiveCards: [],
         },
       ],
-      potPayouts: [{ potId: 'main', potAmount: 5000, winnerIds: ['p0'], payouts: { p0: 5000 } }],
-      totalPayouts: { p0: 5000 },
+      potPayouts: [{ potId: 'main', potAmount: 9_999_999, winnerIds: ['p0'], payouts: { p0: 9_999_999 } }], // CHANGED
+      totalPayouts: { p0: 9_999_999 }, // CHANGED
     };
+    const state = makeState({ showdownResult: sr, secondShowdownResult: sr }); // CHANGED
+    state.players[0].name = nickname; // CHANGED
     const html = renderPlayerList(
-      makeState({ showdownResult: sr, secondShowdownResult: sr }),
+      state, // CHANGED
       makeChoreography()
     );
 
@@ -180,8 +183,19 @@ describe('P0 table readability & polish', () => {
     // Winner capsules bumped to 11px and use animate-rit-winner-pop
     const ritBadges = html.match(/<div class="animate-rit-winner-pop[^>]*>.*?<\/div>/g) ?? [];
     expect(ritBadges).toHaveLength(2);
-    expect(ritBadges[0]).toContain('text-[11px]');
-    expect(ritBadges[1]).toContain('text-[11px]');
+    expect(html).toContain('top-[40%] w-[228px]'); // CHANGED
+    expect(html).toContain('max-w-[min(216px,100%)]'); // CHANGED
+    for (const badge of ritBadges) { // CHANGED
+      expect(badge).toContain('text-[11px]');
+      expect(badge).toContain('leading-[14px]');
+      expect(badge).toContain('py-px');
+      expect(badge).toContain('max-w-full');
+      expect(badge).toContain('whitespace-nowrap');
+      expect(badge).toContain(`class="min-w-0 truncate">${nickname}</span>`);
+      expect(badge).toContain('class="shrink-0 font-extrabold');
+      expect(badge).toContain('皇家同花顺');
+      expect(badge).toMatch(/class="shrink-0">\s\+9,999,999<\/span>/);
+    }
     // Non-participating folded seat is dimmed further during RIT
     expect(html).toContain('opacity-40');
     expect(html).toContain('grayscale-[50%]');
