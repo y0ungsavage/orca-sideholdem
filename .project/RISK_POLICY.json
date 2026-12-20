@@ -1,0 +1,22 @@
+{
+  "max_files_changed": 5,
+  "max_lines_changed": 150,
+  "allow_new_tests_in_fast_path": true,
+  "allow_existing_test_modification": false,
+  "test_paths": [
+    "src/**/__tests__/*.test.ts",
+    "src/**/__tests__/*.test.tsx",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx"
+  ],
+  "protected_paths": [
+    "src/engine/**",
+    "src/network/**",
+    "public/manifest.json",
+    "package.json",
+    "package-lock.json",
+    ".project/RISK_POLICY.json",
+    ".project/VERIFY_COMMANDS.json"
+  ],
+  "custom_diff_rules": []
+}

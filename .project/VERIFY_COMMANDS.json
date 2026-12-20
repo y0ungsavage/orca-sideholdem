@@ -1,0 +1,20 @@
+{
+  "commands": [
+    {
+      "name": "deps",
+      "cmd": "npm ci --offline --no-audit --no-fund"
+    },
+    {
+      "name": "typecheck",
+      "cmd": "npm run typecheck"
+    },
+    {
+      "name": "test",
+      "cmd": "npm test"
+    },
+    {
+      "name": "build",
+      "cmd": "{PYTHON} -c \"import shutil,subprocess,sys,tempfile; d=tempfile.mkdtemp(prefix='sideholdem-build-'); r=subprocess.run(['npm','run','build','--','--outDir',d],shell=(sys.platform=='win32')); shutil.rmtree(d,ignore_errors=True); sys.exit(r.returncode)\""
+    }
+  ]
+}
