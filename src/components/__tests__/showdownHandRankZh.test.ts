@@ -503,6 +503,46 @@ describe('Run It Twice (RIT) staged Board 1 & Board 2 winner capsules', () => {
     expect(ritBadges.map(text)).toEqual([`1组 平分 · 顺子 ${amountLabel}`, `2组 平分 · 顺子 ${amountLabel}`]); // CHANGED
   }); // CHANGED
 
+  it('renders same-winner-set multi-pot odd-chip totals and equal shares on single-board and RIT capsules', () => {
+    const players = [
+      makePlayer({ id: 'p0', name: 'Alice', seatIndex: 0 }),
+      makePlayer({ id: 'p1', name: 'Bob', seatIndex: 1 }),
+    ];
+    const oddMultiPot: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p0', holeCards: [c('A', 'hearts'), c('K', 'hearts')], handName: 'Straight', handDescription: '', bestFiveCards: [] },
+        { playerId: 'p1', holeCards: [c('A', 'diamonds'), c('K', 'diamonds')], handName: 'Straight', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: 2001, winnerIds: ['p0', 'p1'], payouts: { p0: 1001, p1: 1000 } },
+        { potId: 'side-1', potAmount: 2000, winnerIds: ['p0', 'p1'], payouts: { p0: 1000, p1: 1000 } },
+      ],
+      totalPayouts: { p0: 2001, p1: 2000 },
+    };
+    const equalMultiPot: ShowdownResult = {
+      endedByFold: false,
+      handResults: oddMultiPot.handResults,
+      potPayouts: [
+        { potId: 'main', potAmount: 2000, winnerIds: ['p0', 'p1'], payouts: { p0: 1000, p1: 1000 } },
+        { potId: 'side-1', potAmount: 2000, winnerIds: ['p0', 'p1'], payouts: { p0: 1000, p1: 1000 } },
+      ],
+      totalPayouts: { p0: 2000, p1: 2000 },
+    };
+
+    const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\u00a0/g, ' ');
+    const singleOddHtml = renderPlayerList(makeState({ players, showdownResult: oddMultiPot }), makeChoreography());
+    const singleOddBanner = singleOddHtml.match(/<div class="mt-0\.5 flex max-w-\[min\(178px,100%\)\][^>]*>.*?<\/div>/)?.[0] ?? '';
+    expect(text(singleOddBanner)).toBe('平分 · 顺子 共4,001');
+
+    const ritOddHtml = renderPlayerList(
+      makeState({ players, secondBoard, showdownResult: oddMultiPot, secondShowdownResult: equalMultiPot }),
+      makeChoreography()
+    );
+    const ritBadges = ritOddHtml.match(/<div class="animate-rit-winner-pop[^>]*>.*?<\/div>/g) ?? [];
+    expect(ritBadges.map(text)).toEqual(['1组 平分 · 顺子 共4,001', '2组 平分 · 顺子 +2,000']);
+  });
+
   it('handles side-pot multi-winner with multi-pot scope and full awarded payout', () => {
     const players = [
       makePlayer({ id: 'p0', name: 'Alice', seatIndex: 0 }),
@@ -598,8 +638,14 @@ describe('Run It Twice (RIT) staged Board 1 & Board 2 winner capsules', () => {
 
   it('formats extreme safe-integer payouts compactly while preserving exact normal payouts', () => {
     expect(formatCompactChipAmount(2390)).toBe('2,390');
-    expect(formatCompactChipAmount(999_999_999)).toBe('999,999,999');
+    expect(formatCompactChipAmount(999_999)).toBe('999,999');
+    expect(formatCompactChipAmount(9_999_999)).toBe('9,999,999');
+    expect(formatCompactChipAmount(10_000_000)).toBe('10.0M');
+    expect(formatCompactChipAmount(999_949_999)).toBe('999.9M');
+    expect(formatCompactChipAmount(999_950_000)).toBe('1.0B');
+    expect(formatCompactChipAmount(999_999_999)).toBe('1.0B');
     expect(formatCompactChipAmount(1_000_000_000)).toBe('1.0B');
+    expect(formatCompactChipAmount(999_999_999_999)).toBe('1.0T');
     expect(formatCompactChipAmount(4_000_000_000_000_000)).toBe('4.0Q');
     expect(formatCompactChipAmount(Number.MAX_SAFE_INTEGER)).toBe('9.0Q');
 

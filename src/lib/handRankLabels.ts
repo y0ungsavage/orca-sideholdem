@@ -22,17 +22,18 @@ export function translateHandName(handName: string): string {
   return HAND_NAME_ZH[handName] ?? handName;
 }
 
-const COMPACT_CHIP_THRESHOLD = 1_000_000_000;
+const COMPACT_CHIP_THRESHOLD = 10_000_000;
 const COMPACT_SUFFIXES: ReadonlyArray<readonly [number, string]> = [
   [1e15, 'Q'],
   [1e12, 'T'],
   [1e9, 'B'],
+  [1e6, 'M'],
 ];
 
 /**
  * Formats chip payouts for winner banners:
- * - Normal amounts (< 1,000,000,000) keep exact comma-separated digits (e.g. `12,000`).
- * - Extreme amounts (>= 1,000,000,000) format compactly (e.g. `4.0Q`, `9.0Q`)
+ * - Normal amounts (< 10,000,000) keep exact comma-separated digits (e.g. `12,000`, `9,999,999`).
+ * - Large/extreme amounts (>= 10,000,000) format compactly (e.g. `10.0M`, `1.0B`, `4.0Q`, `9.0Q`)
  *   so banners never clip horizontally at 360px/420px side-panel widths.
  */
 export function formatCompactChipAmount(amount: number): string {
@@ -41,9 +42,15 @@ export function formatCompactChipAmount(amount: number): string {
     return amount.toLocaleString('en-US');
   }
   const sign = amount < 0 ? '-' : '';
-  for (const [unit, suffix] of COMPACT_SUFFIXES) {
+  for (let i = 0; i < COMPACT_SUFFIXES.length; i += 1) {
+    const [unit, suffix] = COMPACT_SUFFIXES[i];
     if (abs >= unit) {
-      return `${sign}${(abs / unit).toFixed(1)}${suffix}`;
+      const scaled = abs / unit;
+      if (scaled >= 999.95 && i > 0) {
+        const [nextUnit, nextSuffix] = COMPACT_SUFFIXES[i - 1];
+        return `${sign}${(abs / nextUnit).toFixed(1)}${nextSuffix}`;
+      }
+      return `${sign}${scaled.toFixed(1)}${suffix}`;
     }
   }
   return amount.toLocaleString('en-US');
@@ -92,13 +99,15 @@ export function buildWinnerSummary(
     };
   }
 
-  const singlePot = result.potPayouts.length === 1 ? result.potPayouts[0] : undefined; // CHANGED
-  const oddChipPot = singlePot?.winnerIds.some((pid) => (singlePot.payouts[pid] ?? 0) !== topAmount) // CHANGED
-    ? singlePot // CHANGED
-    : undefined; // CHANGED
+  const allPotWinnerIds = new Set(result.potPayouts.flatMap((pp) => pp.winnerIds));
+  const splitParticipantIds = new Set([...winnerIds, ...allPotWinnerIds]);
+  const hasUnequalShares = [...splitParticipantIds].some(
+    (pid) => (result.totalPayouts[pid] ?? 0) !== topAmount
+  );
+  const totalAwarded = entries.reduce((sum, [, amt]) => sum + amt, 0);
 
   // Single winner on this board
-  if (entries.length === 1 && !oddChipPot) { // CHANGED
+  if (entries.length === 1 && !hasUnequalShares) {
     const [topPid] = entries[0];
     const topHand = result.handResults.find((hr) => hr.playerId === topPid);
     return {
@@ -126,7 +135,6 @@ export function buildWinnerSummary(
   const uniqueMainHands = new Set(mainWinnerHands);
 
   if (hasMultipleDistinctWinners) {
-    const totalAwarded = entries.reduce((sum, [, amt]) => sum + amt, 0);
     const allWinningHandNames = winnerIds
       .map((pid) => result.handResults.find((hr) => hr.playerId === pid)?.handName)
       .filter((name): name is string => Boolean(name));
@@ -149,9 +157,9 @@ export function buildWinnerSummary(
   return {
     names: '平分',
     handNameZh: sharedHand ? translateHandName(sharedHand) : null,
-    amount: oddChipPot?.potAmount ?? topAmount, // CHANGED
+    amount: hasUnequalShares ? (totalAwarded > 0 ? totalAwarded : topAmount) : topAmount,
     isSplitPot: true,
     isMultiPotSplit: false,
-    isOddChipSplit: Boolean(oddChipPot), // CHANGED
+    isOddChipSplit: hasUnequalShares,
   };
 }
