@@ -20,6 +20,8 @@ import {
 } from './dealing';
 
 export type CommunitySlotVisual = 'empty' | 'back' | 'faceup';
+type RiverBoard = 'primary' | 'second'; // CHANGED
+type CompleteRiverFlip = (board: RiverBoard, handNumber: number, dealSeq: number) => void;
 
 export interface EliminationBannerState {
   key: string;
@@ -49,6 +51,7 @@ export interface TableChoreographyState {
   riverSettled: boolean;
   /** True during Board 2 River card's subtle settle highlight */
   secondRiverSettled: boolean;
+  completeRiverFlip?: CompleteRiverFlip; // CHANGED
   /** True while cards are actively flying from the Deck Stack */
   deckActive: boolean;
   /** Player IDs currently playing the newly-eliminated slash + stamp animation */
@@ -99,7 +102,7 @@ export const POT_AWARD_FLIGHT_MS = 800;
 export const POT_AWARD_STAGGER_MS = 80;
 export const POT_AWARD_RUNOUT_BEAT_MS = 160;
 export const RIVER_FLIP_DURATION_MS = 1080;
-/** Margin after the CSS river flip duration so reveal timers never fire mid-transition. */
+/** Buffer for planned flip deadlines and the rendered card's fallback. */ // CHANGED
 export const RIVER_FLIP_SETTLE_MARGIN_MS = 60;
 export const RIT_BOARD1_WINNER_BEAT_MS = 400;
 export const RIT_BOARD2_POP_BEAT_MS = 380;
@@ -237,6 +240,7 @@ function createInitialState(): TableChoreographyState {
 
 export interface ChoreographyController {
   getState: () => TableChoreographyState;
+  completeRiverFlip: CompleteRiverFlip; // CHANGED
   update: (
     gameState: SanitizedGameState | null,
     activeMode: string,
@@ -247,13 +251,14 @@ export interface ChoreographyController {
 }
 
 /**
- * Pure timer-driven choreography controller with a monotonic timeline queue
+ * Choreography controller with a monotonic timeline queue // CHANGED
  * (`timelineEndAt`) so rapid P2P bursts or all-in runouts never flip Turn/River
  * before earlier cards finish dealing and flipping.
  */
 export function createChoreographyController(
   onChange: (next: TableChoreographyState) => void,
-  isReducedMotion: () => boolean = prefersReducedMotion
+  isReducedMotion: () => boolean = prefersReducedMotion,
+  waitForRenderedRiver = false // CHANGED: The mounted React table supplies flip completion.
 ): ChoreographyController {
   let state: TableChoreographyState = createInitialState();
   let prevHandNumber = 0;
@@ -263,6 +268,8 @@ export function createChoreographyController(
   let timelineEndAt = 0;
   let board1RiverFlipEndAt = 0;
   let board2RiverFlipEndAt = 0;
+  const pendingRiverFlips = new Set<RiverBoard>(); // CHANGED
+  let advanceReveal: (() => void) | null = null;
   let timers: Array<ReturnType<typeof setTimeout>> = [];
   let knownPlayerEliminated = new Map<string, boolean>();
   let elimTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -301,6 +308,7 @@ export function createChoreographyController(
     }
     settlementTimers = [];
     settlementTimelineEndAt = null; // CHANGED
+    advanceReveal = null; // CHANGED
   };
 
   const schedule = (fn: () => void, ms: number) => {
@@ -343,6 +351,7 @@ export function createChoreographyController(
     prevCommunityCount = 0;
     prevSecondCount = 0;
     timelineEndAt = 0;
+    pendingRiverFlips.clear(); // CHANGED
     knownPlayerEliminated = new Map();
     revealedHandKey = null;
     awardedHandKey = null;
@@ -532,6 +541,7 @@ export function createChoreographyController(
       timelineEndAt = 0;
       board1RiverFlipEndAt = 0;
       board2RiverFlipEndAt = 0;
+      pendingRiverFlips.clear(); // CHANGED
       revealedHandKey = null;
       awardedHandKey = null;
       emit({
@@ -637,6 +647,7 @@ export function createChoreographyController(
       timelineEndAt = 0;
       board1RiverFlipEndAt = 0;
       board2RiverFlipEndAt = 0;
+      pendingRiverFlips.clear(); // CHANGED
       emit({
         communitySlots: getSettledBoardSlots(nextCount), // CHANGED
         secondCommunitySlots: getSettledBoardSlots(nextSecondCount), // CHANGED
@@ -715,6 +726,7 @@ export function createChoreographyController(
 
       // River (slot 4)
       if (fromCount <= 4 && toCount >= 5) {
+        if (waitForRenderedRiver) pendingRiverFlips.add(board); // CHANGED
         const riverStart = cursorMs;
         const dramaticBeat = 360 + runoutSuspense;
         const flipMs = riverStart + 480 + dramaticBeat;
@@ -795,6 +807,7 @@ export function createChoreographyController(
     const handKey = `${dealSeq}:${gameState.handNumber}`;
 
     if (gameState.phase !== 'showdown') {
+      advanceReveal = null; // CHANGED
       if (!state.settlementRevealed || !state.board1WinnerRevealed || !state.board2WinnerRevealed) {
         emit({
           settlementRevealed: true,
@@ -868,10 +881,11 @@ export function createChoreographyController(
     }
 
     const isRunItTwice = gameState.secondBoard !== null; // CHANGED
-    // CHANGED: Preserve the scheduled beat until the board timeline advances or the hand changes.
-    if (isRunItTwice && settlementTimelineEndAt === timelineEndAt) return;
+    // CHANGED: Preserve a pending reveal across duplicate snapshots.
+    const animateShowdown = !reduced && !endedByFold;
+    if (animateShowdown && advanceReveal && settlementTimelineEndAt === timelineEndAt) return;
 
-    if (pendingBoardMs > 0) {
+    if (pendingBoardMs > 0 || (animateShowdown && pendingRiverFlips.size > 0)) {
       const nowMs = Date.now();
       const board1DelayMs = isRunItTwice
         ? Math.max(0, board1RiverFlipEndAt - nowMs)
@@ -879,29 +893,35 @@ export function createChoreographyController(
       const board2DelayMs = isRunItTwice
         ? Math.max(0, board2RiverFlipEndAt - nowMs)
         : pendingBoardMs;
-      const settlementDelayMs = isRunItTwice
-        ? Math.max(pendingBoardMs, board2DelayMs + RIT_BOARD2_POP_BEAT_MS)
-        : pendingBoardMs;
+      let board1DeadlinePassed = board1DelayMs === 0; // CHANGED
+      let board2DeadlinePassed = board2DelayMs === 0;
+      let timelineFinished = pendingBoardMs === 0;
+      let board2PopFinished = !isRunItTwice;
 
       emit({
         settlementRevealed: false,
-        board1WinnerRevealed: isRunItTwice ? board1DelayMs === 0 : false,
-        board2WinnerRevealed: isRunItTwice ? board2DelayMs === 0 : false,
+        board1WinnerRevealed: false, // CHANGED
+        board2WinnerRevealed: false,
       });
       clearSettlementTimers();
-      if (isRunItTwice && board1DelayMs > 0 && board1DelayMs < settlementDelayMs) {
-        scheduleSettlement(() => {
+      settlementTimelineEndAt = timelineEndAt; // CHANGED
+      const advance = () => {
+        if (advanceReveal !== advance) return;
+        if (isRunItTwice && !state.board1WinnerRevealed &&
+            board1DeadlinePassed && !pendingRiverFlips.has('primary')) {
           emit({ board1WinnerRevealed: true });
-        }, board1DelayMs);
-      }
-      if (isRunItTwice && board2DelayMs > 0 && board2DelayMs < settlementDelayMs) {
-        scheduleSettlement(() => {
+        }
+        if (isRunItTwice && state.board1WinnerRevealed && !state.board2WinnerRevealed &&
+            board2DeadlinePassed && !pendingRiverFlips.has('second')) {
           emit({ board2WinnerRevealed: true });
-        }, board2DelayMs);
-      }
-      if (isRunItTwice) settlementTimelineEndAt = timelineEndAt; // CHANGED
-      scheduleSettlement(() => {
-        settlementTimelineEndAt = null; // CHANGED
+          scheduleSettlement(() => {
+            board2PopFinished = true;
+            advance();
+          }, RIT_BOARD2_POP_BEAT_MS);
+        }
+        if (!timelineFinished || !board2PopFinished || pendingRiverFlips.size > 0) return;
+        advanceReveal = null;
+        settlementTimelineEndAt = null;
         revealedHandKey = handKey;
         emit({
           settlementRevealed: true,
@@ -909,7 +929,20 @@ export function createChoreographyController(
           board2WinnerRevealed: true,
         });
         launchPotAward(POT_AWARD_RUNOUT_BEAT_MS);
-      }, settlementDelayMs);
+      };
+      advanceReveal = advance;
+      const advanceAfter = (delay: number, markReady: () => void) => {
+        if (delay > 0) scheduleSettlement(() => {
+          markReady();
+          advance();
+        }, delay);
+      };
+      if (isRunItTwice) {
+        advanceAfter(board1DelayMs, () => { board1DeadlinePassed = true; });
+        advanceAfter(board2DelayMs, () => { board2DeadlinePassed = true; });
+      }
+      advanceAfter(pendingBoardMs, () => { timelineFinished = true; });
+      advance();
       return;
     }
 
@@ -961,11 +994,17 @@ export function createChoreographyController(
 
   return {
     getState: () => state,
+    completeRiverFlip: (board, handNumber, dealSeq) => { // CHANGED
+      if (handNumber !== prevHandNumber || dealSeq !== prevDealSeq) return;
+      const slots = board === 'primary' ? state.communitySlots : state.secondCommunitySlots;
+      if (slots[4] === 'faceup' && pendingRiverFlips.delete(board)) advanceReveal?.();
+    },
     update,
     dispose: () => {
       clearAllTimers();
       clearElimTimers();
       clearSettlementTimers();
+      pendingRiverFlips.clear(); // CHANGED
       timelineEndAt = 0;
       prevHandNumber = 0; // CHANGED: Restart the current deal if React replays the effects.
     },
@@ -988,8 +1027,8 @@ export function useTableChoreography(
 
   if (!shared && !controllerRef.current) {
     controllerRef.current = createChoreographyController((next) => {
-      setState(next);
-    });
+      setState({ ...next, completeRiverFlip: controllerRef.current?.completeRiverFlip }); // CHANGED
+    }, prefersReducedMotion, true);
   }
 
   const currentDealKey =

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'; // CHANGED
 import { isSquidAlivePlayer } from '../engine/game';
 import type { PlayerState, ShowdownResult } from '../engine/types';
 import { PHASE_LABELS } from '../lib/phaseLabels';
@@ -162,6 +162,14 @@ export function PlayerList() {
   );
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
+  const { completeRiverFlip } = choreography; // CHANGED
+  const handNumber = gameState?.handNumber;
+  const finishPrimaryRiver = useCallback(() => {
+    if (handNumber !== undefined) completeRiverFlip?.('primary', handNumber, dealSeq);
+  }, [completeRiverFlip, handNumber, dealSeq]);
+  const finishSecondRiver = useCallback(() => {
+    if (handNumber !== undefined) completeRiverFlip?.('second', handNumber, dealSeq);
+  }, [completeRiverFlip, handNumber, dealSeq]);
 
   const feltRef = useRef<HTMLDivElement | null>(null); // CHANGED
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
@@ -494,6 +502,7 @@ export function PlayerList() {
                                     size={primaryCardSize}
                                     faceUp={slotState === 'faceup'}
                                     isRiver={idx === 4}
+                                    onFlipComplete={idx === 4 && choreography.riverSettled ? finishPrimaryRiver : undefined} // CHANGED
                                     settledHighlight={
                                       idx === 4 &&
                                       choreography.riverSettled &&
@@ -589,6 +598,7 @@ export function PlayerList() {
                                       size="mini"
                                       faceUp={slotState === 'faceup'}
                                       isRiver={idx === 4}
+                                      onFlipComplete={idx === 4 && choreography.secondRiverSettled ? finishSecondRiver : undefined} // CHANGED
                                       settledHighlight={
                                         idx === 4 &&
                                         choreography.secondRiverSettled &&

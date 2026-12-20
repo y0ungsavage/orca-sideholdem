@@ -1,5 +1,6 @@
-import { forwardRef } from 'react';
+import { forwardRef, useEffect, useRef } from 'react'; // CHANGED
 import type { Card, Suit } from '../engine/types';
+import { RIVER_FLIP_DURATION_MS, RIVER_FLIP_SETTLE_MARGIN_MS } from './useTableChoreography'; // CHANGED
 
 export type CardSize = 'xs' | 'mini' | 'rank' | 'sm' | 'md' | 'lg';
 
@@ -154,6 +155,7 @@ interface FlippableCardProps {
   settledHighlight?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
+  onFlipComplete?: () => void; // CHANGED
 }
 
 export function FlippableCard({
@@ -164,8 +166,42 @@ export function FlippableCard({
   settledHighlight = false,
   highlighted = false,
   dimmed = false,
+  onFlipComplete, // CHANGED
 }: FlippableCardProps) {
   const s = SIZE_CLASSES[size];
+  const innerRef = useRef<HTMLDivElement>(null); // CHANGED
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || !isRiver || !faceUp || !onFlipComplete) return;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const finish = () => {
+      clearTimeout(timer);
+      inner.removeEventListener('transitionend', handleEnd);
+      onFlipComplete();
+    };
+    const handleEnd = (event: TransitionEvent) => {
+      if (event.target === inner && event.propertyName === 'transform' && !event.pseudoElement) {
+        finish();
+      }
+    };
+    const checkFallback = () => {
+      // A backgrounded renderer can leave the transform pending beyond its CSS duration.
+      const isFlipping = inner.getAnimations?.().some((animation) =>
+        'transitionProperty' in animation && animation.transitionProperty === 'transform' &&
+        animation.playState !== 'finished'
+      );
+      if (isFlipping) timer = setTimeout(checkFallback, RIVER_FLIP_SETTLE_MARGIN_MS);
+      else finish();
+    };
+
+    inner.addEventListener('transitionend', handleEnd);
+    timer = setTimeout(checkFallback, RIVER_FLIP_DURATION_MS + RIVER_FLIP_SETTLE_MARGIN_MS);
+    return () => {
+      clearTimeout(timer);
+      inner.removeEventListener('transitionend', handleEnd);
+    };
+  }, [isRiver, faceUp, onFlipComplete]);
   return (
     <div
       className={`card-3d-perspective showdown-card-transition ${s.box} relative shrink-0 transition-transform duration-300 ease-out motion-reduce:transition-none ${
@@ -173,6 +209,7 @@ export function FlippableCard({
       } ${settledHighlight ? 'animate-river-settle' : ''}`}
     >
       <div
+        ref={innerRef} // CHANGED
         className={`card-3d-inner relative h-full w-full ${
           isRiver ? 'is-river' : ''
         } ${faceUp ? 'is-face-up' : 'is-face-down'}`}
