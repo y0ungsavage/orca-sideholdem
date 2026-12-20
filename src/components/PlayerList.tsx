@@ -8,6 +8,11 @@ import { CardView, DeckStack, FlippableCard } from './CardView';
 import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
 import { getSharedPrefixCount } from './dealing';
 import { EMOTE_META_MAP } from './emotes';
+import {
+  computeShowdownHighlights,
+  getCommunityCardVisualState,
+  getHoleCardVisualState,
+} from './showdownHighlight';
 import { SquidToken } from './SquidToken';
 import {
   getDisplayedSquidPlayers, // CHANGED
@@ -347,6 +352,15 @@ export function PlayerList() {
   const isBoard2WinnerRevealed =
     gameState.phase === 'showdown' && isRunItTwice && choreography.board2WinnerRevealed;
 
+  const showdownHighlights = computeShowdownHighlights({
+    phase: gameState.phase,
+    isRunItTwice,
+    showdownResult: showdown,
+    secondShowdownResult: secondShowdown,
+    isBoard1WinnerRevealed,
+    isBoard2WinnerRevealed,
+  });
+
   const winnerBanner = isBoard1WinnerRevealed
     ? buildWinnerSummary(showdown, gameState.players)
     : null;
@@ -453,8 +467,20 @@ export function PlayerList() {
                         const liveCard = gameState.communityCards[idx];
                         if (liveCard) {
                           const slotState = choreography.communitySlots[idx] ?? 'faceup';
+                          const cardVisual =
+                            slotState === 'faceup'
+                              ? getCommunityCardVisualState(
+                                  liveCard,
+                                  showdownHighlights.board1Active,
+                                  showdownHighlights.board1WinningKeys
+                                )
+                              : { highlighted: false, dimmed: false };
                           return (
-                            <div key={`cc-wrap-${idx}`} ref={registerTargetRef(`b1-${idx}`)}>
+                            <div
+                              key={`cc-wrap-${idx}`}
+                              ref={registerTargetRef(`b1-${idx}`)}
+                              className={cardVisual.highlighted ? 'relative z-10' : undefined}
+                            >
                               {slotState === 'empty' ? (
                                 <CardView card={null} size={primaryCardSize} />
                               ) : (
@@ -473,6 +499,8 @@ export function PlayerList() {
                                       choreography.riverSettled &&
                                       slotState === 'faceup'
                                     }
+                                    highlighted={cardVisual.highlighted}
+                                    dimmed={cardVisual.dimmed}
                                   />
                                 </div>
                               )}
@@ -519,15 +547,36 @@ export function PlayerList() {
                           const slotState = isSharedPrefix
                             ? 'faceup'
                             : (choreography.secondCommunitySlots[idx] ?? 'faceup');
+                          const b2Visual =
+                            liveCard && slotState === 'faceup'
+                              ? isSharedPrefix
+                                ? showdownHighlights.board2Active
+                                  ? getCommunityCardVisualState(
+                                      liveCard,
+                                      true,
+                                      showdownHighlights.board2WinningKeys
+                                    )
+                                  : { highlighted: false, dimmed: true }
+                                : getCommunityCardVisualState(
+                                    liveCard,
+                                    showdownHighlights.board2Active,
+                                    showdownHighlights.board2WinningKeys
+                                  )
+                              : { highlighted: false, dimmed: false };
                           return (
-                            <div key={`b2-${idx}`} ref={registerTargetRef(`b2-${idx}`)}>
+                            <div
+                              key={`b2-${idx}`}
+                              ref={registerTargetRef(`b2-${idx}`)}
+                              className={b2Visual.highlighted ? 'relative z-10' : undefined}
+                            >
                               {liveCard && slotState !== 'empty' ? (
                                 isSharedPrefix ? (
                                   <FlippableCard
                                     card={liveCard}
                                     size="mini"
                                     faceUp={true}
-                                    dimmed={true}
+                                    highlighted={b2Visual.highlighted}
+                                    dimmed={b2Visual.dimmed}
                                   />
                                 ) : (
                                   <div
@@ -545,6 +594,8 @@ export function PlayerList() {
                                         choreography.secondRiverSettled &&
                                         slotState === 'faceup'
                                       }
+                                      highlighted={b2Visual.highlighted}
+                                      dimmed={b2Visual.dimmed}
                                     />
                                   </div>
                                 )
@@ -729,13 +780,22 @@ export function PlayerList() {
                                   : undefined
                               }
                             >
-                              <CardView
-                                card={player.holeCards?.[cardIdx]}
-                                hidden={showCardBacks}
-                                size="xs"
-                                highlighted={isWinner}
-                                dimmed={isFolded}
-                              />
+                              {(() => {
+                                const holeCard = player.holeCards?.[cardIdx] ?? null;
+                                const holeVisual =
+                                  showHoleCards && holeCard
+                                    ? getHoleCardVisualState(holeCard, player.id, showdownHighlights)
+                                    : { highlighted: false, dimmed: isFolded };
+                                return (
+                                  <CardView
+                                    card={holeCard}
+                                    hidden={showCardBacks}
+                                    size="xs"
+                                    highlighted={holeVisual.highlighted}
+                                    dimmed={holeVisual.dimmed}
+                                  />
+                                );
+                              })()}
                             </div>
                           )}
                         </div>

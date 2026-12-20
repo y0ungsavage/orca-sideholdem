@@ -9,6 +9,7 @@ interface CardViewProps {
   size?: CardSize;
   highlighted?: boolean;
   dimmed?: boolean;
+  lift?: boolean;
 }
 
 const SUIT_SYMBOLS: Record<Suit, string> = {
@@ -70,9 +71,12 @@ export function CardView({
   size = 'md',
   highlighted = false,
   dimmed = false,
+  lift = true,
 }: CardViewProps) {
   const s = SIZE_CLASSES[size];
-  const dimClass = dimmed ? 'opacity-45 grayscale-[35%]' : '';
+  const dimClass = dimmed ? 'opacity-45 brightness-75 grayscale-[30%]' : '';
+  const transitionClass =
+    'showdown-card-transition transition-[transform,opacity,filter,box-shadow] duration-300 ease-out motion-reduce:transition-none';
 
   if (hidden) {
     return (
@@ -103,14 +107,16 @@ export function CardView({
   const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
   const colorClass = isRed ? 'text-rose-600' : 'text-slate-950';
   const ringClass = highlighted
-    ? 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.65)]'
-    : 'shadow-[0_2px_5px_rgba(0,0,0,0.45)]';
+    ? `${lift ? 'z-10 -translate-y-1 ' : ''}border-amber-300/90 ring-2 ring-amber-300/95 shadow-[0_0_12px_rgba(251,191,36,0.68),0_4px_10px_rgba(0,0,0,0.45)]`
+    : 'border-slate-300/90 shadow-[0_2px_5px_rgba(0,0,0,0.45)]';
 
   if (size === 'xs') {
     return (
       <div
         aria-label={`${SUIT_SYMBOLS[card.suit]}${formatRank(card.rank)}`}
-        className={`${s.box} ${ringClass} ${dimClass} flex shrink-0 flex-col items-center justify-center border border-slate-300 bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
+        data-card-highlighted={highlighted ? 'true' : undefined}
+        data-card-dimmed={dimmed ? 'true' : undefined}
+        className={`${s.box} ${ringClass} ${dimClass} ${transitionClass} flex shrink-0 flex-col items-center justify-center border bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
       >
         <span className={`${s.rank} ${colorClass}`}>{formatRank(card.rank)}</span>
         <span className={`${s.suit} ${colorClass}`}>{SUIT_SYMBOLS[card.suit]}</span>
@@ -123,7 +129,9 @@ export function CardView({
   return (
     <div
       aria-label={`${SUIT_SYMBOLS[card.suit]}${formatRank(card.rank)}`}
-      className={`${s.box} ${ringClass} ${dimClass} ${padClass} relative flex shrink-0 flex-col justify-between overflow-hidden border border-slate-300/90 bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
+      data-card-highlighted={highlighted ? 'true' : undefined}
+      data-card-dimmed={dimmed ? 'true' : undefined}
+      className={`${s.box} ${ringClass} ${dimClass} ${transitionClass} ${padClass} relative flex shrink-0 flex-col justify-between overflow-hidden border bg-gradient-to-br from-white via-slate-50 to-slate-200 font-extrabold select-none`}
     >
       <div className={`flex flex-col items-center self-start leading-none ${colorClass}`}>
         <span className={s.rank}>{formatRank(card.rank)}</span>
@@ -144,6 +152,7 @@ interface FlippableCardProps {
   faceUp: boolean;
   isRiver?: boolean;
   settledHighlight?: boolean;
+  highlighted?: boolean;
   dimmed?: boolean;
 }
 
@@ -153,14 +162,15 @@ export function FlippableCard({
   faceUp,
   isRiver = false,
   settledHighlight = false,
+  highlighted = false,
   dimmed = false,
 }: FlippableCardProps) {
   const s = SIZE_CLASSES[size];
   return (
     <div
-      className={`card-3d-perspective ${s.box} relative shrink-0 ${
-        settledHighlight ? 'animate-river-settle' : ''
-      }`}
+      className={`card-3d-perspective showdown-card-transition ${s.box} relative shrink-0 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        highlighted ? 'z-10 -translate-y-1' : ''
+      } ${settledHighlight ? 'animate-river-settle' : ''}`}
     >
       <div
         className={`card-3d-inner relative h-full w-full ${
@@ -168,7 +178,13 @@ export function FlippableCard({
         } ${faceUp ? 'is-face-up' : 'is-face-down'}`}
       >
         <div className="card-3d-face absolute inset-0">
-          <CardView card={card} size={size} dimmed={dimmed} />
+          <CardView
+            card={card}
+            size={size}
+            highlighted={highlighted}
+            dimmed={dimmed}
+            lift={false}
+          />
         </div>
         <div className="card-3d-face card-3d-back absolute inset-0">
           <CardView hidden size={size} />

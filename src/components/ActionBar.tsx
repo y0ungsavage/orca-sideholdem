@@ -6,6 +6,7 @@ import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
 import { prefersReducedMotion } from './dealing'; // CHANGED
 import { EMOTE_LIST } from './emotes';
+import { computeShowdownHighlights, getHoleCardVisualState } from './showdownHighlight';
 import { SquidToken } from './SquidToken';
 import { getDisplayedSquidPlayers, getDisplayStack, useTableChoreography } from './useTableChoreography'; // CHANGED
 import { useTurnCountdown } from './useTurnCountdown';
@@ -200,6 +201,21 @@ export function ActionBar() {
     ? 'rounded-md ring-2 ring-amber-400/90 shadow-[0_0_16px_rgba(251,191,36,0.55)] transition-all duration-200'
     : 'rounded-md transition-all duration-200';
 
+  const isRunItTwice = gameState.secondBoard !== null;
+  const isBoard1WinnerRevealed =
+    gameState.phase === 'showdown' &&
+    (isRunItTwice ? choreography.board1WinnerRevealed : !isSettlementHidden);
+  const isBoard2WinnerRevealed =
+    gameState.phase === 'showdown' && isRunItTwice && choreography.board2WinnerRevealed;
+  const showdownHighlights = computeShowdownHighlights({
+    phase: gameState.phase,
+    isRunItTwice,
+    showdownResult: gameState.showdownResult,
+    secondShowdownResult: gameState.secondShowdownResult,
+    isBoard1WinnerRevealed,
+    isBoard2WinnerRevealed,
+  });
+
   return (
     <footer className="relative shrink-0 border-t border-emerald-900/40 bg-slate-950/95 backdrop-blur-md">
       {/* Hero P2P Countdown Bar */}
@@ -229,7 +245,21 @@ export function ActionBar() {
                     key={`${gameState.handNumber}:${cardIdx}`}
                     className={`${holeAuraClass}${choreography.isDealingHoleCards && !prefersReducedMotion() ? ' animate-hole-card-reveal' : ''}`} // CHANGED
                   >
-                    <CardView card={card} size="lg" />
+                    {(() => {
+                      const holeVisual = getHoleCardVisualState(
+                        card,
+                        localPlayerId,
+                        showdownHighlights
+                      );
+                      return (
+                        <CardView
+                          card={card}
+                          size="lg"
+                          highlighted={holeVisual.highlighted}
+                          dimmed={holeVisual.dimmed}
+                        />
+                      );
+                    })()}
                   </div>
                 ) : (
                   <CardView key={`empty:${cardIdx}`} size="lg" />

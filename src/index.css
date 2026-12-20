@@ -667,7 +667,8 @@ body,
   }
   .card-3d-inner,
   .card-3d-inner.is-river,
-  .seat-elim-transition {
+  .seat-elim-transition,
+  .showdown-card-transition {
     transition: none !important;
   }
 }
