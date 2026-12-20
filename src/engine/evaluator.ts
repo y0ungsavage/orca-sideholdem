@@ -348,12 +348,17 @@ export function evaluateBestHand(
   communityCards: readonly Card[],
   variant: GameVariant = 'standard'
 ): EvaluatedHand {
-  const allCards = [...holeCards, ...communityCards];
+  // Place community cards before hole cards and prefer combinations that use
+  // more community cards on exact score ties (so board-plays hands highlight
+  // all 5 community cards instead of substituting an equivalent hole card).
+  const allCards = [...communityCards, ...holeCards];
+  const boardLen = communityCards.length;
   if (allCards.length < 5) {
     throw new Error(`At least 5 cards are required to evaluate a hand (got ${allCards.length})`);
   }
 
   let bestScore = -1;
+  let bestBoardCount = -1;
   let bestFive: Card[] = [];
 
   if (allCards.length === 5) {
@@ -364,17 +369,23 @@ export function evaluateBestHand(
     const combo: Card[] = [allCards[0], allCards[1], allCards[2], allCards[3], allCards[4]];
     for (let a = 0; a < n - 4; a++) {
       combo[0] = allCards[a];
+      const ba = a < boardLen ? 1 : 0;
       for (let b = a + 1; b < n - 3; b++) {
         combo[1] = allCards[b];
+        const bb = ba + (b < boardLen ? 1 : 0);
         for (let c = b + 1; c < n - 2; c++) {
           combo[2] = allCards[c];
+          const bc = bb + (c < boardLen ? 1 : 0);
           for (let d = c + 1; d < n - 1; d++) {
             combo[3] = allCards[d];
+            const bd = bc + (d < boardLen ? 1 : 0);
             for (let e = d + 1; e < n; e++) {
               combo[4] = allCards[e];
+              const boardCount = bd + (e < boardLen ? 1 : 0);
               const score = evaluateCardsFast(combo, variant);
-              if (score > bestScore) {
+              if (score > bestScore || (score === bestScore && boardCount > bestBoardCount)) {
                 bestScore = score;
+                bestBoardCount = boardCount;
                 bestFive = combo.map((card) => ({ ...card }));
               }
             }

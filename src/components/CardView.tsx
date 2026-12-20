@@ -107,7 +107,7 @@ export function CardView({
   const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
   const colorClass = isRed ? 'text-rose-600' : 'text-slate-950';
   const ringClass = highlighted
-    ? `${lift ? 'z-10 -translate-y-1 ' : ''}border-amber-300/90 ring-2 ring-amber-300/95 shadow-[0_0_12px_rgba(251,191,36,0.68),0_4px_10px_rgba(0,0,0,0.45)]`
+    ? `${lift ? 'z-10 -translate-y-1 ' : ''}border-amber-300/90 ring-2 ring-amber-300/95 shadow-[0_0_8px_rgba(251,191,36,0.62),0_3px_8px_rgba(0,0,0,0.42)]`
     : 'border-slate-300/90 shadow-[0_2px_5px_rgba(0,0,0,0.45)]';
 
   if (size === 'xs') {

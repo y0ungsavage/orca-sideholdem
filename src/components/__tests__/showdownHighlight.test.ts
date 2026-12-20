@@ -12,7 +12,10 @@ import {
   getHoleCardVisualState,
 } from '../showdownHighlight';
 import {
+  RIVER_FLIP_DURATION_MS,
+  RIVER_FLIP_SETTLE_MARGIN_MS,
   TableChoreographyContext,
+  createChoreographyController,
   type TableChoreographyState,
 } from '../useTableChoreography';
 
@@ -267,6 +270,51 @@ describe('showdownHighlight helpers', () => {
     });
   });
 
+  it('highlights all 5 board cards and dims hero Td/2c when board straight plays', () => {
+    const board = [
+      c('A', 'spades'),
+      c('K', 'hearts'),
+      c('Q', 'diamonds'),
+      c('J', 'clubs'),
+      c('T', 'spades'),
+    ];
+    const result: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        {
+          playerId: 'p0',
+          holeCards: [c('T', 'diamonds'), c('2', 'clubs')],
+          handName: 'Straight',
+          handDescription: 'Straight, A-high',
+          bestFiveCards: board,
+        },
+      ],
+      potPayouts: [{ potId: 'main', potAmount: 1000, winnerIds: ['p0'], payouts: { p0: 1000 } }],
+      totalPayouts: { p0: 1000 },
+    };
+    const highlights = computeShowdownHighlights({
+      phase: 'showdown',
+      isRunItTwice: false,
+      showdownResult: result,
+      secondShowdownResult: null,
+      isBoard1WinnerRevealed: true,
+      isBoard2WinnerRevealed: false,
+    });
+    for (const card of board) {
+      expect(
+        getCommunityCardVisualState(card, highlights.board1Active, highlights.board1WinningKeys)
+      ).toEqual({ highlighted: true, dimmed: false });
+    }
+    expect(getHoleCardVisualState(c('T', 'diamonds'), 'p0', highlights)).toEqual({
+      highlighted: false,
+      dimmed: true,
+    });
+    expect(getHoleCardVisualState(c('2', 'clubs'), 'p0', highlights)).toEqual({
+      highlighted: false,
+      dimmed: true,
+    });
+  });
+
   it('unions best-5 cards across split-pot and side-pot multi-winners', () => {
     const result: ShowdownResult = {
       endedByFold: false,
@@ -414,5 +462,74 @@ describe('PlayerList & ActionBar showdown card markup', () => {
     expect(highlightedMatches.length).toBe(5);
     // Dimmed cards: 7s (board) + 7d (Hero hole card) + Qc, Jc (Alice hole cards) => 4 dimmed cards
     expect(dimmedMatches.length).toBe(4);
+  });
+
+  it('reveals RIT board1WinnerRevealed and board2WinnerRevealed strictly after the river flip settle margin', () => {
+    vi.useFakeTimers();
+    try {
+      const controller = createChoreographyController(() => {}, () => false);
+      const b1 = makeBaseState({
+        communityCards: [
+          c('A', 'spades'),
+          c('K', 'hearts'),
+          c('2', 'clubs'),
+          c('3', 'diamonds'),
+          c('4', 'hearts'),
+        ],
+        secondBoard: [
+          c('A', 'spades'),
+          c('K', 'hearts'),
+          c('2', 'clubs'),
+          c('5', 'clubs'),
+          c('6', 'diamonds'),
+        ],
+        secondShowdownResult: makeBaseState().showdownResult,
+      });
+
+      // Seed active flop first so RIT runout animates Board 1 and Board 2 turn/river
+      controller.update(
+        makeBaseState({
+          phase: 'flop',
+          communityCards: b1.communityCards.slice(0, 3),
+          secondBoard: null,
+          showdownResult: null,
+          secondShowdownResult: null,
+        }),
+        'solo',
+        1,
+        'p0'
+      );
+      vi.advanceTimersByTime(5000);
+
+      // Now trigger RIT showdown
+      controller.update(b1, 'solo', 1, 'p0');
+
+      // Advance until Board 1 river starts flipping (riverSettled becomes true)
+      while (!controller.getState().riverSettled) {
+        vi.advanceTimersByTime(10);
+      }
+      // At exact CSS flip duration (1080ms), Board 1 winner must NOT be revealed yet
+      vi.advanceTimersByTime(RIVER_FLIP_DURATION_MS);
+      expect(controller.getState().board1WinnerRevealed).toBe(false);
+      // After the settle margin, Board 1 winner IS revealed while Board 2 is still hidden
+      vi.advanceTimersByTime(RIVER_FLIP_SETTLE_MARGIN_MS);
+      expect(controller.getState().board1WinnerRevealed).toBe(true);
+      expect(controller.getState().board2WinnerRevealed).toBe(false);
+
+      // Advance until Board 2 river starts flipping (secondRiverSettled becomes true)
+      while (!controller.getState().secondRiverSettled) {
+        vi.advanceTimersByTime(10);
+      }
+      // At exact CSS flip duration (1080ms), Board 2 winner must NOT be revealed yet
+      vi.advanceTimersByTime(RIVER_FLIP_DURATION_MS);
+      expect(controller.getState().board2WinnerRevealed).toBe(false);
+      // After the settle margin, Board 2 winner IS revealed
+      vi.advanceTimersByTime(RIVER_FLIP_SETTLE_MARGIN_MS);
+      expect(controller.getState().board2WinnerRevealed).toBe(true);
+
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

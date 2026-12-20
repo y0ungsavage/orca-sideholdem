@@ -99,6 +99,8 @@ export const POT_AWARD_FLIGHT_MS = 800;
 export const POT_AWARD_STAGGER_MS = 80;
 export const POT_AWARD_RUNOUT_BEAT_MS = 160;
 export const RIVER_FLIP_DURATION_MS = 1080;
+/** Margin after the CSS river flip duration so reveal timers never fire mid-transition. */
+export const RIVER_FLIP_SETTLE_MARGIN_MS = 60;
 export const RIT_BOARD1_WINNER_BEAT_MS = 400;
 export const RIT_BOARD2_POP_BEAT_MS = 380;
 
@@ -716,7 +718,7 @@ export function createChoreographyController(
         const riverStart = cursorMs;
         const dramaticBeat = 360 + runoutSuspense;
         const flipMs = riverStart + 480 + dramaticBeat;
-        const flipEndMs = flipMs + RIVER_FLIP_DURATION_MS;
+        const flipEndMs = flipMs + RIVER_FLIP_DURATION_MS + RIVER_FLIP_SETTLE_MARGIN_MS;
         if (board === 'primary') {
           board1RiverFlipEndAt = now + flipEndMs;
         } else {

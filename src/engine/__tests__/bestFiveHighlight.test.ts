@@ -38,6 +38,21 @@ describe('evaluator bestFiveCards (Standard Hold\'em)', () => {
     expect(sortedKeys(result.bestFiveCards)).toEqual(['9s', 'Ac', 'As', 'Kd', 'Kh']);
   });
 
+  it('prefers community board cards on exact score ties (board plays Td 2c on As Kh Qd Jc Ts)', () => {
+    const hole: [Card, Card] = [c('T', 'diamonds'), c('2', 'clubs')];
+    const board: Card[] = [
+      c('A', 'spades'),
+      c('K', 'hearts'),
+      c('Q', 'diamonds'),
+      c('J', 'clubs'),
+      c('T', 'spades'),
+    ];
+    const result = evaluateBestHand(hole, board, 'standard');
+    expect(result.handName).toBe('Straight');
+    expect(sortedKeys(result.bestFiveCards)).toEqual(['As', 'Jc', 'Kh', 'Qd', 'Ts']);
+    expect(keys(result.bestFiveCards)).not.toContain('Td');
+  });
+
   it('covers all standard hand categories and wheel straight', () => {
     const cases: Array<{
       name: string;
@@ -58,7 +73,7 @@ describe('evaluator bestFiveCards (Standard Hold\'em)', () => {
         hole: [c('Q', 'spades'), c('T', 'hearts')],
         board: [c('Q', 'diamonds'), c('8', 'clubs'), c('6', 'spades'), c('4', 'hearts'), c('2', 'diamonds')],
         expectedHandName: 'Pair',
-        expectedCards: ['Qs', 'Qd', 'Th', '8c', '6s'],
+        expectedCards: ['Qd', 'Qs', 'Th', '8c', '6s'],
       },
       {
         name: 'Three of a Kind',
@@ -121,7 +136,7 @@ describe('evaluator bestFiveCards (Standard Hold\'em)', () => {
     for (const tc of cases) {
       const result = evaluateBestHand(tc.hole, tc.board, 'standard');
       expect(result.handName, tc.name).toBe(tc.expectedHandName);
-      expect(keys(result.bestFiveCards), tc.name).toEqual(tc.expectedCards);
+      expect(sortedKeys(result.bestFiveCards), tc.name).toEqual([...tc.expectedCards].sort());
     }
   });
 });

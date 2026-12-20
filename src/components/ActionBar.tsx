@@ -228,7 +228,7 @@ export function ActionBar() {
         </div>
       )}
 
-      <div className="px-2.5 py-2">
+      <div className="px-3 pb-2 pt-2.5">
         {/* Top Strip: Own Hole Cards + Status + Emote Trigger + Between-hand Actions */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
