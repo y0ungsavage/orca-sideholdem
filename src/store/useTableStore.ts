@@ -235,6 +235,7 @@ interface RuntimeContext {
   turnTimerId: ReturnType<typeof setTimeout> | null;
   ritTimerId: ReturnType<typeof setTimeout> | null;
   ritHandNumber: number | null;
+  ritTimeoutAt: number | null; // CHANGED: Host monotonic clock.
   guestTimeoutId: ReturnType<typeof setTimeout> | null;
   botDelayOverrideMs: number | null;
   animationLockUntil: number;
@@ -243,7 +244,8 @@ interface RuntimeContext {
   pendingJoins: Map<string, PendingJoinPeer>;
   disconnectedMidHandIds: Set<string>;
   hostPeerId: string | null;
-  guestClockOffsetMs: number | null; // CHANGED
+  snapshotSequence: number; // CHANGED
+  guestRitTiming: { requestId: number; handNumber: number; hostDeadlineAt: number; sentAt: number | null } | null; // CHANGED
   emoteCooldowns: Map<string, number>;
   emoteTimerIds: Map<string, ReturnType<typeof setTimeout>>;
   lastLoggedActionKey: string | null;
@@ -257,6 +259,7 @@ const runtime: RuntimeContext = {
   turnTimerId: null,
   ritTimerId: null,
   ritHandNumber: null,
+  ritTimeoutAt: null, // CHANGED
   guestTimeoutId: null,
   botDelayOverrideMs: null,
   animationLockUntil: 0,
@@ -265,7 +268,8 @@ const runtime: RuntimeContext = {
   pendingJoins: new Map(),
   disconnectedMidHandIds: new Set(),
   hostPeerId: null,
-  guestClockOffsetMs: null, // CHANGED
+  snapshotSequence: 0, // CHANGED
+  guestRitTiming: null, // CHANGED
   emoteCooldowns: new Map(),
   emoteTimerIds: new Map(),
   lastLoggedActionKey: null,
@@ -292,6 +296,7 @@ function clearRitTimer(): void {
     runtime.ritTimerId = null;
   }
   runtime.ritHandNumber = null;
+  runtime.ritTimeoutAt = null; // CHANGED
 }
 
 function clearEmoteTimers(): void {
@@ -337,7 +342,8 @@ function cleanupRuntime(): void {
   runtime.pendingJoins.clear();
   runtime.disconnectedMidHandIds.clear();
   runtime.hostPeerId = null;
-  runtime.guestClockOffsetMs = null; // CHANGED
+  runtime.snapshotSequence = 0; // CHANGED
+  runtime.guestRitTiming = null; // CHANGED
   runtime.emoteCooldowns.clear();
   runtime.lastLoggedActionKey = null;
 }
@@ -358,7 +364,7 @@ export interface TableStoreState {
   preAction: PreActionMode;
   preActionCallSnapshot: number | null;
   turnDeadlineAt: number | null;
-  runItTwiceDeadlineAt: number | null;
+  runItTwiceDeadlineAt: number | null; // CHANGED: Host wall time or guest monotonic lower bound.
   dealSeq: number;
   activeEmotes: Record<string, ActiveEmote>;
 
@@ -899,11 +905,13 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     clearRitTimer();
     const expectedHandNumber = nextState.handNumber;
     runtime.ritHandNumber = expectedHandNumber;
+    runtime.ritTimeoutAt = performance.now() + RUN_IT_TWICE_TIMEOUT_MS; // CHANGED
     set({ runItTwiceDeadlineAt: Date.now() + RUN_IT_TWICE_TIMEOUT_MS });
 
     runtime.ritTimerId = setTimeout(() => {
       runtime.ritTimerId = null;
       runtime.ritHandNumber = null;
+      runtime.ritTimeoutAt = null; // CHANGED
       const latest = runtime.authoritativeState;
       if (get().mode !== 'host' || !latest) return;
       if (
@@ -976,6 +984,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (mode === 'host' && runtime.transport) {
       const sentAt = Date.now();
+      const sequence = ++runtime.snapshotSequence; // CHANGED
       for (const [peerId, peerPlayerId] of runtime.peerToPlayerId.entries()) {
         const snapshot = sanitizeStateForPlayer(nextState, peerPlayerId);
         void runtime.transport.sendToPeer(peerId, {
@@ -983,6 +992,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           viewerPlayerId: peerPlayerId,
           state: snapshot,
           sentAt,
+          sequence, // CHANGED
           ritDeadlineAt: get().runItTwiceDeadlineAt ?? undefined, // CHANGED
         });
       }
@@ -1209,6 +1219,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           viewerPlayerId: mappedPlayerId,
           state: snapshot,
           sentAt: Date.now(),
+          sequence: ++runtime.snapshotSequence, // CHANGED
           ritDeadlineAt: get().runItTwiceDeadlineAt ?? undefined, // CHANGED
         });
         return;
@@ -1379,6 +1390,26 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           'RABBIT_HUNT_REJECTED',
           err instanceof Error ? err.message : '当前无法使用 Rabbit Hunt'
         );
+      }
+      return;
+    }
+
+    if (msg.type === 'RIT_TIMING_REQUEST') { // CHANGED
+      const prompt = authState.runItTwicePrompt;
+      const timeoutAt = runtime.ritTimeoutAt;
+      if (
+        timeoutAt !== null &&
+        msg.handNumber === authState.handNumber &&
+        msg.ritDeadlineAt === get().runItTwiceDeadlineAt &&
+        prompt?.eligiblePlayerIds.includes(mappedPlayerId) &&
+        prompt.resolvedRuns === undefined &&
+        prompt.votes[mappedPlayerId] === undefined
+      ) {
+        void runtime.transport?.sendToPeer(peerId, {
+          type: 'RIT_TIMING_REPLY',
+          requestId: msg.requestId,
+          remainingMs: Math.max(0, Math.floor(timeoutAt - performance.now())),
+        });
       }
       return;
     }
@@ -1734,6 +1765,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           void transport.broadcast(joinMsg);
         }
       };
+      // CHANGED: This watermark follows the bound room, including restarts and reconnects.
+      let lastSequence = 0;
+      let lastLegacySentAt = -Infinity;
 
       runtime.guestTimeoutId = setTimeout(() => {
         runtime.guestTimeoutId = null;
@@ -1758,7 +1792,8 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           set({ peerCount: remaining });
           if (runtime.hostPeerId === peerId || (runtime.hostPeerId && remaining === 0)) {
             clearGuestTimeout();
-            set({ hostOffline: true });
+            runtime.guestRitTiming = null; // CHANGED
+            set({ hostOffline: true, runItTwiceDeadlineAt: null }); // CHANGED
             pushNotice('error', '房主已离线，牌局结束');
           }
         }),
@@ -1772,6 +1807,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             ) {
               return;
             }
+            // CHANGED: Legacy send times are best-effort. Once sequenced, require sequence ordering.
+            if (msg.sequence === undefined
+              ? lastSequence > 0 || msg.sentAt < lastLegacySentAt
+              : msg.sequence <= lastSequence) return;
+
             runtime.hostPeerId ??= peerId;
             clearGuestTimeout();
             const prevState = get().gameState;
@@ -1795,25 +1835,20 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 msg.state.runItTwicePrompt.eligiblePlayerIds.includes(localPlayerId) &&
                 msg.state.runItTwicePrompt.votes[localPlayerId] === undefined
             );
-            // CHANGED: A replay of the pending vote cannot reopen a settled hand.
-            const sameHand = prevState?.handNumber === msg.state.handNumber;
-            if (isLocalRitPending && sameHand && prevState?.runItTwicePrompt?.resolvedRuns !== undefined) return;
+            // CHANGED: Legacy peers can send multiple frames with the same wall timestamp.
+            if (msg.sequence === undefined) {
+              const previousPrompt = prevState?.runItTwicePrompt;
+              if (isLocalRitPending && prevState?.handNumber === msg.state.handNumber &&
+                (previousPrompt?.resolvedRuns !== undefined || previousPrompt?.votes[localPlayerId] !== undefined)) return;
+              lastLegacySentAt = msg.sentAt;
+            } else {
+              lastSequence = msg.sequence;
+            }
 
-            const previousOffset = runtime.guestClockOffsetMs;
-            if (Number.isSafeInteger(msg.sentAt) && msg.sentAt >= 0) {
-              // The smallest receipt-minus-send sample includes the lowest observed delivery time.
-              const sample = Date.now() - msg.sentAt;
-              runtime.guestClockOffsetMs = Math.min(previousOffset ?? sample, sample);
-            }
-            let ritDeadlineAt = null;
-            if (isLocalRitPending && msg.ritDeadlineAt !== undefined) {
-              // A first pending snapshot has no earlier clock sample. Use wall time,
-              // capped by the host's remaining window at send time.
-              const offset = Math.min(previousOffset ?? 0, runtime.guestClockOffsetMs ?? 0);
-              const deadline = Math.min(msg.ritDeadlineAt, msg.sentAt + RUN_IT_TWICE_TIMEOUT_MS) + offset;
-              const previous = sameHand ? get().runItTwiceDeadlineAt : null;
-              ritDeadlineAt = Math.min(previous ?? deadline, deadline);
-            }
+            const probe = runtime.guestRitTiming;
+            const keepTiming = isLocalRitPending && probe !== null &&
+              probe.handNumber === msg.state.handNumber && probe.hostDeadlineAt === msg.ritDeadlineAt;
+            if (!keepTiming) runtime.guestRitTiming = null;
 
             set({
               gameState: msg.state,
@@ -1823,12 +1858,30 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                   ? Date.now() + P2P_TURN_TIMEOUT_MS
                   : get().turnDeadlineAt
                 : null,
-              runItTwiceDeadlineAt: ritDeadlineAt, // CHANGED
+              runItTwiceDeadlineAt: keepTiming ? get().runItTwiceDeadlineAt : null, // CHANGED
             });
+            if (isLocalRitPending && !keepTiming && msg.sequence !== undefined && msg.ritDeadlineAt !== undefined) {
+              const { handNumber } = msg.state;
+              runtime.guestRitTiming = {
+                requestId: msg.sequence, handNumber, hostDeadlineAt: msg.ritDeadlineAt, sentAt: performance.now(),
+              };
+              void transport.sendToPeer(peerId, {
+                type: 'RIT_TIMING_REQUEST', requestId: msg.sequence, handNumber, ritDeadlineAt: msg.ritDeadlineAt,
+              });
+            }
             recordTransitionLogsAndLedger(prevState, msg.state);
             notifyBlindLevelUpIfNeeded(prevState, msg.state);
             notifySquidSettlementIfNeeded(prevState, msg.state);
             maybeExecutePreAction(prevState, msg.state);
+          } else if (msg.type === 'RIT_TIMING_REPLY' && peerId === runtime.hostPeerId) { // CHANGED
+            const probe = runtime.guestRitTiming;
+            if (!probe || probe.requestId !== msg.requestId || probe.sentAt === null ||
+              msg.remainingMs > RUN_IT_TWICE_TIMEOUT_MS) return;
+            const now = performance.now();
+            // The response leg took at most the full RTT, even when delivery is asymmetric.
+            const lowerBound = msg.remainingMs - Math.ceil(now - probe.sentAt);
+            probe.sentAt = null;
+            set({ runItTwiceDeadlineAt: lowerBound > 0 ? now + lowerBound : null });
           } else if (
             msg.type === 'ROOM_NOTICE' &&
             (peerId === runtime.hostPeerId ||
@@ -1858,6 +1911,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         preAction: null,
         preActionCallSnapshot: null,
         turnDeadlineAt: null,
+        runItTwiceDeadlineAt: null, // CHANGED
         activeEmotes: {},
       });
     },
@@ -2105,6 +2159,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           pushNotice('error', '未连接到房主');
           return;
         }
+        if (runtime.guestRitTiming) runtime.guestRitTiming.sentAt = null; // CHANGED
         set({ runItTwiceDeadlineAt: null });
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
           type: 'RUN_IT_TWICE_VOTE',

@@ -73,6 +73,21 @@ export interface StateSnapshotMessage {
   state: SanitizedGameState;
   sentAt: number;
   ritDeadlineAt?: number; // CHANGED: Host-clock deadline for a pending RIT vote.
+  sequence?: number; // CHANGED: Increases across every snapshot in a host room.
+}
+
+// CHANGED: Sample the host's remaining RIT time on a guest-initiated round trip.
+export interface RitTimingRequestMessage {
+  type: 'RIT_TIMING_REQUEST';
+  requestId: number;
+  handNumber: number;
+  ritDeadlineAt: number;
+}
+
+export interface RitTimingReplyMessage {
+  type: 'RIT_TIMING_REPLY';
+  requestId: number;
+  remainingMs: number;
 }
 
 export type RoomNoticeLevel = 'info' | 'warning' | 'error';
@@ -93,6 +108,8 @@ export type ProtocolMessage =
   | ShowCardsRequestMessage
   | RabbitHuntRequestMessage
   | RunItTwiceVoteMessage
+  | RitTimingRequestMessage // CHANGED
+  | RitTimingReplyMessage // CHANGED
   | TableEmoteMessage
   | StateSnapshotMessage
   | RoomNoticeMessage;
@@ -497,6 +514,16 @@ export function isProtocolMessage(value: unknown): value is ProtocolMessage {
         (value.runs === 1 || value.runs === 2)
       );
 
+    case 'RIT_TIMING_REQUEST': // CHANGED
+      return (
+        isPositiveSafeInteger(value.requestId) &&
+        isNonNegativeSafeInteger(value.handNumber) &&
+        isNonNegativeSafeInteger(value.ritDeadlineAt)
+      );
+
+    case 'RIT_TIMING_REPLY': // CHANGED
+      return isPositiveSafeInteger(value.requestId) && isNonNegativeSafeInteger(value.remainingMs);
+
     case 'TABLE_EMOTE':
       return (
         isNonEmptyString(value.playerId) &&
@@ -512,6 +539,7 @@ export function isProtocolMessage(value: unknown): value is ProtocolMessage {
         isSanitizedGameState(value.state) && // CHANGED
         typeof value.sentAt === 'number' &&
         Number.isFinite(value.sentAt) &&
+        (value.sequence === undefined || isPositiveSafeInteger(value.sequence)) && // CHANGED
         (value.ritDeadlineAt === undefined || // CHANGED
           (typeof value.ritDeadlineAt === 'number' &&
             Number.isSafeInteger(value.ritDeadlineAt) &&

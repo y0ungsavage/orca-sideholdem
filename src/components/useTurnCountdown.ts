@@ -8,22 +8,27 @@ export interface TurnCountdownState {
   textColorClass: string;
 }
 
-export function useTurnCountdown(turnDeadlineAt: number | null): TurnCountdownState | null {
-  const [now, setNow] = useState<number>(() => Date.now());
+// CHANGED: A guest's conservative RIT deadline is measured on a monotonic clock.
+export function useTurnCountdown(
+  turnDeadlineAt: number | null,
+  readNow = Date.now,
+  roundDown = false,
+): TurnCountdownState | null {
+  const [, setNow] = useState<number>(() => readNow());
 
   useEffect(() => {
     if (turnDeadlineAt === null) return;
-    setNow(Date.now());
+    setNow(readNow());
     const id = setInterval(() => {
-      setNow(Date.now());
+      setNow(readNow());
     }, 100);
     return () => clearInterval(id);
-  }, [turnDeadlineAt]);
+  }, [turnDeadlineAt, readNow]);
 
   if (turnDeadlineAt === null) return null;
 
-  const remainingMs = Math.max(0, turnDeadlineAt - now);
-  const remainingSec = Math.ceil(remainingMs / 1000);
+  const remainingMs = Math.max(0, turnDeadlineAt - readNow());
+  const remainingSec = roundDown ? Math.floor(remainingMs / 1000) : Math.ceil(remainingMs / 1000);
   const progressPct = Math.max(0, Math.min(100, (remainingMs / P2P_TURN_TIMEOUT_MS) * 100));
 
   const barColorClass =

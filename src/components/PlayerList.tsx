@@ -139,6 +139,8 @@ function EmoteBubble({
   );
 }
 
+const readMonotonicTime = () => performance.now(); // CHANGED
+
 export function PlayerList() {
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
@@ -150,7 +152,9 @@ export function PlayerList() {
   const runItTwiceDeadlineAt = useTableStore((s) => s.runItTwiceDeadlineAt);
   const submitRunItTwiceVote = useTableStore((s) => s.submitRunItTwiceVote);
   const countdown = useTurnCountdown(turnDeadlineAt);
-  const ritCountdown = useTurnCountdown(runItTwiceDeadlineAt);
+  const ritCountdown = useTurnCountdown( // CHANGED
+    runItTwiceDeadlineAt, mode === 'guest' ? readMonotonicTime : Date.now, mode === 'guest'
+  );
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
@@ -986,10 +990,16 @@ export function PlayerList() {
             <p className="mt-1 text-[11px] leading-snug text-slate-300">
               全员同意发 2 次；任一玩家选 1 次则发 1 次
             </p>
-            {mode !== 'solo' && ritCountdown && (
+            {(mode === 'guest' || (mode === 'host' && ritCountdown)) && ( // CHANGED
               <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200 tabular-nums">
-                <span>剩余 {ritCountdown.remainingSec}s</span>
-                <span className="text-amber-200/70">· 超时发 1 次</span>
+                {mode === 'guest' && !ritCountdown?.remainingSec ? (
+                  <span role="status">等待房主确认</span>
+                ) : ritCountdown && (
+                  <>
+                    <span>{mode === 'guest' ? '预计剩余' : '剩余'} {ritCountdown.remainingSec}s</span>
+                    <span className="text-amber-200/70">· 超时发 1 次</span>
+                  </>
+                )}
               </div>
             )}
             <div className="mt-3.5 grid grid-cols-2 gap-2.5">
