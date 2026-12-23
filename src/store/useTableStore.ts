@@ -1557,7 +1557,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         playerId: mappedPlayerId,
         emoteId: msg.emoteId,
         timestamp: now,
-      });
+      }).catch(() => {}); // CHANGED
     }
   };
 
@@ -1950,7 +1950,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           if (targetPeerId) {
             void transport.sendToPeer(targetPeerId, joinMsg).catch(() => {}); // CHANGED
           } else {
-            void transport.broadcast(joinMsg);
+            void transport.broadcast(joinMsg).catch(() => {}); // CHANGED
           }
         };
         // CHANGED: This watermark follows the bound room, including restarts and reconnects.
@@ -2538,7 +2538,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           playerId: localPlayerId,
           emoteId,
           timestamp: now,
-        });
+        }).catch(() => {}); // CHANGED
       } else if (mode === 'guest' && runtime.transport && runtime.hostPeerId) {
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
           type: 'TABLE_EMOTE',

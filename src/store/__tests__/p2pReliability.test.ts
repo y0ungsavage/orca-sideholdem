@@ -480,4 +480,40 @@ describe('P2P reliability, retries, timeout teardown, and deduplication', () => 
       startHand.mockRestore();
     }
   });
+
+  // CHANGED: Cover rejected broadcasts from both host emotes and peer forwarding.
+  it('handles rejected TABLE_EMOTE broadcasts from the host and a seated peer', async () => {
+    vi.useRealTimers();
+    const harness = createHarness();
+    useTableStore.setState({ localPlayerId: 'host-emote' });
+    const { createHostRoom, sendEmote } = useTableStore.getState();
+    createHostRoom({ roomCode: 'S5F6', roomFactory: harness.factory });
+    harness.emitJoin('peer-1');
+    harness.emitMsg({ type: 'JOIN_REQUEST', playerId: 'guest-emote', playerName: 'Guest' }, 'peer-1');
+    harness.sendMock.mockClear();
+    harness.sendMock
+      .mockRejectedValueOnce(new Error('host emote broadcast failed'))
+      .mockRejectedValueOnce(new Error('peer emote forwarding failed'));
+
+    const onUnhandledRejection = vi.fn();
+    process.on('unhandledRejection', onUnhandledRejection);
+    try {
+      sendEmote('fire');
+      harness.emitMsg({
+        type: 'TABLE_EMOTE', playerId: 'guest-emote', emoteId: 'clap', timestamp: Date.now(),
+      }, 'peer-1');
+
+      expect(harness.sendMock).toHaveBeenCalledTimes(2);
+      expect(harness.sendMock).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        type: 'TABLE_EMOTE', playerId: 'host-emote', emoteId: 'fire',
+      }));
+      expect(harness.sendMock).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        type: 'TABLE_EMOTE', playerId: 'guest-emote', emoteId: 'clap',
+      }));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(onUnhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection);
+    }
+  });
 });
