@@ -20,8 +20,12 @@ export function useTurnCountdown(
     if (turnDeadlineAt === null) return;
     setNow(readNow());
     const id = setInterval(() => {
-      setNow(readNow());
-    }, 100);
+      const current = readNow();
+      setNow(current);
+      if (current >= turnDeadlineAt) {
+        clearInterval(id);
+      }
+    }, 250);
     return () => clearInterval(id);
   }, [turnDeadlineAt, readNow]);
 

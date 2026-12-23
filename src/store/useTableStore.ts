@@ -22,11 +22,14 @@ import {
 } from '../engine';
 import {
   EMOTE_IDS,
+  buildNetworkError,
   createP2PRoomSession,
   generateRoomCode,
   normalizeRoomCode,
   sanitizeStateForPlayer,
+  type ConnectionPhase,
   type EmoteId,
+  type NetworkErrorInfo,
   type P2PConnectionState,
   type P2PTransport,
   type ProtocolMessage,
@@ -136,10 +139,13 @@ export interface StartGameOptions {
   roomFactory?: TrysteroRoomFactory;
   botDelayMs?: number;
   roomCode?: string;
+  joinTimeoutMs?: number;
+  joinRetryIntervalMs?: number;
 }
 
 const STORAGE_KEY = 'side_holdem_settings_v1';
-const GUEST_JOIN_TIMEOUT_MS = 12_000;
+export const GUEST_JOIN_TIMEOUT_MS = 15_000;
+export const GUEST_JOIN_RETRY_INTERVAL_MS = 1_500;
 
 const DEFAULT_SETTINGS: LobbySettings = {
   nickname: '玩家',
@@ -237,12 +243,14 @@ interface RuntimeContext {
   ritHandNumber: number | null;
   ritTimeoutAt: number | null; // CHANGED: Host monotonic clock.
   guestTimeoutId: ReturnType<typeof setTimeout> | null;
+  guestRetryTimerId: ReturnType<typeof setInterval> | null;
   botDelayOverrideMs: number | null;
   animationLockUntil: number;
   peerToPlayerId: Map<string, string>;
   playerIdToPeer: Map<string, string>;
   pendingJoins: Map<string, PendingJoinPeer>;
   disconnectedMidHandIds: Set<string>;
+  lastSentSnapshotPayloadByPeer: Map<string, string>;
   hostPeerId: string | null;
   snapshotSequence: number; // CHANGED
   guestRitTiming: { requestId: number; handNumber: number; hostDeadlineAt: number; sentAt: number | null } | null; // CHANGED
@@ -261,12 +269,14 @@ const runtime: RuntimeContext = {
   ritHandNumber: null,
   ritTimeoutAt: null, // CHANGED
   guestTimeoutId: null,
+  guestRetryTimerId: null,
   botDelayOverrideMs: null,
   animationLockUntil: 0,
   peerToPlayerId: new Map(),
   playerIdToPeer: new Map(),
   pendingJoins: new Map(),
   disconnectedMidHandIds: new Set(),
+  lastSentSnapshotPayloadByPeer: new Map(),
   hostPeerId: null,
   snapshotSequence: 0, // CHANGED
   guestRitTiming: null, // CHANGED
@@ -313,12 +323,20 @@ function clearGuestTimeout(): void {
   }
 }
 
+function clearGuestRetryTimer(): void {
+  if (runtime.guestRetryTimerId !== null) {
+    clearInterval(runtime.guestRetryTimerId);
+    runtime.guestRetryTimerId = null;
+  }
+}
+
 function cleanupRuntime(): void {
   clearBotTimer();
   clearTurnTimer();
   clearRitTimer();
   clearEmoteTimers();
   clearGuestTimeout();
+  clearGuestRetryTimer();
   runtime.animationLockUntil = 0;
   for (const unsub of runtime.unsubscribers) {
     try {
@@ -341,6 +359,7 @@ function cleanupRuntime(): void {
   runtime.playerIdToPeer.clear();
   runtime.pendingJoins.clear();
   runtime.disconnectedMidHandIds.clear();
+  runtime.lastSentSnapshotPayloadByPeer.clear();
   runtime.hostPeerId = null;
   runtime.snapshotSequence = 0; // CHANGED
   runtime.guestRitTiming = null; // CHANGED
@@ -355,6 +374,9 @@ export interface TableStoreState {
   localPlayerId: string;
   roomCode: string | null;
   p2pState: P2PConnectionState | null;
+  connectionPhase: ConnectionPhase | null;
+  connectionError: NetworkErrorInfo | null;
+  lastJoinRoomCode: string | null;
   peerCount: number;
   hostOffline: boolean;
   gameState: SanitizedGameState | null;
@@ -376,6 +398,8 @@ export interface TableStoreState {
   startSoloGame: (options?: StartGameOptions) => void;
   createHostRoom: (options?: StartGameOptions) => void;
   joinGuestRoom: (code: string, options?: StartGameOptions) => void;
+  retryJoin: () => void;
+  dismissConnectionError: () => void;
   restartTable: () => void;
   leaveTable: () => void;
 
@@ -813,7 +837,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     clearTurnTimer();
     const { mode } = get();
     if (mode !== 'host') {
-      set({ turnDeadlineAt: null });
+      if (get().turnDeadlineAt !== null) {
+        set({ turnDeadlineAt: null });
+      }
       return;
     }
 
@@ -822,13 +848,17 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       nextState.phase === 'showdown' ||
       !nextState.activePlayerId
     ) {
-      set({ turnDeadlineAt: null });
+      if (get().turnDeadlineAt !== null) {
+        set({ turnDeadlineAt: null });
+      }
       return;
     }
 
     const activePlayer = nextState.players.find((p) => p.id === nextState.activePlayerId);
     if (!activePlayer || activePlayer.isBot) {
-      set({ turnDeadlineAt: null });
+      if (get().turnDeadlineAt !== null) {
+        set({ turnDeadlineAt: null });
+      }
       return;
     }
 
@@ -984,17 +1014,31 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (mode === 'host' && runtime.transport) {
       const sentAt = Date.now();
-      const sequence = ++runtime.snapshotSequence; // CHANGED
+      const ritDeadlineAt = get().runItTwiceDeadlineAt ?? undefined;
+      const pendingSends: Array<{ peerId: string; peerPlayerId: string; snapshot: SanitizedGameState; serialized: string }> = [];
+
       for (const [peerId, peerPlayerId] of runtime.peerToPlayerId.entries()) {
         const snapshot = sanitizeStateForPlayer(nextState, peerPlayerId);
-        void runtime.transport.sendToPeer(peerId, {
-          type: 'STATE_SNAPSHOT',
-          viewerPlayerId: peerPlayerId,
-          state: snapshot,
-          sentAt,
-          sequence, // CHANGED
-          ritDeadlineAt: get().runItTwiceDeadlineAt ?? undefined, // CHANGED
-        });
+        const serialized = JSON.stringify({ state: snapshot, ritDeadlineAt });
+        if (runtime.lastSentSnapshotPayloadByPeer.get(peerId) === serialized) {
+          continue;
+        }
+        pendingSends.push({ peerId, peerPlayerId, snapshot, serialized });
+      }
+
+      if (pendingSends.length > 0) {
+        const sequence = ++runtime.snapshotSequence;
+        for (const item of pendingSends) {
+          runtime.lastSentSnapshotPayloadByPeer.set(item.peerId, item.serialized);
+          void runtime.transport.sendToPeer(item.peerId, {
+            type: 'STATE_SNAPSHOT',
+            viewerPlayerId: item.peerPlayerId,
+            state: item.snapshot,
+            sentAt,
+            sequence,
+            ritDeadlineAt,
+          });
+        }
       }
     }
 
@@ -1214,13 +1258,18 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           return;
         }
         const snapshot = sanitizeStateForPlayer(authState, mappedPlayerId);
+        const ritDeadlineAt = get().runItTwiceDeadlineAt ?? undefined;
+        runtime.lastSentSnapshotPayloadByPeer.set(
+          peerId,
+          JSON.stringify({ state: snapshot, ritDeadlineAt })
+        );
         void runtime.transport?.sendToPeer(peerId, {
           type: 'STATE_SNAPSHOT',
           viewerPlayerId: mappedPlayerId,
           state: snapshot,
           sentAt: Date.now(),
           sequence: ++runtime.snapshotSequence, // CHANGED
-          ritDeadlineAt: get().runItTwiceDeadlineAt ?? undefined, // CHANGED
+          ritDeadlineAt, // CHANGED
         });
         return;
       }
@@ -1466,6 +1515,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
   const handleHostPeerLeave = (peerId: string) => {
     runtime.pendingJoins.delete(peerId);
+    runtime.lastSentSnapshotPayloadByPeer.delete(peerId);
     const playerId = runtime.peerToPlayerId.get(peerId);
     if (!playerId) return;
 
@@ -1537,6 +1587,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     localPlayerId: makeLocalPlayerId(),
     roomCode: null,
     p2pState: null,
+    connectionPhase: null,
+    connectionError: null,
+    lastJoinRoomCode: null,
     peerCount: 0,
     hostOffline: false,
     gameState: null,
@@ -1656,6 +1709,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         mode: 'solo',
         roomCode: null,
         p2pState: null,
+        connectionPhase: null,
+        connectionError: null,
+        lastJoinRoomCode: null,
         peerCount: 0,
         hostOffline: false,
         gameState: null,
@@ -1681,10 +1737,21 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       const nickname = settings.nickname.trim() || '房主';
       const roomCode = normalizeRoomCode(options?.roomCode ?? generateRoomCode());
 
-      const transport = createP2PRoomSession({
-        roomCode,
-        roomFactory: options?.roomFactory,
-      });
+      let transport: P2PTransport;
+      try {
+        transport = createP2PRoomSession({
+          roomCode,
+          roomFactory: options?.roomFactory,
+        });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : undefined;
+        set({
+          p2pState: 'error',
+          connectionPhase: 'error',
+          connectionError: buildNetworkError('relay_unreachable', roomCode, detail),
+        });
+        return;
+      }
       runtime.transport = transport;
 
       const initialTable = createTable({
@@ -1705,6 +1772,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           set({ p2pState });
           if (p2pState === 'error' && err) {
             pushNotice('error', err);
+            set({
+              connectionPhase: 'error',
+              connectionError: buildNetworkError(
+                /ice|webrtc/i.test(err) ? 'ice_failed' : 'relay_unreachable',
+                roomCode,
+                err
+              ),
+            });
           }
         }),
         transport.onPeerJoin(() => {
@@ -1723,6 +1798,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         mode: 'host',
         roomCode,
         p2pState: transport.getState(),
+        connectionPhase: 'connected',
+        connectionError: null,
+        lastJoinRoomCode: null,
         peerCount: transport.getPeers().length,
         hostOffline: false,
         notices: [],
@@ -1747,11 +1825,29 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       const { settings, localPlayerId } = get();
       const nickname = settings.nickname.trim() || '访客';
 
-      const transport = createP2PRoomSession({
-        roomCode,
-        roomFactory: options?.roomFactory,
-      });
+      let transport: P2PTransport;
+      try {
+        transport = createP2PRoomSession({
+          roomCode,
+          roomFactory: options?.roomFactory,
+        });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : undefined;
+        set({
+          mode: 'lobby',
+          roomCode,
+          p2pState: 'error',
+          connectionPhase: 'error',
+          lastJoinRoomCode: roomCode,
+          connectionError: buildNetworkError('relay_unreachable', roomCode, detail),
+          peerCount: 0,
+        });
+        return;
+      }
       runtime.transport = transport;
+
+      const joinTimeoutMs = options?.joinTimeoutMs ?? GUEST_JOIN_TIMEOUT_MS;
+      const joinRetryIntervalMs = options?.joinRetryIntervalMs ?? GUEST_JOIN_RETRY_INTERVAL_MS;
 
       const sendJoin = (targetPeerId?: string) => {
         const joinMsg: ProtocolMessage = {
@@ -1771,20 +1867,55 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       runtime.guestTimeoutId = setTimeout(() => {
         runtime.guestTimeoutId = null;
-        if (get().mode === 'guest' && !get().gameState) {
-          pushNotice('warning', '未找到房主或连接超时，请检查房间号');
+        clearGuestRetryTimer();
+        if (get().mode === 'guest' && !get().gameState && !runtime.hostPeerId) {
+          const hadPeers = transport.getPeers().length > 0;
+          cleanupRuntime();
+          set({
+            p2pState: 'error',
+            connectionPhase: 'error',
+            peerCount: 0,
+            connectionError: buildNetworkError(
+              hadPeers ? 'handshake_timeout' : 'join_timeout',
+              roomCode
+            ),
+          });
         }
-      }, GUEST_JOIN_TIMEOUT_MS);
+      }, joinTimeoutMs);
+
+      runtime.guestRetryTimerId = setInterval(() => {
+        if (get().mode !== 'guest' || get().gameState || runtime.hostPeerId) {
+          clearGuestRetryTimer();
+          return;
+        }
+        const currentPeers = transport.getPeers();
+        for (const pid of currentPeers) {
+          sendJoin(pid);
+        }
+      }, joinRetryIntervalMs);
 
       runtime.unsubscribers.push(
         transport.onStateChange((p2pState, err) => {
           set({ p2pState });
-          if (p2pState === 'error' && err) {
-            pushNotice('error', err);
+          if (p2pState === 'error' && err && get().mode === 'guest') {
+            cleanupRuntime();
+            set({
+              p2pState: 'error',
+              connectionPhase: 'error',
+              peerCount: 0,
+              connectionError: buildNetworkError(
+                /ice|webrtc/i.test(err) ? 'ice_failed' : 'relay_unreachable',
+                roomCode,
+                err
+              ),
+            });
           }
         }),
         transport.onPeerJoin((peerId) => {
           set({ peerCount: transport.getPeers().length });
+          if (!get().gameState && !runtime.hostPeerId) {
+            set({ connectionPhase: 'waiting_for_host' });
+          }
           sendJoin(peerId);
         }),
         transport.onPeerLeave((peerId) => {
@@ -1792,8 +1923,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           set({ peerCount: remaining });
           if (runtime.hostPeerId === peerId || (runtime.hostPeerId && remaining === 0)) {
             clearGuestTimeout();
+            clearGuestRetryTimer();
             runtime.guestRitTiming = null; // CHANGED
-            set({ hostOffline: true, runItTwiceDeadlineAt: null }); // CHANGED
+            set({
+              hostOffline: true,
+              connectionPhase: 'disconnected',
+              runItTwiceDeadlineAt: null,
+              connectionError: buildNetworkError('host_disconnected', roomCode),
+            }); // CHANGED
             pushNotice('error', '房主已离线，牌局结束');
           }
         }),
@@ -1814,6 +1951,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
             runtime.hostPeerId ??= peerId;
             clearGuestTimeout();
+            clearGuestRetryTimer();
             const prevState = get().gameState;
             const activePlayer = msg.state.players.find(
               (p) => p.id === msg.state.activePlayerId
@@ -1853,6 +1991,8 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             set({
               gameState: msg.state,
               hostOffline: false,
+              connectionPhase: 'connected',
+              connectionError: null,
               turnDeadlineAt: isHumanTurn
                 ? turnChanged
                   ? Date.now() + P2P_TURN_TIMEOUT_MS
@@ -1890,6 +2030,8 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             if (msg.code === 'QUEUED_FOR_NEXT_HAND') {
               runtime.hostPeerId ??= peerId;
               clearGuestTimeout();
+              clearGuestRetryTimer();
+              set({ connectionPhase: 'waiting_for_host', connectionError: null });
             }
             pushNotice(msg.level, msg.message);
           } else if (msg.type === 'TABLE_EMOTE' && peerId === runtime.hostPeerId) {
@@ -1902,6 +2044,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         mode: 'guest',
         roomCode,
         p2pState: transport.getState(),
+        connectionPhase: transport.getPeers().length > 0 ? 'waiting_for_host' : 'connecting_relay',
+        connectionError: null,
+        lastJoinRoomCode: roomCode,
         peerCount: transport.getPeers().length,
         hostOffline: false,
         gameState: null,
@@ -1914,6 +2059,16 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         runItTwiceDeadlineAt: null, // CHANGED
         activeEmotes: {},
       });
+    },
+
+    retryJoin: () => {
+      const code = get().lastJoinRoomCode ?? get().roomCode;
+      if (!code) return;
+      get().joinGuestRoom(code);
+    },
+
+    dismissConnectionError: () => {
+      get().leaveTable();
     },
 
     restartTable: () => {
@@ -1930,6 +2085,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       clearTurnTimer();
       clearEmoteTimers();
       runtime.disconnectedMidHandIds.clear();
+      runtime.lastSentSnapshotPayloadByPeer.clear();
       runtime.lastLoggedActionKey = null;
 
       const config = buildConfigFromSettings(settings);
@@ -1987,6 +2143,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         mode: 'lobby',
         roomCode: null,
         p2pState: null,
+        connectionPhase: null,
+        connectionError: null,
+        lastJoinRoomCode: null,
         peerCount: 0,
         hostOffline: false,
         gameState: null,

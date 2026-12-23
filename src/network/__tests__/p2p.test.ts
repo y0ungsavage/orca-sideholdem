@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_NOSTR_RELAY_URLS,
+  DEFAULT_RTC_CONFIG,
   ROOM_CODE_ALPHABET,
   ROOM_NAMESPACE_PREFIX,
+  buildNetworkError,
   createP2PRoomSession,
   generateRoomCode,
   isValidRoomCode,
@@ -132,5 +135,77 @@ describe('p2p networking', () => {
     await session.leave();
     expect(session.getState()).toBe('disconnected');
     expect(harness.leaveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes curated Nostr relays and multi-STUN rtcConfig by default', () => {
+    const harness = createMockRoomHarness();
+    createP2PRoomSession({
+      roomCode: 'AB23',
+      roomFactory: harness.factory,
+      selfId: 'self-2',
+    });
+
+    expect(harness.factory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        appId: 'side-holdem-p2p-v1',
+        relayUrls: [...DEFAULT_NOSTR_RELAY_URLS],
+        relayRedundancy: DEFAULT_NOSTR_RELAY_URLS.length,
+        rtcConfig: DEFAULT_RTC_CONFIG,
+      }),
+      `${ROOM_NAMESPACE_PREFIX}AB23`
+    );
+
+    const stunUrls = (DEFAULT_RTC_CONFIG.iceServers ?? []).map((s) => s.urls);
+    expect(stunUrls).toContain('stun:stun.l.google.com:19302');
+    expect(stunUrls).toContain('stun:stun1.l.google.com:19302');
+    expect(stunUrls).toContain('stun:stun2.l.google.com:19302');
+    expect(stunUrls).toContain('stun:stun.cloudflare.com:3478');
+  });
+
+  it('clears listeners on leave so no zombie callbacks fire', async () => {
+    const harness = createMockRoomHarness();
+    const session = createP2PRoomSession({
+      roomCode: 'CD45',
+      roomFactory: harness.factory,
+    });
+
+    const onJoin = vi.fn();
+    const onLeave = vi.fn();
+    const onMsg = vi.fn();
+    session.onPeerJoin(onJoin);
+    session.onPeerLeave(onLeave);
+    session.onMessage(onMsg);
+
+    await session.leave();
+
+    harness.emitJoin('late-peer');
+    harness.emitLeave('late-peer');
+    harness.emitMessage({ type: 'START_HAND' }, 'late-peer');
+
+    expect(onJoin).not.toHaveBeenCalled();
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(onMsg).not.toHaveBeenCalled();
+  });
+
+  it('builds distinct actionable Chinese error messages for all failure kinds', () => {
+    const relayErr = buildNetworkError('relay_unreachable', 'k9m2');
+    expect(relayErr.roomCode).toBe('K9M2');
+    expect(relayErr.canRetry).toBe(true);
+    expect(relayErr.message).toContain('信令节点');
+
+    const joinTimeout = buildNetworkError('join_timeout', 'K9M2');
+    expect(joinTimeout.title).toContain('超时');
+    expect(joinTimeout.message).toContain('房间号');
+
+    const handshakeTimeout = buildNetworkError('handshake_timeout', 'K9M2');
+    expect(handshakeTimeout.message).toContain('VPN');
+    expect(handshakeTimeout.message).toContain('UDP');
+
+    const iceFailed = buildNetworkError('ice_failed', 'K9M2');
+    expect(iceFailed.message).toContain('VPN');
+    expect(iceFailed.message).toContain('WebRTC');
+
+    const hostDisconnected = buildNetworkError('host_disconnected', 'K9M2');
+    expect(hostDisconnected.title).toContain('房主');
   });
 });

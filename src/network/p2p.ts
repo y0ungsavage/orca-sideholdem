@@ -17,6 +17,109 @@ export const ROOM_CODE_LENGTH = 4 as const;
 
 export type P2PConnectionState = 'connecting' | 'connected' | 'disconnected' | 'error';
 
+export type ConnectionPhase =
+  | 'connecting_relay'
+  | 'waiting_for_host'
+  | 'connected'
+  | 'error'
+  | 'disconnected';
+
+export type NetworkErrorCode =
+  | 'relay_unreachable'
+  | 'join_timeout'
+  | 'handshake_timeout'
+  | 'ice_failed'
+  | 'host_disconnected';
+
+export interface NetworkErrorInfo {
+  code: NetworkErrorCode;
+  title: string;
+  message: string;
+  canRetry: boolean;
+  roomCode?: string;
+}
+
+/**
+ * Curated active public Nostr relays for deterministic signaling overlap.
+ * Using an explicit list avoids `trystero/nostr` picking disjoint random subsets
+ * of obscure/slow relays across peers behind different networks or VPNs.
+ */
+export const DEFAULT_NOSTR_RELAY_URLS: readonly string[] = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://relay.snort.social',
+  'wss://relay.nostr.band',
+] as const;
+
+/**
+ * Public STUN servers for WebRTC ICE candidate discovery across NATs and VPNs.
+ */
+export const DEFAULT_RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+
+export function buildNetworkError(
+  code: NetworkErrorCode,
+  roomCode?: string,
+  detail?: string
+): NetworkErrorInfo {
+  const normalizedCode = roomCode ? normalizeRoomCode(roomCode) : undefined;
+  switch (code) {
+    case 'relay_unreachable':
+      return {
+        code,
+        title: '无法连接信令节点',
+        message: detail
+          ? `无法连接公共信令节点（常见于受限网络或 VPN 规则）。详情：${detail}`
+          : '无法连接公共信令节点（常见于受限网络或 VPN 规则）。请检查网络连接或切换 VPN 节点后重试。',
+        canRetry: Boolean(normalizedCode),
+        roomCode: normalizedCode,
+      };
+    case 'join_timeout':
+      return {
+        code,
+        title: '未找到房主或连接超时',
+        message:
+          '未能在规定时间内发现该房间的房主。请确认房间号是否正确、房主仍在房间内，或检查 VPN / 防火墙是否拦截了 P2P 发现。',
+        canRetry: Boolean(normalizedCode),
+        roomCode: normalizedCode,
+      };
+    case 'handshake_timeout':
+      return {
+        code,
+        title: 'P2P 直连握手超时',
+        message:
+          '已发现房间但未能完成牌桌同步，通常是 WebRTC 直连被对称型 NAT VPN 或严格防火墙阻断。建议关闭 VPN 或切换支持 UDP 的节点后重试。',
+        canRetry: Boolean(normalizedCode),
+        roomCode: normalizedCode,
+      };
+    case 'ice_failed':
+      return {
+        code,
+        title: 'WebRTC 直连失败',
+        message: detail
+          ? `WebRTC P2P 直连建立失败（常见于对称型 NAT VPN 或严格防火墙）。建议关闭 VPN 或切换支持 UDP 的节点后重试。详情：${detail}`
+          : 'WebRTC P2P 直连建立失败（常见于对称型 NAT VPN 或严格防火墙）。建议关闭 VPN 或切换支持 UDP 的节点后重试。',
+        canRetry: Boolean(normalizedCode),
+        roomCode: normalizedCode,
+      };
+    case 'host_disconnected':
+      return {
+        code,
+        title: '房主已断开连接',
+        message: '房主已离开房间或网络连接中断，当前牌局已结束。你可以尝试重新加入或返回大厅。',
+        canRetry: Boolean(normalizedCode),
+        roomCode: normalizedCode,
+      };
+  }
+}
+
 export type TrysteroActionSender<T> = (data: T, targetPeers?: string | string[] | null) => Promise<void[]> | void;
 export type TrysteroActionReceiver<T> = (receiver: (data: T, peerId: string) => void) => void;
 
@@ -115,12 +218,17 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
   let sendAction: TrysteroActionSender<unknown>;
 
   try {
+    const resolvedRelayUrls = options.relayUrls ? [...options.relayUrls] : [...DEFAULT_NOSTR_RELAY_URLS];
+    const resolvedRelayRedundancy =
+      options.relayRedundancy !== undefined
+        ? options.relayRedundancy
+        : resolvedRelayUrls.length;
     const config: BaseRoomConfig & RelayConfig & TurnConfig = {
       appId: options.appId ?? DEFAULT_APP_ID,
       ...(options.password ? { password: options.password } : {}),
-      ...(options.relayUrls ? { relayUrls: options.relayUrls } : {}),
-      ...(options.relayRedundancy !== undefined ? { relayRedundancy: options.relayRedundancy } : {}),
-      ...(options.rtcConfig ? { rtcConfig: options.rtcConfig } : {}),
+      relayUrls: resolvedRelayUrls,
+      relayRedundancy: resolvedRelayRedundancy,
+      rtcConfig: options.rtcConfig ?? DEFAULT_RTC_CONFIG,
     };
 
     room = factory(config, namespace);
@@ -214,6 +322,10 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
       hasLeft = true;
       peers.clear();
       setState('disconnected', null);
+      stateListeners.clear();
+      peerJoinListeners.clear();
+      peerLeaveListeners.clear();
+      messageListeners.clear();
       await Promise.resolve(room.leave());
     },
   };

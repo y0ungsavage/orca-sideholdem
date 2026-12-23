@@ -191,6 +191,7 @@ export function PlayerList() {
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const mode = useTableStore((s) => s.mode);
   const hostOffline = useTableStore((s) => s.hostOffline);
+  const connectionPhase = useTableStore((s) => s.connectionPhase);
   const activeEmotes = useTableStore((s) => s.activeEmotes);
   const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
   const runItTwiceDeadlineAt = useTableStore((s) => s.runItTwiceDeadlineAt);
@@ -325,15 +326,33 @@ export function PlayerList() {
   };
 
   if (!gameState) {
+    const statusMessage = hostOffline
+      ? '房主已离线，牌局结束'
+      : mode === 'guest'
+        ? connectionPhase === 'waiting_for_host'
+          ? '已发现房间，正在同步牌桌…'
+          : connectionPhase === 'error'
+            ? '连接失败'
+            : '正在连接信令节点…'
+        : '正在初始化牌桌...';
+    const isConnecting = mode === 'guest' && !hostOffline && connectionPhase !== 'error';
+
     return (
-      <div className="flex flex-1 flex-col items-center justify-center bg-slate-950 px-4 text-center">
-        <p className="text-sm font-medium text-slate-300">
-          {hostOffline
-            ? '房主已离线，牌局结束'
-            : mode === 'guest'
-              ? '正在连接房主并同步牌桌...'
-              : '正在初始化牌桌...'}
-        </p>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-slate-950 px-5 text-center">
+        {isConnecting && (
+          <div
+            aria-hidden="true"
+            className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-400/25 border-t-emerald-400"
+          />
+        )}
+        <p className="text-sm font-medium text-slate-200">{statusMessage}</p>
+        {isConnecting && (
+          <p className="text-[11px] text-slate-400">
+            {connectionPhase === 'waiting_for_host'
+              ? '正在与房主完成 P2P 握手，请稍候'
+              : '正在通过公共信令节点寻找房间'}
+          </p>
+        )}
       </div>
     );
   }

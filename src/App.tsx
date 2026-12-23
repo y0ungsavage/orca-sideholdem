@@ -12,6 +12,7 @@ import {
 import { ActionBar } from './components/ActionBar';
 import { ChampionOverlay } from './components/ChampionOverlay';
 import { Lobby } from './components/Lobby';
+import { NetworkErrorModal } from './components/NetworkErrorModal';
 import { PlayerList } from './components/PlayerList';
 import { TableHeader } from './components/TableHeader';
 import {
@@ -34,6 +35,9 @@ export function App() {
   const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const notices = useTableStore((s) => s.notices);
+  const connectionError = useTableStore((s) => s.connectionError);
+  const retryJoin = useTableStore((s) => s.retryJoin);
+  const dismissConnectionError = useTableStore((s) => s.dismissConnectionError);
   const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
   const initSettings = useTableStore((s) => s.initSettings);
   const dismissNotice = useTableStore((s) => s.dismissNotice);
@@ -199,6 +203,13 @@ export function App() {
             {showChampionOverlay && <ChampionOverlay />}
           </div>
         </TableChoreographyContext.Provider>
+      )}
+      {connectionError && (
+        <NetworkErrorModal
+          error={connectionError}
+          onRetry={retryJoin}
+          onBackToLobby={dismissConnectionError}
+        />
       )}
     </div>
   );
