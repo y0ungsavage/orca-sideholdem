@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useRef } from 'react'; // CHANGED
 import type { Card, Suit } from '../engine/types';
+import { t } from '../i18n';
 import { RIVER_FLIP_DURATION_MS, RIVER_FLIP_SETTLE_MARGIN_MS } from './useTableChoreography'; // CHANGED
 
 export type CardSize = 'xs' | 'mini' | 'rank' | 'sm' | 'rit' | 'md' | 'lg';
@@ -88,7 +89,7 @@ export function CardView({
   if (hidden) {
     return (
       <div
-        aria-label="暗牌"
+        aria-label={t('card.hiddenAria')}
         className={`${s.box} ${dimClass} relative flex shrink-0 items-center justify-center overflow-hidden border border-amber-300/35 bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 shadow-[0_2px_4px_rgba(0,0,0,0.5)]`}
       >
         <div
@@ -242,7 +243,7 @@ export const DeckStack = forwardRef<HTMLDivElement, { active?: boolean }>(
     return (
       <div
         ref={ref}
-        aria-label="牌堆"
+        aria-label={t('card.deckAria')}
         className={`relative h-[30px] w-[22px] shrink-0 select-none transition-transform duration-200 ${
           active ? 'scale-[1.03]' : 'opacity-90'
         }`}

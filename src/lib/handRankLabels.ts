@@ -1,4 +1,5 @@
 import type { PlayerState, ShowdownResult } from '../engine/types';
+import { getLocale, t, type Locale } from '../i18n';
 
 export const HAND_NAME_ZH: Record<string, string> = {
   'Royal Flush': '皇家同花顺',
@@ -14,12 +15,28 @@ export const HAND_NAME_ZH: Record<string, string> = {
   'High Card': '高牌',
 };
 
+const HAND_NAME_KEYS: Record<string, Parameters<typeof t>[0]> = {
+  'Royal Flush': 'hand.royalFlush',
+  'Straight Flush': 'hand.straightFlush',
+  'Four of a Kind': 'hand.fourOfAKind',
+  'Full House': 'hand.fullHouse',
+  Flush: 'hand.flush',
+  Straight: 'hand.straight',
+  'Three of a Kind': 'hand.threeOfAKind',
+  'Two Pair': 'hand.twoPair',
+  Pair: 'hand.onePair',
+  'One Pair': 'hand.onePair',
+  'High Card': 'hand.highCard',
+};
+
 /**
- * Translates an engine hand category name (English) into its unified Chinese label.
+ * Translates an engine hand category name (English) into the active locale label.
  * Keeps `src/engine/` and P2P protocol payloads 100% backward-compatible.
  */
-export function translateHandName(handName: string): string {
-  return HAND_NAME_ZH[handName] ?? handName;
+export function translateHandName(handName: string, locale: Locale = getLocale()): string {
+  const key = HAND_NAME_KEYS[handName];
+  if (!key) return handName;
+  return t(key, undefined, locale);
 }
 
 const COMPACT_CHIP_THRESHOLD = 10_000_000;
@@ -77,13 +94,15 @@ export interface WinnerBannerSummary {
  */
 export function buildWinnerSummary(
   result: ShowdownResult | null,
-  players: PlayerState[]
+  players: PlayerState[],
+  locale: Locale = getLocale()
 ): WinnerBannerSummary | null {
   if (!result) return null;
   const entries = Object.entries(result.totalPayouts).filter(([, amt]) => amt > 0);
   if (entries.length === 0) return null;
 
-  const getPlayerName = (pid: string) => players.find((p) => p.id === pid)?.name ?? '玩家';
+  const getPlayerName = (pid: string) =>
+    players.find((p) => p.id === pid)?.name ?? t('common.player', undefined, locale);
   const topAmount = Math.max(...entries.map(([, amt]) => amt));
   const winnerIds = entries.map(([pid]) => pid);
   const winnerNames = winnerIds.map(getPlayerName).join(' & ');
@@ -112,7 +131,7 @@ export function buildWinnerSummary(
     const topHand = result.handResults.find((hr) => hr.playerId === topPid);
     return {
       names: getPlayerName(topPid),
-      handNameZh: topHand ? translateHandName(topHand.handName) : null,
+      handNameZh: topHand ? translateHandName(topHand.handName, locale) : null,
       amount: topAmount,
       isSplitPot: false,
       isMultiPotSplit: false,
@@ -143,9 +162,9 @@ export function buildWinnerSummary(
     const allShareSameRank = uniqueAllHands.size === 1 && sharedMainHand !== null;
 
     return {
-      names: '多池',
+      names: t('winner.multiPot', undefined, locale),
       handNameZh: sharedMainHand
-        ? `${translateHandName(sharedMainHand)}${allShareSameRank ? '' : ' 等'}`
+        ? `${translateHandName(sharedMainHand, locale)}${allShareSameRank ? '' : t('winner.etcSuffix', undefined, locale)}`
         : null,
       amount: totalAwarded > 0 ? totalAwarded : topAmount,
       isSplitPot: false,
@@ -155,8 +174,8 @@ export function buildWinnerSummary(
 
   const sharedHand = uniqueMainHands.size === 1 ? mainWinnerHands[0] : null;
   return {
-    names: '平分',
-    handNameZh: sharedHand ? translateHandName(sharedHand) : null,
+    names: t('winner.split', undefined, locale),
+    handNameZh: sharedHand ? translateHandName(sharedHand, locale) : null,
     amount: hasUnequalShares ? (totalAwarded > 0 ? totalAwarded : topAmount) : topAmount,
     isSplitPot: true,
     isMultiPotSplit: false,

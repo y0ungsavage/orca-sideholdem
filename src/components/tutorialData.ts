@@ -14,6 +14,7 @@ import {
   type Suit,
 } from '../engine';
 import { rankToValue } from '../engine/deck';
+import { getLocale, t, type TranslationKey } from '../i18n';
 import { translateHandName } from '../lib/handRankLabels';
 
 export { translateHandName };
@@ -55,20 +56,23 @@ export function evaluateHeroLiveHand(
   if (evaluated.handName === 'Pair') {
     const pairRank = evaluated.bestFiveCards[0]?.rank;
     if (pairRank) {
-      baseLabel = `一对 ${pairRank === 'T' ? '10' : pairRank}`;
+      baseLabel = t('eval.pairWithRank', { rank: pairRank === 'T' ? '10' : pairRank });
     }
   } else if (evaluated.handName === 'Two Pair') {
     const r1 = evaluated.bestFiveCards[0]?.rank;
     const r2 = evaluated.bestFiveCards[2]?.rank;
     if (r1 && r2) {
-      baseLabel = `两对 ${r1 === 'T' ? '10' : r1}&${r2 === 'T' ? '10' : r2}`;
+      baseLabel = t('eval.twoPairWithRanks', {
+        r1: r1 === 'T' ? '10' : r1,
+        r2: r2 === 'T' ? '10' : r2,
+      });
     }
   } else if (
     evaluated.handName === 'Flush' &&
     evaluated.bestFiveCards.some((c) => c.rank === 'A') &&
     holeCards.some((c) => c.rank === 'A' && c.suit === evaluated.bestFiveCards[0]?.suit)
   ) {
-    baseLabel = '坚果同花';
+    baseLabel = t('hand.nutFlush');
   }
 
   let drawSuffix = '';
@@ -83,7 +87,7 @@ export function evaluateHeroLiveHand(
     )?.[0];
 
     if (flushDrawSuit) {
-      drawSuffix = ' · 同花听牌';
+      drawSuffix = t('eval.flushDrawSuffix');
     } else {
       const uniqueVals = Array.from(new Set(allCards.map((c) => rankToValue(c.rank)))).sort(
         (a, b) => a - b
@@ -102,7 +106,7 @@ export function evaluateHeroLiveHand(
         }
       }
       if (maxRun >= 4) {
-        drawSuffix = ' · 顺子听牌';
+        drawSuffix = t('eval.straightDrawSuffix');
       }
     }
   }
@@ -123,12 +127,15 @@ export interface QuizQuestion {
   id: string;
   variant: GameVariant;
   badge: string;
+  badgeKey: TranslationKey;
   title: string;
+  titleKey: TranslationKey;
   board: readonly Card[];
   leftHand: readonly [Card, Card];
   rightHand: readonly [Card, Card];
   expectedWinner: 'left' | 'right';
   oneLineReason: string;
+  oneLineReasonKey: TranslationKey;
 }
 
 export const QUIZ_QUESTIONS: readonly QuizQuestion[] = [
@@ -136,7 +143,9 @@ export const QUIZ_QUESTIONS: readonly QuizQuestion[] = [
     id: 'q1-seven-pick-five',
     variant: 'standard',
     badge: '7选5凑牌',
+    badgeKey: 'quiz.q1.badge',
     title: '一定要用两张手牌吗？',
+    titleKey: 'quiz.q1.title',
     board: [
       { rank: 'A', suit: 'hearts' },
       { rank: 'J', suit: 'hearts' },
@@ -154,12 +163,15 @@ export const QUIZ_QUESTIONS: readonly QuizQuestion[] = [
     ],
     expectedWinner: 'left',
     oneLineReason: '只需用1张手牌9♥与公共牌4张红桃凑成同花，胜过三条A（不必两张手牌都用上）。',
+    oneLineReasonKey: 'quiz.q1.reason',
   },
   {
     id: 'q2-kicker',
     variant: 'standard',
     badge: '踢脚比大小',
+    badgeKey: 'quiz.q2.badge',
     title: '同样击中顶对 A，谁赢？',
+    titleKey: 'quiz.q2.title',
     board: [
       { rank: 'A', suit: 'clubs' },
       { rank: '7', suit: 'diamonds' },
@@ -177,12 +189,15 @@ export const QUIZ_QUESTIONS: readonly QuizQuestion[] = [
     ],
     expectedWinner: 'left',
     oneLineReason: '双方同为一对 A，对比最大踢脚牌：K 大于 9，左边胜出！',
+    oneLineReasonKey: 'quiz.q2.reason',
   },
   {
     id: 'q3-short-deck-flush',
     variant: 'short_deck',
     badge: '短牌: 同花>葫芦',
+    badgeKey: 'quiz.q3.badge',
     title: '短牌 6+ 特殊规则对决',
+    titleKey: 'quiz.q3.title',
     board: [
       { rank: 'K', suit: 'spades' },
       { rank: 'K', suit: 'hearts' },
@@ -200,12 +215,15 @@ export const QUIZ_QUESTIONS: readonly QuizQuestion[] = [
     ],
     expectedWinner: 'right',
     oneLineReason: '短牌 6+ 中「同花大于葫芦」，右边 K 高同花胜过左边 K 带 9 葫芦！',
+    oneLineReasonKey: 'quiz.q3.reason',
   },
   {
     id: 'q4-short-deck-wheel',
     variant: 'short_deck',
     badge: '短牌: A6789顺子',
+    badgeKey: 'quiz.q4.badge',
     title: 'A-6-7-8-9 能成顺子吗？',
+    titleKey: 'quiz.q4.title',
     board: [
       { rank: '9', suit: 'diamonds' },
       { rank: '8', suit: 'clubs' },
@@ -223,6 +241,7 @@ export const QUIZ_QUESTIONS: readonly QuizQuestion[] = [
     ],
     expectedWinner: 'left',
     oneLineReason: '短牌去除了 2–5，因此 A-6-7-8-9 组成最小顺子，成功击败三条 K！',
+    oneLineReasonKey: 'quiz.q4.reason',
   },
 ];
 
@@ -271,10 +290,15 @@ export interface PracticeLessonConfig {
   id: LessonId;
   slug: 'blinds_check_call' | 'disciplined_fold' | 'value_allin';
   shortTitle: string;
+  shortTitleKey: TranslationKey;
   title: string;
+  titleKey: TranslationKey;
   subtitle: string;
+  subtitleKey: TranslationKey;
   completionTitle: string;
+  completionTitleKey: TranslationKey;
   completionMessage: string;
+  completionMessageKey: TranslationKey;
   createInitialState: () => GameState;
   getGuidance: (state: GameState) => LessonCoachGuidance | null;
   getWrongActionHint: (state: GameState, clickedType: ActionType) => string;
@@ -300,7 +324,7 @@ function createScriptedThreePlayerHand(
       squidGameEnabled: false,
     },
     players: [
-      { id: TUTORIAL_HERO_ID, name: '你', seatIndex: 0, isBot: false, stack: 1000 },
+      { id: TUTORIAL_HERO_ID, name: t('common.you', undefined, getLocale()), seatIndex: 0, isBot: false, stack: 1000 },
       {
         id: TUTORIAL_PHIL_ID,
         name: 'Phil Ivey',
@@ -423,10 +447,15 @@ export const PRACTICE_LESSONS: readonly PracticeLessonConfig[] = [
     id: 1,
     slug: 'blinds_check_call',
     shortTitle: '局1 盲注与过牌',
+    shortTitleKey: 'lesson.1.shortTitle',
     title: '局 1 · 认识盲注与过牌/跟注',
+    titleKey: 'lesson.1.title',
     subtitle: '理解 D/SB/BB 盲注、免费过牌与两对跟注赢池',
+    subtitleKey: 'lesson.1.subtitle',
     completionTitle: '✅ 局 1 通关：掌握盲注与过牌节奏！',
+    completionTitleKey: 'lesson.1.completionTitle',
     completionMessage: '你已学会看懂 D/SB/BB 盲注、无人下注时免费过牌，并用两对稳稳跟注获胜。',
+    completionMessageKey: 'lesson.1.completionMessage',
     createInitialState: () =>
       createScriptedThreePlayerHand(L1_HERO_HOLE, L1_PHIL_HOLE, L1_TOM_HOLE, L1_BOARD),
     getGuidance: (state) => {
@@ -434,30 +463,30 @@ export const PRACTICE_LESSONS: readonly PracticeLessonConfig[] = [
       switch (state.phase) {
         case 'preflop':
           return {
-            hint: 'Phil 下小盲 10、Tom 下大盲 20，你在庄位(D)！点【跟注 20】一起看翻牌。',
+            hint: t('lesson.1.hintPreflop'),
             recommended: 'call',
-            recommendedLabel: '跟注 20',
+            recommendedLabel: t('lesson.1.labelPreflop'),
             actionInput: { type: 'call' },
           };
         case 'flop':
           return {
-            hint: '翻牌两位对手都过牌！当前无人下注，点【过牌】免费看下一张牌。',
+            hint: t('lesson.1.hintFlop'),
             recommended: 'check',
-            recommendedLabel: '过牌',
+            recommendedLabel: t('lesson.1.labelFlop'),
             actionInput: { type: 'check' },
           };
         case 'turn':
           return {
-            hint: '转牌落 J 组成两对！对手小注 40，点【跟注 40】稳步收池。',
+            hint: t('lesson.1.hintTurn'),
             recommended: 'call',
-            recommendedLabel: '跟注 40',
+            recommendedLabel: t('lesson.1.labelTurn'),
             actionInput: { type: 'call' },
           };
         case 'river':
           return {
-            hint: '河牌安全落定，两对优势明显！点【跟注 60】直接摊牌收池。',
+            hint: t('lesson.1.hintRiver'),
             recommended: 'call',
-            recommendedLabel: '跟注 60',
+            recommendedLabel: t('lesson.1.labelRiver'),
             actionInput: { type: 'call' },
           };
         default:
@@ -466,21 +495,21 @@ export const PRACTICE_LESSONS: readonly PracticeLessonConfig[] = [
     },
     getWrongActionHint: (state, clickedType) => {
       if (state.phase === 'flop' && clickedType === 'fold') {
-        return '别急！当前没人下注，点【过牌】免费看下一张牌哦';
+        return t('lesson.1.wrongFlopFold');
       }
       if (state.phase === 'preflop') {
         if (clickedType === 'fold') {
-          return '手牌 Q♠J♦ 不错，先点【跟注 20】花小筹码看看翻牌吧！';
+          return t('lesson.1.wrongPreflopFold');
         }
-        return '这一步先体验稳健入池，点【跟注 20】看看翻牌！';
+        return t('lesson.1.wrongPreflopOther');
       }
       if (state.phase === 'flop') {
-        return '无人下注时可以免费看牌，试试点【过牌】吧！';
+        return t('lesson.1.wrongFlopOther');
       }
       if (clickedType === 'fold') {
-        return '我们拿着强力两对领先对手，千万别弃牌！试试点【跟注】吧。';
+        return t('lesson.1.wrongLaterFold');
       }
-      return '面对小额下注，点高亮的【跟注】即可稳稳赢下摊牌！';
+      return t('lesson.1.wrongLaterOther');
     },
     getBotFollowUps: (streetAtClick) => {
       if (streetAtClick === 'preflop') {
@@ -509,31 +538,41 @@ export const PRACTICE_LESSONS: readonly PracticeLessonConfig[] = [
     id: 2,
     slug: 'disciplined_fold',
     shortTitle: '局2 学会弃牌',
+    shortTitleKey: 'lesson.2.shortTitle',
     title: '局 2 · 学会止损（弃牌）',
+    titleKey: 'lesson.2.title',
     subtitle: '危险牌面遭遇重注加注，果断弃牌保住筹码',
+    subtitleKey: 'lesson.2.subtitle',
     completionTitle: '✅ 漂亮！懂得及时止损是高手第一步',
+    completionTitleKey: 'lesson.2.completionTitle',
     completionMessage: '面对危险牌面与对手重注，果断弃牌为你保住了 980 筹码！',
+    completionMessageKey: 'lesson.2.completionMessage',
     createInitialState: createLesson2FlopState,
     getGuidance: (state) => {
       if (state.activePlayerId !== TUTORIAL_HERO_ID || state.phase !== 'flop') return null;
       return {
-        hint: '危险牌面 A♥ K♣ 7♠，对手已加注到 320！你只有高牌落后，果断【弃牌】止损！',
+        hint: t('lesson.2.hintFlop'),
         recommended: 'fold',
-        recommendedLabel: '弃牌止损',
+        recommendedLabel: t('lesson.2.labelFlop'),
         actionInput: { type: 'fold' },
       };
     },
-    getWrongActionHint: () => '等一下！对手重注且我们仅高牌落后，试试【弃牌】保住筹码吧',
+    getWrongActionHint: () => t('lesson.2.wrong'),
     getBotFollowUps: () => [],
   },
   {
     id: 3,
     slug: 'value_allin',
     shortTitle: '局3 进攻All-in',
+    shortTitleKey: 'lesson.3.shortTitle',
     title: '局 3 · 价值进攻与 All-in 夺池',
+    titleKey: 'lesson.3.title',
     subtitle: '用 AK 同花主动加注、控池听花，河牌坚果全下赢光对手',
+    subtitleKey: 'lesson.3.subtitle',
     completionTitle: '🎓 实战训练营结业！',
+    completionTitleKey: 'lesson.3.completionTitle',
     completionMessage: '坚果同花 All-in 收池，你已掌握核心节奏',
+    completionMessageKey: 'lesson.3.completionMessage',
     createInitialState: () =>
       createScriptedThreePlayerHand(L3_HERO_HOLE, L3_PHIL_HOLE, L3_TOM_HOLE, L3_BOARD),
     getGuidance: (state) => {
@@ -541,30 +580,30 @@ export const PRACTICE_LESSONS: readonly PracticeLessonConfig[] = [
       switch (state.phase) {
         case 'preflop':
           return {
-            hint: '拿到顶阶起手牌 AK 同花，点高亮的【加注至 60】主动进攻！',
+            hint: t('lesson.3.hintPreflop'),
             recommended: 'raise',
-            recommendedLabel: '加注至 60',
+            recommendedLabel: t('lesson.3.labelPreflop'),
             actionInput: { type: 'raise', amount: 60 },
           };
         case 'flop':
           return {
-            hint: '翻牌击中顶对+同花听牌，点高亮的【下注 100】继续施压！',
+            hint: t('lesson.3.hintFlop'),
             recommended: 'bet',
-            recommendedLabel: '下注 100',
+            recommendedLabel: t('lesson.3.labelFlop'),
             actionInput: { type: 'bet', amount: 100 },
           };
         case 'turn':
           return {
-            hint: '仍有强顶对与听花机会，点高亮的【跟注 180】看河牌！',
+            hint: t('lesson.3.hintTurn'),
             recommended: 'call',
-            recommendedLabel: '跟注 180',
+            recommendedLabel: t('lesson.3.labelTurn'),
             actionInput: { type: 'call' },
           };
         case 'river':
           return {
-            hint: '河牌成坚果同花！点【All-in】打满价值！',
+            hint: t('lesson.3.hintRiver'),
             recommended: 'all_in',
-            recommendedLabel: 'All-in',
+            recommendedLabel: t('lesson.3.labelRiver'),
             actionInput: { type: 'all_in' },
           };
         default:
@@ -575,29 +614,29 @@ export const PRACTICE_LESSONS: readonly PracticeLessonConfig[] = [
       switch (state.phase) {
         case 'preflop':
           if (clickedType === 'fold') {
-            return 'AK 同花是顶级起手牌！千万别弃，点【加注至 60】主动进攻。';
+            return t('lesson.3.wrongPreflopFold');
           }
           if (clickedType === 'all_in') {
-            return '翻前直接 All-in 容易吓跑弱牌，先点【加注至 60】吧！';
+            return t('lesson.3.wrongPreflopAllIn');
           }
-          return '拿强牌要主动抢占底池主动权，点【加注至 60】试试！';
+          return t('lesson.3.wrongPreflopOther');
         case 'flop':
           if (clickedType === 'fold') {
-            return '我们有顶对 K 和强力同花听牌！点【下注 100】继续施压。';
+            return t('lesson.3.wrongFlopFold');
           }
-          return '顶对带同花听牌优势很大，点【下注 100】打价值！';
+          return t('lesson.3.wrongFlopOther');
         case 'turn':
           if (clickedType === 'fold') {
-            return '还有 9 张黑桃听坚果同花且顶对领先，点【跟注 180】看河牌！';
+            return t('lesson.3.wrongTurnFold');
           }
-          return '转牌先点【跟注 180】留住对手，河牌成牌后再打满价值！';
+          return t('lesson.3.wrongTurnOther');
         case 'river':
           if (clickedType === 'fold') {
-            return '已经是全场最大坚果同花啦！快点【All-in】收光底池！';
+            return t('lesson.3.wrongRiverFold');
           }
-          return '坚果同花只跟注太亏啦，直接点【All-in】打满价值！';
+          return t('lesson.3.wrongRiverOther');
         default:
-          return '试试点击带有金色提示框的推荐动作吧！';
+          return t('lesson.3.wrongDefault');
       }
     },
     getBotFollowUps: (streetAtClick) => {

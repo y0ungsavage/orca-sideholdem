@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { RotateCcw, Home } from 'lucide-react';
+import { useLocale } from '../i18n';
 import { useTableStore } from '../store/useTableStore';
 
 interface DollarBillSpec {
@@ -42,6 +43,7 @@ const DOLLAR_BILLS: DollarBillSpec[] = [
 ];
 
 export function ChampionOverlay() {
+  const { t } = useLocale();
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
@@ -70,7 +72,7 @@ export function ChampionOverlay() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="锦标赛总冠军"
+      aria-label={t('champion.aria')}
       className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-gradient-to-b from-emerald-950/95 via-slate-950/95 to-amber-950/90 px-3 py-4 backdrop-blur-md"
     >
       {/* Falling Light-Green Dollar-Bill Confetti Rain */}
@@ -260,7 +262,7 @@ export function ChampionOverlay() {
 
         {/* Champion Settlement Header */}
         <h2 className="mt-1 text-center text-lg font-extrabold tracking-tight text-amber-300">
-          🏆 锦标赛总冠军！
+          🏆 {t('champion.title')}
         </h2>
         <p className="mt-0.5 max-w-full truncate text-sm font-bold text-emerald-200">
           {winner.name}
@@ -269,27 +271,27 @@ export function ChampionOverlay() {
         {/* Compact Stats Grid */}
         <div className="mt-3 grid w-full grid-cols-2 gap-2">
           <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/45 px-2.5 py-2 text-center">
-            <div className="text-[10px] text-slate-400">总手数</div>
+            <div className="text-[10px] text-slate-400">{t('champion.totalHands')}</div>
             <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-100">
-              {gameState.handNumber} 手
+              {t('champion.handsValue', { count: gameState.handNumber })}
             </div>
           </div>
           <div className="rounded-xl border border-amber-500/25 bg-amber-950/35 px-2.5 py-2 text-center">
-            <div className="text-[10px] text-slate-400">最终盲注</div>
+            <div className="text-[10px] text-slate-400">{t('champion.finalBlinds')}</div>
             <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-300">
               Lv.{gameState.blindLevel} · {gameState.config.smallBlind}/{gameState.config.bigBlind}
             </div>
           </div>
           <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/45 px-2.5 py-2 text-center">
-            <div className="text-[10px] text-slate-400">最终积分</div>
+            <div className="text-[10px] text-slate-400">{t('champion.finalStack')}</div>
             <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-emerald-300">
               {winner.stack.toLocaleString('en-US')}
             </div>
           </div>
           <div className="rounded-xl border border-amber-500/25 bg-amber-950/35 px-2.5 py-2 text-center">
-            <div className="text-[10px] text-slate-400">击败传奇对手</div>
+            <div className="text-[10px] text-slate-400">{t('champion.defeated')}</div>
             <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-200">
-              {defeatedCount} 位
+              {t('champion.defeatedValue', { count: defeatedCount })}
             </div>
           </div>
         </div>
@@ -307,7 +309,7 @@ export function ChampionOverlay() {
               className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-500 active:scale-[0.98]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>再来一局</span>
+              <span>{t('common.playAgain')}</span>
             </button>
           )}
           <button
@@ -316,7 +318,7 @@ export function ChampionOverlay() {
             className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-200 transition hover:border-slate-500 hover:text-white active:scale-[0.98]"
           >
             <Home className="h-3.5 w-3.5" />
-            <span>返回大厅</span>
+            <span>{t('common.backToLobby')}</span>
           </button>
         </div>
       </div>

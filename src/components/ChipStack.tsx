@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { t } from '../i18n';
 
 interface ClayChipTier {
   body: string;
@@ -315,9 +316,9 @@ export function ChipStack({ amount, variant }: ChipStackProps) {
           ))}
         </div>
         <span className="inline-flex items-baseline gap-1 font-mono tabular-nums">
-          <span className="text-[11px] font-semibold text-white/95">底池</span>
+          <span className="text-[11px] font-semibold text-white/95">{t('table.pot')}</span>
           <span className="text-[12px] font-extrabold text-amber-300">{formatted}</span>
-          <span className="text-[10px] font-medium text-white/85">分</span>
+          <span className="text-[10px] font-medium text-white/85">{t('common.pointsUnit')}</span>
         </span>
       </div>
     );
@@ -367,7 +368,9 @@ export function TableRoleChip({ role }: { role: TableRoleType }) {
   return (
     <span
       className="inline-flex h-[17px] w-[17px] shrink-0 items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
-      title={role === 'D' ? '庄家 (D)' : role === 'SB' ? '小盲 (SB)' : '大盲 (BB)'}
+      title={
+        role === 'D' ? t('table.roleD') : role === 'SB' ? t('table.roleSB') : t('table.roleBB')
+      }
     >
       <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-label={role}>
         <circle cx="9" cy="9" r="8.5" fill={palette.outer} stroke="rgba(255,255,255,0.45)" strokeWidth="0.7" />

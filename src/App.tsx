@@ -19,6 +19,7 @@ import {
   TableChoreographyContext,
   useTableChoreography,
 } from './components/useTableChoreography';
+import { hydrateLocale, useLocale } from './i18n';
 import { useTableStore } from './store/useTableStore';
 
 export const NOTICE_AUTO_DISMISS_MS = 2000;
@@ -30,6 +31,7 @@ const NOTICE_STYLES = {
 } as const;
 
 export function App() {
+  const { t } = useLocale();
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
@@ -48,6 +50,7 @@ export function App() {
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
   useEffect(() => {
+    void hydrateLocale();
     void initSettings();
     return () => {
       leaveTable();
@@ -179,7 +182,7 @@ export function App() {
               <span className="min-w-0 flex-1">{notice.message}</span>
               <button
                 type="button"
-                aria-label="关闭提示"
+                aria-label={t('common.dismissNotice')}
                 onClick={() => dismissNotice(notice.id)}
                 className="shrink-0 rounded p-0.5 opacity-75 hover:opacity-100"
               >

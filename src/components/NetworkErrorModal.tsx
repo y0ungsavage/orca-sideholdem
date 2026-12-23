@@ -1,4 +1,5 @@
 import { AlertTriangle, RefreshCw, WifiOff, Home } from 'lucide-react';
+import { useLocale } from '../i18n';
 import type { NetworkErrorInfo } from '../network';
 
 export interface NetworkErrorModalProps {
@@ -12,6 +13,7 @@ export function NetworkErrorModal({
   onRetry,
   onBackToLobby,
 }: NetworkErrorModalProps) {
+  const { t } = useLocale();
   const isDisconnected = error.code === 'host_disconnected';
 
   return (
@@ -40,7 +42,7 @@ export function NetworkErrorModal({
 
         {error.roomCode && (
           <div className="mt-2 inline-flex items-center rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-[11px] font-semibold tracking-widest text-slate-300">
-            房间号：{error.roomCode}
+            {t('netError.roomCode', { code: error.roomCode })}
           </div>
         )}
 
@@ -56,7 +58,7 @@ export function NetworkErrorModal({
               className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-amber-400 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/20 transition hover:bg-amber-300 active:scale-[0.98]"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              <span>重试</span>
+              <span>{t('common.retry')}</span>
             </button>
           )}
           <button
@@ -65,7 +67,7 @@ export function NetworkErrorModal({
             className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/10 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-[0.98]"
           >
             <Home className="h-4 w-4" aria-hidden="true" />
-            <span>返回大厅</span>
+            <span>{t('common.backToLobby')}</span>
           </button>
         </div>
       </div>

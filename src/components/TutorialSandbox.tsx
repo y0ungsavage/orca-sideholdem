@@ -14,7 +14,8 @@ import {
   type GameVariant,
   type PlayerActionInput,
 } from '../engine';
-import { PHASE_LABELS } from '../lib/phaseLabels';
+import { getLocale, t, useLocale } from '../i18n';
+import { getPhaseLabel } from '../lib/phaseLabels';
 import { AllInHoverSparks, AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
@@ -44,7 +45,7 @@ export function createSandboxTable(variant: GameVariant): GameState {
       runItTwiceEnabled: false,
     },
     players: [
-      { id: SANDBOX_HERO_ID, name: '你', seatIndex: 0, isBot: false, stack: 1000 },
+      { id: SANDBOX_HERO_ID, name: t('common.you', undefined, getLocale()), seatIndex: 0, isBot: false, stack: 1000 },
       {
         id: SANDBOX_PHIL_ID,
         name: 'Phil Ivey',
@@ -87,6 +88,7 @@ interface TutorialSandboxProps {
 }
 
 export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
+  const { locale, t } = useLocale();
   const [variant, setVariant] = useState<GameVariant>('standard');
   const [sandboxState, setSandboxState] = useState<GameState>(() =>
     createSandboxTable('standard')
@@ -285,15 +287,15 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
   const canCheckOrCall = Boolean(legal && (legal.canCheck || legal.canCall));
   const checkCallActionType = legal?.canCheck ? 'check' : 'call';
   const checkCallLabel = legal?.canCheck
-    ? '过牌'
+    ? t('action.check')
     : legal?.canCall
-      ? `跟注 ${legal.callAmount}`
-      : '过牌/跟注';
+      ? t('action.call', { amount: legal.callAmount })
+      : t('tutorial.checkOrCall');
   const betRaiseLabel = legal?.canBet
-    ? `下注 ${betTarget}`
+    ? t('action.bet', { amount: betTarget })
     : legal?.canRaise
-      ? `加注至 ${betTarget}`
-      : '下注/加注';
+      ? t('action.raiseTo', { amount: betTarget })
+      : t('tutorial.betOrRaise');
 
   const isAllInChargeActive = allInHovered && Boolean(legal?.canAllIn);
   const holeAuraClass = isAllInChargeActive
@@ -305,7 +307,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
         new Set(
           showdown.potPayouts.flatMap((pp) =>
             pp.winnerIds.map(
-              (id) => sandboxState.players.find((p) => p.id === id)?.name ?? '玩家'
+              (id) => sandboxState.players.find((p) => p.id === id)?.name ?? t('common.player')
             )
           )
         )
@@ -329,7 +331,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                   : 'border border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
-              标准长牌
+              {t('lobby.variantStandard')}
             </button>
             <button
               type="button"
@@ -340,22 +342,22 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                   : 'border border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
-              短牌 6+
+              {t('lobby.variantShortDeck')}
             </button>
           </div>
 
           <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-300">
-            第 {sandboxState.handNumber} 手
+            {t('sandbox.handCount', { hand: sandboxState.handNumber })}
           </span>
 
           <button
             type="button"
             onClick={handleResetTable}
-            aria-label="重置练手牌桌"
+            aria-label={t('sandbox.resetAria')}
             className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-slate-200 transition hover:bg-white/10"
           >
             <RotateCcw className="h-2.5 w-2.5" />
-            <span>新牌桌</span>
+            <span>{t('sandbox.newTable')}</span>
           </button>
         </div>
       </div>
@@ -382,10 +384,12 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 <div className="pointer-events-none absolute left-1/2 top-[51%] z-10 flex w-[184px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[8px] font-bold uppercase tracking-[0.12em] text-emerald-200/45">
-                      {variant === 'short_deck' ? '6+ 练手沙盒' : 'AI 导师练手'}
+                      {variant === 'short_deck'
+                        ? t('sandbox.watermarkShort')
+                        : t('sandbox.watermarkStandard')}
                     </span>
                     <span className="rounded bg-slate-950/55 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200/90">
-                      {PHASE_LABELS[sandboxState.phase] ?? sandboxState.phase}
+                      {getPhaseLabel(sandboxState.phase, locale)}
                     </span>
                   </div>
 
@@ -418,9 +422,16 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                     >
                       {heroPayout > 0
                         ? heroHandZh
-                          ? `你 · ${heroHandZh} +${heroPayout.toLocaleString('en-US')}`
-                          : `你赢下底池 +${heroPayout.toLocaleString('en-US')}`
-                        : `${winnerNames.join(' / ') || '对手'} 赢下底池`}
+                          ? t('tutorial.heroWonBanner', {
+                              hand: heroHandZh,
+                              amount: heroPayout.toLocaleString('en-US'),
+                            })
+                          : t('sandbox.heroWonPot', {
+                              amount: heroPayout.toLocaleString('en-US'),
+                            })
+                        : t('sandbox.opponentWonPot', {
+                            names: winnerNames.join(' / ') || t('sandbox.opponentFallback'),
+                          })}
                     </div>
                   )}
                 </div>
@@ -493,7 +504,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
 
                   {isFolded && (
                     <div className="mt-0.5 rounded border border-slate-700 bg-slate-800/90 px-1 text-center text-[8px] font-semibold text-slate-400">
-                      弃牌
+                      {t('table.statusFolded')}
                     </div>
                   )}
                   {player.status === 'all_in' && handActive && (
@@ -503,7 +514,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                   )}
                   {isShowdown && player.stack === 0 && (
                     <div className="mt-0.5 rounded border border-emerald-500/40 bg-emerald-950/80 px-1 text-center text-[8px] font-semibold text-emerald-300">
-                      自动补码
+                      {t('sandbox.autoRebuy')}
                     </div>
                   )}
                 </div>
@@ -542,7 +553,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
               }`}
             >
               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                你
+                {t('common.you')}
               </span>
               <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
                 {hero.stack.toLocaleString('en-US')}
@@ -556,7 +567,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 </span>
               ) : hero.status === 'folded' ? (
                 <span className="rounded border border-slate-600 bg-slate-800/90 px-1 text-[9px] font-semibold text-slate-300">
-                  已弃牌
+                  {t('tutorial.foldedStatus')}
                 </span>
               ) : hero.status === 'all_in' && handActive ? (
                 <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1 text-[9px] font-semibold text-amber-300">
@@ -585,14 +596,14 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
           {coachAdvice && isHeroTurn && (
             <div
               role="region"
-              aria-label="AI 导师建议"
+              aria-label={t('sandbox.coachRegionAria')}
               className="rounded-2xl border border-amber-300/45 bg-slate-900/80 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-xl"
             >
               <div className="flex items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                   <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
-                    胜率约 {coachAdvice.equityPercent}%
+                    {t('sandbox.equityApprox', { pct: coachAdvice.equityPercent })}
                   </span>
                   <span className="truncate rounded-full border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-slate-100">
                     {coachAdvice.handLabel}
@@ -601,11 +612,11 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
 
                 <div className="flex shrink-0 items-center gap-1">
                   <span className="rounded-full border border-amber-400/55 bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
-                    建议：{coachAdvice.actionLabel}
+                    {t('sandbox.coachRecommend', { action: coachAdvice.actionLabel })}
                   </span>
                   <button
                     type="button"
-                    aria-label="关闭导师建议"
+                    aria-label={t('sandbox.closeCoachAria')}
                     onClick={() => setCoachAdvice(null)}
                     className="rounded-full p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
                   >
@@ -653,14 +664,16 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
 
               {liveHeroEval ? (
                 <span
-                  title={`当前牌力：${liveHeroEval.strengthLabel}`}
+                  title={t('tutorial.currentHandTitle', { label: liveHeroEval.strengthLabel })}
                   className="max-w-full truncate rounded-full border border-amber-400/45 bg-amber-400/15 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200"
                 >
-                  当前：{liveHeroEval.strengthLabel}
+                  {t('tutorial.currentHandLabel', { label: liveHeroEval.strengthLabel })}
                 </span>
               ) : (
                 <span className="max-w-full truncate rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-300">
-                  {hero.status === 'folded' ? '已弃牌观战' : '翻前起手牌'}
+                  {hero.status === 'folded'
+                    ? t('sandbox.foldedSpectating')
+                    : t('tutorial.preflopStarting')}
                 </span>
               )}
             </div>
@@ -671,8 +684,8 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-semibold text-slate-300">
                     {hero.stack === 0
-                      ? '积分已归零，可一键免费补码继续练习'
-                      : '自由练手不计战绩，随时点下一手继续'}
+                      ? t('sandbox.bustedRebuyHint')
+                      : t('sandbox.freePracticeHint')}
                   </p>
                   <div className="flex items-center gap-1.5">
                     {hero.stack === 0 && (
@@ -682,7 +695,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                         className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 py-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/30 active:scale-[0.98]"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
-                        <span>免费补码</span>
+                        <span>{t('sandbox.freeRebuy')}</span>
                       </button>
                     )}
                     <button
@@ -691,7 +704,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                       className="flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>{hero.stack === 0 ? '补码并下一手' : '下一手'}</span>
+                      <span>{hero.stack === 0 ? t('sandbox.rebuyAndNext') : t('action.nextHand')}</span>
                     </button>
                   </div>
                 </div>
@@ -700,7 +713,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                   {/* Top Bar: Turn prompt + Tactile 💡 问导师 Button */}
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="truncate text-[11px] font-semibold text-emerald-300">
-                      轮到你行动
+                      {t('action.statusYourTurn')}
                     </span>
                     <button
                       type="button"
@@ -711,7 +724,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                           : 'border-amber-400/60 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
                       }`}
                     >
-                      <span>💡 问导师</span>
+                      <span>{t('sandbox.askCoach')}</span>
                     </button>
                   </div>
 
@@ -729,7 +742,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                             : 'border-rose-500/20 bg-rose-950/30 text-rose-200/45 opacity-45'
                       }`}
                     >
-                      弃牌
+                      {t('action.fold')}
                     </button>
 
                     <button
@@ -789,7 +802,9 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-2.5 text-xs font-medium text-slate-300">
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   <span className="truncate">
-                    {activeOpponent ? `等待 ${activeOpponent.name} 行动…` : '发牌结算中…'}
+                    {activeOpponent
+                      ? t('action.statusWaitingPlayer', { name: activeOpponent.name })
+                      : t('sandbox.dealing')}
                   </span>
                 </div>
               )}
@@ -811,7 +826,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 }
                 className="shrink-0 rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-white/10"
               >
-                1/2池
+                {t('action.halfPot')}
               </button>
               <button
                 type="button"
@@ -824,7 +839,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 }
                 className="shrink-0 rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-white/10"
               >
-                底池
+                {t('action.pot')}
               </button>
               <input
                 type="range"
@@ -833,7 +848,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 step={Math.max(1, Math.min(step, maxSlider - minSlider))}
                 value={betTarget}
                 onChange={(e) => setBetTarget(Number(e.target.value))}
-                aria-label="练手加注金额"
+                aria-label={t('sandbox.sliderAria')}
                 className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-500"
               />
               <span className="w-11 shrink-0 text-right font-mono text-[10px] font-bold tabular-nums text-emerald-300">

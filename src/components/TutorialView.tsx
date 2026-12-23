@@ -19,7 +19,8 @@ import {
   type GameVariant,
   type PlayerActionInput,
 } from '../engine';
-import { PHASE_LABELS } from '../lib/phaseLabels';
+import { useLocale } from '../i18n';
+import { getPhaseLabel } from '../lib/phaseLabels';
 import { AllInHoverSparks, AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
 import { ChipStack, TableRoleChip } from './ChipStack';
@@ -65,6 +66,7 @@ const PRACTICE_OPPONENT_COORDS = [
 ] as const;
 
 export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
+  const { locale, t } = useLocale();
   const [stage, setStage] = useState<TutorialStage>('practice');
   const [selectedVariant, setSelectedVariant] = useState<GameVariant>('standard');
   const [progress, setProgress] = useState<TutorialProgress>(DEFAULT_TUTORIAL_PROGRESS);
@@ -281,23 +283,25 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
           className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-slate-100 backdrop-blur-md transition hover:bg-white/15 active:scale-[0.98]"
         >
           <ArrowLeft className="h-3 w-3" />
-          <span>返回</span>
+          <span>{t('common.back')}</span>
         </button>
 
         <div className="flex min-w-0 items-center gap-1.5">
           <GraduationCap className="h-4 w-4 shrink-0 text-amber-300" />
-          <h1 className="truncate text-sm font-extrabold tracking-tight text-white">德州学院</h1>
+          <h1 className="truncate text-sm font-extrabold tracking-tight text-white">
+            {t('tutorial.title')}
+          </h1>
         </div>
 
         {stage === 'practice' ? (
           <button
             type="button"
             onClick={() => startLesson(lessonId)}
-            aria-label="重来本局教学"
+            aria-label={t('tutorial.restartAria')}
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15 hover:text-white"
           >
             <RotateCcw className="h-3 w-3" />
-            <span>重开</span>
+            <span>{t('tutorial.restart')}</span>
           </button>
         ) : (
           <span className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-300">
@@ -308,15 +312,15 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
 
       {/* 4 Clickable Stage Pills with Progress Checkmarks */}
       <nav
-        aria-label="学院学习阶段"
+        aria-label={t('tutorial.stagesAria')}
         className="mt-2 grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-white/[0.06] p-1 backdrop-blur-md"
       >
         {(
           [
-            { id: 'practice', label: '1. 上手', done: allLessonsCompleted },
-            { id: 'sandbox', label: '2. 练手', done: sandboxCompleted },
-            { id: 'quiz', label: '3. 测验', done: progress.quizCompleted },
-            { id: 'rankings', label: '4. 牌型', done: progress.rankingsViewed },
+            { id: 'practice', label: t('tutorial.stagePractice'), done: allLessonsCompleted },
+            { id: 'sandbox', label: t('tutorial.stageSandbox'), done: sandboxCompleted },
+            { id: 'quiz', label: t('tutorial.stageQuiz'), done: progress.quizCompleted },
+            { id: 'rankings', label: t('tutorial.stageRankings'), done: progress.rankingsViewed },
           ] as const
         ).map((pill) => {
           const isActive = stage === pill.id;
@@ -334,7 +338,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
               <span className="truncate">{pill.label}</span>
               {pill.done && (
                 <Check
-                  aria-label="已完成"
+                  aria-label={t('tutorial.doneAria')}
                   className="h-2.5 w-2.5 shrink-0 text-emerald-400"
                   strokeWidth={3}
                 />
@@ -378,7 +382,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   : 'border border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
-              标准长牌
+              {t('lobby.variantStandard')}
             </button>
             <button
               type="button"
@@ -389,7 +393,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   : 'border border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
-              短牌 6+
+              {t('lobby.variantShortDeck')}
             </button>
           </div>
 
@@ -402,7 +406,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
             onClick={handleEnterSandboxFromRankings}
             className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-amber-400 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
           >
-            <span>前往自由练手 (AI 导师) →</span>
+            <span>{t('tutorial.goToSandbox')}</span>
           </button>
         </footer>
       </div>
@@ -435,10 +439,12 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                       : 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
                   }`}
                 >
-                  {activeQuiz.variant === 'short_deck' ? '短牌 6+' : '标准长牌'}
+                  {activeQuiz.variant === 'short_deck'
+                    ? t('lobby.variantShortDeck')
+                    : t('lobby.variantStandard')}
                 </span>
                 <span className="truncate rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-200">
-                  {activeQuiz.badge}
+                  {t(activeQuiz.badgeKey)}
                 </span>
               </div>
 
@@ -466,17 +472,19 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
             {/* Prompt Title */}
             <div className="text-center">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/80">
-                哪边赢？闪电测验
+                {t('tutorial.quizKicker')}
               </p>
-              <h2 className="mt-0.5 text-sm font-extrabold text-white">{activeQuiz.title}</h2>
+              <h2 className="mt-0.5 text-sm font-extrabold text-white">
+                {t(activeQuiz.titleKey)}
+              </h2>
             </div>
 
             {/* 5 Community Cards on Emerald Felt Strip */}
             <section className="rounded-2xl border border-emerald-400/25 bg-gradient-to-b from-emerald-900/45 to-emerald-950/65 px-2.5 py-2.5 shadow-inner backdrop-blur-md">
               <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold text-emerald-200/80">
-                <span>公共牌（5 张）</span>
+                <span>{t('tutorial.communityCards5')}</span>
                 {isAnswered && (
-                  <span className="text-amber-300">金框为最终最佳 5 张牌</span>
+                  <span className="text-amber-300">{t('tutorial.goldFrameHint')}</span>
                 )}
               </div>
               <div className="flex items-center justify-center gap-1.5">
@@ -503,13 +511,15 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                 [
                   {
                     side: 'left' as const,
-                    label: '左边手牌',
+                    label: t('tutorial.leftHand'),
+                    pickLabel: t('tutorial.pickLeft'),
                     cards: activeQuiz.leftHand,
                     handZh: leftHandZh,
                   },
                   {
                     side: 'right' as const,
-                    label: '右边手牌',
+                    label: t('tutorial.rightHand'),
+                    pickLabel: t('tutorial.pickRight'),
                     cards: activeQuiz.rightHand,
                     handZh: rightHandZh,
                   },
@@ -584,12 +594,12 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                       }`}
                     >
                       {!isAnswered
-                        ? `选择${option.label.slice(0, 2)}`
+                        ? option.pickLabel
                         : isWinner
-                          ? '✓ 最佳牌型胜出'
+                          ? t('tutorial.bestHandWins')
                           : isWrongPick
-                            ? '✕ 未胜出'
-                            : '落败'}
+                            ? t('tutorial.didNotWin')
+                            : t('tutorial.lost')}
                     </span>
                   </button>
                 );
@@ -617,16 +627,16 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                         isCorrect ? 'text-emerald-200' : 'text-rose-200'
                       }`}
                     >
-                      {isCorrect ? '✓ 答对了！' : '✕ 再看看！'}
+                      {isCorrect ? t('tutorial.quizCorrect') : t('tutorial.quizWrong')}
                     </span>
                   </div>
                   <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                    胜出牌型：{winningHandZh}
+                    {t('tutorial.winningHandLabel', { hand: winningHandZh })}
                   </span>
                 </div>
 
                 <p className="text-xs leading-relaxed text-slate-100">
-                  {activeQuiz.oneLineReason}
+                  {t(activeQuiz.oneLineReasonKey)}
                 </p>
 
                 <button
@@ -635,8 +645,8 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   className="flex w-full items-center justify-center rounded-xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 shadow-md shadow-amber-400/20 transition hover:bg-amber-300 active:scale-[0.99]"
                 >
                   {quizIndex < QUIZ_QUESTIONS.length - 1
-                    ? '下一题 →'
-                    : '前往自由练手 (AI 导师) →'}
+                    ? t('tutorial.nextQuestion')
+                    : t('tutorial.goToSandbox')}
                 </button>
               </div>
             )}
@@ -666,9 +676,9 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
     showdown?.handResults.find((hr) => hr.playerId === TUTORIAL_HERO_ID)?.handName ?? '';
   const winnerHandName =
     rawWinnerHandName === 'Flush'
-      ? '坚果同花'
+      ? t('hand.nutFlush')
       : rawWinnerHandName
-        ? translateHandName(rawWinnerHandName)
+        ? translateHandName(rawWinnerHandName, locale)
         : '';
 
   const liveHeroEval =
@@ -707,16 +717,16 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
   const checkCallLabel = isCheckCallRecommended
     ? guidance.recommendedLabel
     : legal?.canCheck
-      ? '过牌'
+      ? t('action.check')
       : legal?.canCall
-        ? `跟注 ${legal.callAmount}`
-        : '过牌/跟注';
+        ? t('action.call', { amount: legal.callAmount })
+        : t('tutorial.checkOrCall');
 
   const canBetOrRaise = Boolean(legal && (legal.canBet || legal.canRaise));
   const betRaiseActionType: ActionType = legal?.canBet ? 'bet' : 'raise';
   const isBetRaiseRecommended =
     guidance?.recommended === 'bet' || guidance?.recommended === 'raise';
-  const betRaiseLabel = isBetRaiseRecommended ? guidance.recommendedLabel : '下注/加注';
+  const betRaiseLabel = isBetRaiseRecommended ? guidance.recommendedLabel : t('tutorial.betOrRaise');
 
   const isFoldRecommended = guidance?.recommended === 'fold';
   const showGraduationCard = lessonComplete && lessonId === 3;
@@ -762,10 +772,10 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                     : 'border-white/10 bg-white/[0.04] text-slate-400 hover:border-white/20 hover:text-slate-200'
                 }`}
               >
-                <span className="truncate">{l.shortTitle}</span>
+                <span className="truncate">{t(l.shortTitleKey)}</span>
                 {done && (
                   <Check
-                    aria-label={`${l.shortTitle} 已完成`}
+                    aria-label={t('tutorial.lessonDoneAria', { title: t(l.shortTitleKey) })}
                     className="h-2.5 w-2.5 shrink-0 text-emerald-400"
                     strokeWidth={3}
                   />
@@ -791,7 +801,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
             onClick={() => setSpotlightEnabled((prev) => !prev)}
             className="absolute right-2 top-1.5 z-40 rounded-full border border-white/20 bg-slate-900/80 px-2 py-0.5 text-[10px] font-semibold text-slate-200 backdrop-blur-md transition hover:border-amber-400/50 hover:text-amber-200"
           >
-            {spotlightEnabled ? '跳过聚光灯' : '开启聚光灯'}
+            {spotlightEnabled ? t('tutorial.skipSpotlight') : t('tutorial.enableSpotlight')}
           </button>
         )}
 
@@ -820,10 +830,10 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                 >
                   <div className="relative z-10 flex items-center gap-1.5">
                     <span className="text-[8px] font-bold uppercase tracking-[0.14em] text-emerald-200/40">
-                      LESSON {lessonId} · 实战训练
+                      {t('tutorial.lessonBadge', { id: lessonId })}
                     </span>
                     <span className="rounded bg-slate-950/55 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200/90">
-                      {PHASE_LABELS[practiceState.phase] ?? practiceState.phase}
+                      {getPhaseLabel(practiceState.phase, locale)}
                     </span>
                   </div>
 
@@ -856,7 +866,10 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
 
                   {isShowdown && heroPayout > 0 && (
                     <div className="relative z-10 mt-0.5 max-w-[180px] truncate rounded-full border border-amber-400/60 bg-slate-950/90 px-2.5 py-0.5 text-center text-[10px] font-bold text-amber-300 shadow-md">
-                      你 · {winnerHandName} +{heroPayout.toLocaleString('en-US')}
+                      {t('tutorial.heroWonBanner', {
+                        hand: winnerHandName,
+                        amount: heroPayout.toLocaleString('en-US'),
+                      })}
                     </div>
                   )}
                 </div>
@@ -940,7 +953,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
 
                   {isFolded && (
                     <div className="mt-0.5 rounded border border-slate-700 bg-slate-800/90 px-1 text-center text-[8px] font-semibold text-slate-400">
-                      弃牌
+                      {t('table.statusFolded')}
                     </div>
                   )}
                   {player.status === 'all_in' && handActive && (
@@ -994,7 +1007,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
               }`}
             >
               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                你
+                {t('common.you')}
               </span>
               <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
                 {hero.stack.toLocaleString('en-US')}
@@ -1018,7 +1031,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                 </span>
               ) : hero.status === 'folded' ? (
                 <span className="rounded border border-slate-600 bg-slate-800/90 px-1 text-[9px] font-semibold text-slate-300">
-                  已弃牌
+                  {t('tutorial.foldedStatus')}
                 </span>
               ) : hero.status === 'all_in' && handActive ? (
                 <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1 text-[9px] font-semibold text-amber-300">
@@ -1056,10 +1069,10 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                 <Trophy className="h-5 w-5 shrink-0 text-amber-400" />
                 <div className="min-w-0">
                   <h2 className="text-sm font-extrabold text-amber-200">
-                    🎓 实战训练营结业！
+                    {t('tutorial.graduationTitle')}
                   </h2>
                   <p className="text-[11px] text-emerald-200/90">
-                    {currentLesson.completionMessage}
+                    {t(currentLesson.completionMessageKey)}
                   </p>
                 </div>
               </div>
@@ -1070,7 +1083,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   onClick={() => switchStage('sandbox')}
                   className="flex items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-500/20 py-2.5 text-[11px] font-extrabold text-emerald-200 transition hover:bg-emerald-500/30 active:scale-[0.98]"
                 >
-                  <span>去自由练手</span>
+                  <span>{t('tutorial.goSandboxShort')}</span>
                 </button>
                 <button
                   type="button"
@@ -1078,14 +1091,14 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   className="flex items-center justify-center gap-1 rounded-xl bg-amber-400 py-2.5 text-[11px] font-extrabold text-slate-950 shadow-md shadow-amber-400/20 transition hover:bg-amber-300 active:scale-[0.98]"
                 >
                   <Play className="h-3 w-3 fill-current" />
-                  <span>进入正式对局</span>
+                  <span>{t('tutorial.enterRealMatch')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onBack}
                   className="flex items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/10 py-2.5 text-[11px] font-semibold text-white transition hover:bg-white/15 active:scale-[0.98]"
                 >
-                  <span>返回主菜单</span>
+                  <span>{t('tutorial.backToMenu')}</span>
                 </button>
               </div>
             </div>
@@ -1095,10 +1108,10 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                 <div className="min-w-0">
                   <h2 className="text-xs font-extrabold text-emerald-200">
-                    {currentLesson.completionTitle}
+                    {t(currentLesson.completionTitleKey)}
                   </h2>
                   <p className="mt-0.5 text-[11px] leading-snug text-slate-200/90">
-                    {currentLesson.completionMessage}
+                    {t(currentLesson.completionMessageKey)}
                   </p>
                 </div>
               </div>
@@ -1110,7 +1123,9 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                     onClick={() => startLesson(nextLessonConfig.id)}
                     className="flex items-center justify-center gap-1 rounded-xl bg-amber-400 py-2.5 text-xs font-extrabold text-slate-950 shadow-md shadow-amber-400/20 transition hover:bg-amber-300 active:scale-[0.98]"
                   >
-                    <span>下一课：{nextLessonConfig.shortTitle} →</span>
+                    <span>
+                      {t('tutorial.nextLessonBtn', { title: t(nextLessonConfig.shortTitleKey) })}
+                    </span>
                   </button>
                 )}
                 <button
@@ -1119,7 +1134,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   className="flex items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15 active:scale-[0.98]"
                 >
                   <RotateCcw className="h-3 w-3" />
-                  <span>重玩本局</span>
+                  <span>{t('tutorial.replayLesson')}</span>
                 </button>
               </div>
             </div>
@@ -1153,12 +1168,12 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                   : guidance
                     ? guidance.hint
                     : isShowdown
-                      ? '摊牌结算中…'
-                      : '对手思考行动中…'}
+                      ? t('tutorial.settling')
+                      : t('tutorial.opponentThinking')}
               </p>
               {spotlightStep !== null && !wrongActionMessage && (
                 <span className="shrink-0 rounded-full border border-amber-400/45 bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
-                  {spotlightStep === 'preflop' ? '聚焦 1/2' : '聚焦 2/2'}
+                  {t('tutorial.spotlightStep', { step: spotlightStep === 'preflop' ? 1 : 2 })}
                 </span>
               )}
             </div>
@@ -1201,14 +1216,14 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
 
                 {liveHeroEval ? (
                   <span
-                    title={`当前牌力：${liveHeroEval.strengthLabel}`}
+                    title={t('tutorial.currentHandTitle', { label: liveHeroEval.strengthLabel })}
                     className="max-w-full truncate rounded-full border border-amber-400/45 bg-amber-400/15 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200"
                   >
-                    当前：{liveHeroEval.strengthLabel}
+                    {t('tutorial.currentHandLabel', { label: liveHeroEval.strengthLabel })}
                   </span>
                 ) : (
                   <span className="max-w-full truncate rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-300">
-                    翻前起手牌
+                    {t('tutorial.preflopStarting')}
                   </span>
                 )}
               </div>
@@ -1226,7 +1241,7 @@ export function TutorialView({ onBack, onStartGame }: TutorialViewProps) {
                         : 'z-10 border-rose-500/20 bg-rose-950/30 text-rose-200/45 opacity-45'
                   }`}
                 >
-                  {isFoldRecommended ? guidance?.recommendedLabel : '弃牌'}
+                  {isFoldRecommended ? guidance?.recommendedLabel : t('action.fold')}
                 </button>
 
                 <button

@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export const POPUP_WINDOW_WIDTH = 420;
 export const POPUP_WINDOW_HEIGHT = 760;
 export const POPUP_QUERY_PARAM = 'window';
@@ -157,13 +159,13 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
           } catch {
             // Reading an error or its message can fail if it uses a getter.
           }
-          return '无法创建独立窗口';
+          return t('popup.createFailed');
         };
 
         const validateCreatedWindow = (createdWindow: unknown): string | null => {
           const lastErrorMessage = getLastErrorMessage();
           if (lastErrorMessage) return lastErrorMessage;
-          if (createdWindow == null) return '无法创建独立窗口';
+          if (createdWindow == null) return t('popup.createFailed');
           return null;
         };
 
@@ -178,12 +180,12 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
                 finish(validateCreatedWindow(createdWindow) ?? undefined);
               },
               (err: unknown) => {
-                finish(getLastErrorMessage() ?? getErrorMessage(err, '无法创建独立窗口')); // CHANGED
+                finish(getLastErrorMessage() ?? getErrorMessage(err, t('popup.createFailed'))); // CHANGED
               }
             );
           }
         } catch (err) {
-          finish(getErrorMessage(err, '无法创建独立窗口'));
+          finish(getErrorMessage(err, t('popup.createFailed')));
         }
       });
 
@@ -194,13 +196,13 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
     } catch (err) {
       return {
         ok: false,
-        error: getErrorMessage(err, '无法弹出独立窗口'),
+        error: getErrorMessage(err, t('popup.openFailed')),
       };
     }
   }
 
   if (typeof window === 'undefined' || typeof window.open !== 'function') {
-    return { ok: false, error: '当前环境不支持弹出独立窗口' };
+    return { ok: false, error: t('popup.unsupported') };
   }
 
   try {
@@ -208,7 +210,7 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
     const features = `popup,width=${bounds.width},height=${bounds.height},left=${bounds.left},top=${bounds.top}`;
     const popup = window.open(popupUrl, 'sideholdem-popup', features);
     if (!popup) {
-      return { ok: false, error: '独立窗口被浏览器拦截，请允许弹窗后重试' };
+      return { ok: false, error: t('popup.blocked') };
     }
     try {
       popup.focus?.();
@@ -219,7 +221,7 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
   } catch (err) {
     return {
       ok: false,
-      error: getErrorMessage(err, '无法弹出独立窗口'),
+      error: getErrorMessage(err, t('popup.openFailed')),
     };
   }
 }

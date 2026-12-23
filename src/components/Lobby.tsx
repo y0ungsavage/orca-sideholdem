@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, ExternalLink, Play, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, ExternalLink, Play, Settings, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import type { GameVariant } from '../engine/types';
+import { useLocale } from '../i18n';
 import { isStandalonePopupWindow, openStandalonePopupWindow } from '../lib/popupWindow';
 import { ROOM_CODE_LENGTH, isValidRoomCode, normalizeRoomCode } from '../network';
 import {
@@ -10,6 +11,7 @@ import {
   useTableStore,
 } from '../store/useTableStore';
 import { PixelCardRain } from './PixelCardRain';
+import { SettingsModal } from './SettingsModal';
 import { TutorialView } from './TutorialView';
 
 type LobbySubview = 'menu' | 'solo_setup' | 'p2p' | 'tutorial';
@@ -67,10 +69,11 @@ interface NicknameFieldProps {
 }
 
 function NicknameField({ id, value, onChange }: NicknameFieldProps) {
+  const { t } = useLocale();
   return (
     <div>
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-200">
-        昵称
+        {t('lobby.nicknameLabel')}
       </label>
       <input
         id={id}
@@ -78,7 +81,7 @@ function NicknameField({ id, value, onChange }: NicknameFieldProps) {
         maxLength={16}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="输入昵称"
+        placeholder={t('lobby.nicknamePlaceholder')}
         className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
       />
     </div>
@@ -117,6 +120,7 @@ interface GameConfigFieldsProps {
 }
 
 function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
+  const { t } = useLocale();
   const settings = useTableStore((s) => s.settings);
   const updateSettings = useTableStore((s) => s.updateSettings);
 
@@ -138,7 +142,7 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
 
       {/* Variant */}
       <div>
-        <span className="mb-1.5 block text-xs font-medium text-slate-200">玩法</span>
+        <span className="mb-1.5 block text-xs font-medium text-slate-200">{t('lobby.variantLabel')}</span>
         <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-1">
           <button
             type="button"
@@ -149,8 +153,8 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
                 : 'border border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            <div className="text-xs font-bold">标准长牌</div>
-            <div className="mt-0.5 text-[10px] opacity-80">52张 · 5-9人</div>
+            <div className="text-xs font-bold">{t('lobby.variantStandard')}</div>
+            <div className="mt-0.5 text-[10px] opacity-80">{t('lobby.variantStandardSub')}</div>
           </button>
 
           <button
@@ -163,23 +167,23 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
             }`}
           >
             <div className="flex items-center gap-1 text-xs font-bold">
-              <span>短牌 6+</span>
+              <span>{t('lobby.variantShortDeck')}</span>
               <Sparkles className="h-3 w-3 text-amber-400" />
             </div>
-            <div className="mt-0.5 text-[10px] opacity-80">36张 · 3人开局</div>
+            <div className="mt-0.5 text-[10px] opacity-80">{t('lobby.variantShortDeckSub')}</div>
           </button>
         </div>
 
         {isShortDeck && (
           <p className="mt-1.5 rounded-lg border border-amber-400/25 bg-amber-950/35 px-2.5 py-1 text-[10px] leading-snug text-amber-200/90">
-            移除 2–5 共 16 张牌，A-6-7-8-9 成顺，且同花大于葫芦。
+            {t('lobby.shortDeckNote')}
           </p>
         )}
       </div>
 
       {/* Table Mode */}
       <div>
-        <span className="mb-1.5 block text-xs font-medium text-slate-200">赛制</span>
+        <span className="mb-1.5 block text-xs font-medium text-slate-200">{t('lobby.modeLabel')}</span>
         <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-slate-950/60 p-1">
           <button
             type="button"
@@ -190,9 +194,9 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
                 : 'border border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            <div className="text-xs font-bold">锦标赛模式</div>
+            <div className="text-xs font-bold">{t('lobby.modeTournament')}</div>
             <div className="mt-0.5 text-[10px] leading-tight opacity-85">
-              每10手升盲 · 淘汰决冠
+              {t('lobby.modeTournamentSub')}
             </div>
           </button>
 
@@ -205,9 +209,9 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
                 : 'border border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            <div className="text-xs font-bold">正常模式</div>
+            <div className="text-xs font-bold">{t('lobby.modeCash')}</div>
             <div className="mt-0.5 text-[10px] leading-tight opacity-85">
-              自由积分桌 · 可补码
+              {t('lobby.modeCashSub')}
             </div>
           </button>
         </div>
@@ -216,7 +220,9 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
       {/* Seat Count */}
       <div>
         <span className="mb-1.5 block text-xs font-medium text-slate-200">
-          人数（{isShortDeck ? '3-9人' : '5-9人'}）
+          {t('lobby.seatsLabel', {
+            range: isShortDeck ? t('lobby.seatsRangeShort') : t('lobby.seatsRangeStandard'),
+          })}
         </span>
         <div className={`grid gap-1 ${isShortDeck ? 'grid-cols-7' : 'grid-cols-5'}`}>
           {seatOptions.map((count) => {
@@ -234,7 +240,7 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
                     : 'border-white/10 bg-slate-950/60 text-slate-400 hover:border-white/20 hover:text-slate-200'
                 }`}
               >
-                {count}人
+                {t('lobby.seatCount', { count })}
               </button>
             );
           })}
@@ -244,8 +250,8 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
       {/* Stack Depth & Blind Tier */}
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-200">筹码深度与盲注</span>
-          <span className="text-[10px] text-slate-400">纯积分 · 无金钱</span>
+          <span className="text-xs font-medium text-slate-200">{t('lobby.stackAndBlinds')}</span>
+          <span className="text-[10px] text-slate-400">{t('common.complianceShort')}</span>
         </div>
 
         {/* Stack Depth BB Selector */}
@@ -292,7 +298,7 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
                   {preset.smallBlind}/{preset.bigBlind}
                 </div>
                 <div className="mt-0.5 font-mono text-[10px] tabular-nums opacity-85">
-                  {startingStack.toLocaleString('en-US')}分
+                  {t('lobby.presetPoints', { points: startingStack.toLocaleString('en-US') })}
                 </div>
               </button>
             );
@@ -303,14 +309,14 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
       {/* Squid Game iOS Pill Toggle */}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2.5">
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-white">🦑 鱿鱼游戏</div>
+          <div className="text-xs font-semibold text-white">🦑 {t('lobby.squidTitle')}</div>
           <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
-            赢主池获 🦑，最后未得者向每位安全玩家赔付 2×大盲
+            {t('lobby.squidDesc')}
           </p>
         </div>
         <PillSwitch
           checked={settings.squidGameEnabled}
-          ariaLabel="鱿鱼游戏开关"
+          ariaLabel={t('lobby.squidToggleAria')}
           onToggle={() => updateSettings({ squidGameEnabled: !settings.squidGameEnabled })}
         />
       </div>
@@ -319,6 +325,7 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
 }
 
 export function Lobby() {
+  const { t } = useLocale();
   const settings = useTableStore((s) => s.settings);
   const updateSettings = useTableStore((s) => s.updateSettings);
   const startSoloGame = useTableStore((s) => s.startSoloGame);
@@ -331,6 +338,7 @@ export function Lobby() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [popupBusy, setPopupBusy] = useState(false);
   const [popupError, setPopupError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const isPopupWindow = isStandalonePopupWindow();
 
   const handlePopOut = async () => {
@@ -340,7 +348,7 @@ export function Lobby() {
     try {
       const result = await openStandalonePopupWindow();
       if (!result.ok) {
-        setPopupError(result.error ?? '无法弹出独立窗口');
+        setPopupError(result.error ?? t('lobby.popOutError'));
       }
     } finally {
       setPopupBusy(false);
@@ -351,7 +359,7 @@ export function Lobby() {
     e.preventDefault();
     const normalized = normalizeRoomCode(joinCode);
     if (!isValidRoomCode(normalized)) {
-      setJoinError(`请输入 ${ROOM_CODE_LENGTH} 位有效房间号（不含 0/O/1/I）`);
+      setJoinError(t('lobby.roomCodeInvalid', { length: ROOM_CODE_LENGTH }));
       return;
     }
     setJoinError(null);
@@ -377,9 +385,9 @@ export function Lobby() {
             className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100 backdrop-blur-md transition hover:bg-white/15 active:scale-[0.98]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回</span>
+            <span>{t('common.back')}</span>
           </button>
-          <h1 className="text-sm font-bold tracking-tight text-white">单机开局设置</h1>
+          <h1 className="text-sm font-bold tracking-tight text-white">{t('lobby.soloSetupTitle')}</h1>
           <span className="w-12" />
         </header>
 
@@ -394,7 +402,7 @@ export function Lobby() {
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
           >
             <Play className="h-4 w-4 fill-current" />
-            <span>开始对局</span>
+            <span>{t('lobby.startMatch')}</span>
           </button>
         </div>
       </div>
@@ -411,9 +419,9 @@ export function Lobby() {
             className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100 backdrop-blur-md transition hover:bg-white/15 active:scale-[0.98]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回</span>
+            <span>{t('common.back')}</span>
           </button>
-          <h1 className="text-sm font-bold tracking-tight text-white">好友 P2P 对战</h1>
+          <h1 className="text-sm font-bold tracking-tight text-white">{t('lobby.p2pTitle')}</h1>
           <span className="w-12" />
         </header>
 
@@ -428,7 +436,7 @@ export function Lobby() {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            创建房间
+            {t('lobby.createRoom')}
           </button>
           <button
             type="button"
@@ -439,7 +447,7 @@ export function Lobby() {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            加入房间
+            {t('lobby.joinRoom')}
           </button>
         </div>
 
@@ -449,10 +457,10 @@ export function Lobby() {
               <GameConfigFields idPrefix="p2p-create" />
 
               <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2">
-                <span className="text-xs font-medium text-slate-200">空位由鲨鱼 AI 补齐</span>
+                <span className="text-xs font-medium text-slate-200">{t('lobby.fillBots')}</span>
                 <PillSwitch
                   checked={settings.fillBotsInHost}
-                  ariaLabel="空位由鲨鱼 AI 补齐"
+                  ariaLabel={t('lobby.fillBots')}
                   onToggle={() => updateSettings({ fillBotsInHost: !settings.fillBotsInHost })}
                 />
               </div>
@@ -464,7 +472,7 @@ export function Lobby() {
                 onClick={() => createHostRoom()}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
               >
-                <span>创建房间</span>
+                <span>{t('lobby.createRoom')}</span>
               </button>
             </div>
           </>
@@ -482,7 +490,7 @@ export function Lobby() {
                   htmlFor="p2p-room-code"
                   className="mb-1 block text-xs font-medium text-slate-200"
                 >
-                  房间号（4 位）
+                  {t('lobby.roomCodeLabel', { length: ROOM_CODE_LENGTH })}
                 </label>
                 <input
                   id="p2p-room-code"
@@ -493,8 +501,8 @@ export function Lobby() {
                     setJoinCode(e.target.value.toUpperCase());
                     if (joinError) setJoinError(null);
                   }}
-                  placeholder="输入 4 位房间号"
-                  aria-label="房间号"
+                  placeholder={t('lobby.roomCodePlaceholder', { length: ROOM_CODE_LENGTH })}
+                  aria-label={t('lobby.roomCodeAria')}
                   className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2.5 text-center font-mono text-base font-bold uppercase tracking-[0.25em] text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
                 />
                 {joinError && <p className="mt-1.5 text-[11px] text-rose-400">{joinError}</p>}
@@ -504,7 +512,7 @@ export function Lobby() {
                 type="submit"
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
               >
-                <span>加入房间</span>
+                <span>{t('lobby.joinRoom')}</span>
               </button>
             </form>
           </section>
@@ -521,8 +529,8 @@ export function Lobby() {
       {/* Top Spacer / Compliance Pill */}
       <div className="relative z-10 flex justify-center">
         <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-medium text-emerald-200 backdrop-blur-md">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-          <span>纯积分娱乐，无金钱交易</span>
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+          <span className="truncate">{t('common.compliancePill')}</span>
         </div>
       </div>
 
@@ -534,7 +542,7 @@ export function Lobby() {
           SideHoldem
         </h1>
         <p className="mt-1.5 text-center text-xs font-medium tracking-wide text-emerald-100/75">
-          侧边栏德州扑克 · 零服务器
+          {t('lobby.subtitle')}
         </p>
 
         <div className="mt-8 flex w-full max-w-[300px] flex-col gap-3">
@@ -544,7 +552,7 @@ export function Lobby() {
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
           >
             <Play className="h-4 w-4 fill-current" />
-            <span>开始游戏</span>
+            <span>{t('lobby.startGame')}</span>
           </button>
 
           <button
@@ -553,7 +561,7 @@ export function Lobby() {
             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/15 active:scale-[0.99]"
           >
             <Users className="h-4 w-4 text-emerald-300" />
-            <span>与其他玩家对战</span>
+            <span>{t('lobby.playWithFriends')}</span>
           </button>
 
           <button
@@ -562,40 +570,55 @@ export function Lobby() {
             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/15 active:scale-[0.99]"
           >
             <BookOpen className="h-4 w-4 text-amber-300" />
-            <span>教程</span>
+            <span>{t('lobby.tutorial')}</span>
           </button>
         </div>
 
-        {!isPopupWindow && (
-          <div className="mt-4 flex flex-col items-center gap-1.5">
+        {/* Utility Pills: Pop Out Window (when in side panel) + Settings */}
+        <div className="mt-4 flex flex-col items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {!isPopupWindow && (
+              <button
+                type="button"
+                onClick={() => void handlePopOut()}
+                disabled={popupBusy}
+                data-testid="popup-window-button"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98] disabled:opacity-60"
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                <span>{t('lobby.popOut')}</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void handlePopOut()}
-              disabled={popupBusy}
-              data-testid="popup-window-button"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98] disabled:opacity-60"
+              onClick={() => setSettingsOpen(true)}
+              aria-label={t('settings.openAria')}
+              data-testid="settings-button"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98]"
             >
-              <ExternalLink className="h-3.5 w-3.5 text-emerald-300" />
-              <span>弹出独立窗口</span>
+              <Settings className="h-3.5 w-3.5 shrink-0 text-slate-200" />
+              <span>{t('settings.button')}</span>
             </button>
-            {popupError && (
-              <p
-                role="alert"
-                className="max-w-[280px] rounded-lg border border-rose-400/30 bg-rose-950/75 px-2.5 py-1 text-center text-[11px] leading-snug text-rose-200"
-              >
-                {popupError}
-              </p>
-            )}
           </div>
-        )}
+          {popupError && (
+            <p
+              role="alert"
+              className="max-w-[280px] rounded-lg border border-rose-400/30 bg-rose-950/75 px-2.5 py-1 text-center text-[11px] leading-snug text-rose-200"
+            >
+              {popupError}
+            </p>
+          )}
+        </div>
       </div>
 
       {/* Bottom Disclaimer */}
       <footer className="relative z-10 text-center">
         <p className="text-[11px] font-medium tracking-wide text-emerald-100/70">
-          仅娱乐，没有金钱参与
+          {t('common.complianceFooter')}
         </p>
       </footer>
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }

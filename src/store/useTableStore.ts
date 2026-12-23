@@ -36,7 +36,8 @@ import {
   type RoomNoticeLevel,
   type TrysteroRoomFactory,
 } from '../network';
-import { PHASE_LABELS } from '../lib/phaseLabels';
+import { getLocale, t } from '../i18n';
+import { getPhaseLabel } from '../lib/phaseLabels';
 import { readStored, writeStored } from '../lib/storage';
 import {
   getTransitionAnimationDurationMs,
@@ -163,13 +164,19 @@ const DEFAULT_SETTINGS: LobbySettings = {
 
 export function formatLedgerSummary(ledger: LedgerEntry[]): string {
   if (ledger.length === 0) {
-    return '暂无战绩记录';
+    return t('ledger.emptySummary');
   }
-  const lines = ['SideHoldem 战绩结算 (积分)'];
+  const lines = [t('ledger.summaryTitle')];
   for (const entry of ledger) {
     const netLabel = entry.netPoints > 0 ? `+${entry.netPoints}` : `${entry.netPoints}`;
     lines.push(
-      `${entry.name} | 初始 ${entry.initialStack} | 补充 ${entry.totalRebuys} | 当前 ${entry.currentStack} | 净胜 ${netLabel}`
+      t('ledger.summaryRow', {
+        name: entry.name,
+        initial: entry.initialStack,
+        rebuy: entry.totalRebuys,
+        current: entry.currentStack,
+        net: netLabel,
+      })
     );
   }
   return lines.join('\n');
@@ -502,20 +509,20 @@ function formatActionLogText(
   playerName: string,
   action: NonNullable<SanitizedGameState['lastAction']>
 ): string {
-  const street = PHASE_LABELS[action.street] ?? action.street;
+  const street = getPhaseLabel(action.street, getLocale());
   switch (action.type) {
     case 'fold':
-      return `[${street}] ${playerName} 弃牌`;
+      return t('log.actionFold', { street, name: playerName });
     case 'check':
-      return `[${street}] ${playerName} 过牌`;
+      return t('log.actionCheck', { street, name: playerName });
     case 'call':
-      return `[${street}] ${playerName} 跟注 ${action.amount}`;
+      return t('log.actionCall', { street, name: playerName, amount: action.amount });
     case 'bet':
-      return `[${street}] ${playerName} 下注 ${action.amount}`;
+      return t('log.actionBet', { street, name: playerName, amount: action.amount });
     case 'raise':
-      return `[${street}] ${playerName} 加注至 ${action.amount}`;
+      return t('log.actionRaise', { street, name: playerName, amount: action.amount });
     case 'all_in':
-      return `[${street}] ${playerName} All-in (${action.amount})`;
+      return t('log.actionAllIn', { street, name: playerName, amount: action.amount });
   }
 }
 
@@ -560,10 +567,18 @@ function reconcileLedger(
 
 function sanitizePlayerName(rawName: unknown, peerId: string): string {
   if (typeof rawName !== 'string') {
-    return `玩家-${peerId.slice(0, 4)}`;
+    return t('common.playerWithId', { id: peerId.slice(0, 4) });
   }
   const cleaned = rawName.replace(/[\r\n\t]/g, ' ').trim().slice(0, 16);
-  return cleaned || `玩家-${peerId.slice(0, 4)}`;
+  return cleaned || t('common.playerWithId', { id: peerId.slice(0, 4) });
+}
+
+function resolveEffectiveNickname(raw: string, fallbackKey: 'common.player' | 'common.host' | 'common.guest'): string {
+  const trimmed = raw.trim();
+  if (!trimmed || (trimmed === DEFAULT_SETTINGS.nickname && getLocale() === 'en')) {
+    return t(fallbackKey);
+  }
+  return trimmed;
 }
 
 export const useTableStore = create<TableStoreState>((set, get) => {
@@ -580,7 +595,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     if (prevState && nextState.blindLevel > prevState.blindLevel) {
       pushNotice(
         'info',
-        `盲注升级！当前 Lv.${nextState.blindLevel}（${nextState.config.smallBlind} / ${nextState.config.bigBlind}）`
+        t('notice.blindUp', {
+          level: nextState.blindLevel,
+          sb: nextState.config.smallBlind,
+          bb: nextState.config.bigBlind,
+        })
       );
     }
   };
@@ -599,7 +618,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     if (alreadyNotified) return;
     pushNotice(
       'info',
-      `🦑 第 ${settlement.round} 轮鱿鱼结算！${settlement.loserName} 未获鱿鱼，共赔付 ${settlement.totalPaid} 分`, // CHANGED
+      t('notice.squidSettle', {
+        round: settlement.round,
+        name: settlement.loserName,
+        amount: settlement.totalPaid,
+      }), // CHANGED
       nextState.handNumber // CHANGED
     );
   };
@@ -669,7 +692,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         createLogEntry(
           nextState.handNumber,
           'hand',
-          `第 #${nextState.handNumber} 手开始（盲注 ${nextState.config.smallBlind}/${nextState.config.bigBlind}）`,
+          t('log.handStart', {
+            hand: nextState.handNumber,
+            sb: nextState.config.smallBlind,
+            bb: nextState.config.bigBlind,
+          }),
           now
         )
       );
@@ -678,7 +705,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           createLogEntry(
             nextState.handNumber,
             'system',
-            `盲注升级至 Lv.${nextState.blindLevel}（${nextState.config.smallBlind}/${nextState.config.bigBlind}）`,
+            t('log.blindUp', {
+              level: nextState.blindLevel,
+              sb: nextState.config.smallBlind,
+              bb: nextState.config.bigBlind,
+            }),
             now
           )
         );
@@ -717,7 +748,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             createLogEntry(
               nextState.handNumber,
               'system',
-              `${p.name} 补充积分 ${nextState.config.rebuyAmount}`,
+              t('log.rebuy', { name: p.name, amount: nextState.config.rebuyAmount }),
               now
             )
           );
@@ -742,7 +773,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           createLogEntry(
             nextState.handNumber,
             'showdown',
-            `Run It Twice 结算：Board 1 [${winnerEntries.join(', ')}] · Board 2 [${b2Winners.join(', ')}]`,
+            t('log.ritSettle', { b1: winnerEntries.join(', '), b2: b2Winners.join(', ') }),
             now
           )
         );
@@ -751,7 +782,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           createLogEntry(
             nextState.handNumber,
             'showdown',
-            `其余弃牌，${winnerEntries.join(', ')}`,
+            t('log.foldWin', { winners: winnerEntries.join(', ') }),
             now
           )
         );
@@ -760,7 +791,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           createLogEntry(
             nextState.handNumber,
             'showdown',
-            `摊牌结算：${winnerEntries.join(', ')}`,
+            t('log.showdownSettle', { winners: winnerEntries.join(', ') }),
             now
           )
         );
@@ -772,7 +803,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       for (const id of nextState.revealedPlayerIds) {
         if (!prevSet.has(id)) {
           newEntries.push(
-            createLogEntry(nextState.handNumber, 'showdown', `${nameOf(id)} 亮出了手牌`, now)
+            createLogEntry(nextState.handNumber, 'showdown', t('log.showCards', { name: nameOf(id) }), now)
           );
         }
       }
@@ -780,7 +811,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (nextState.rabbitCards.length > 0 && (prevState?.rabbitCards.length ?? 0) === 0) {
       newEntries.push(
-        createLogEntry(nextState.handNumber, 'system', 'Rabbit Hunt 翻出剩余公牌', now)
+        createLogEntry(nextState.handNumber, 'system', t('log.rabbitHunt'), now)
       );
     }
 
@@ -796,7 +827,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           createLogEntry(
             nextState.handNumber,
             'squid',
-            `第 ${s.round} 轮鱿鱼结算：${s.loserName} 赔付 ${s.totalPaid} 分`,
+            t('log.squidSettle', { round: s.round, name: s.loserName, amount: s.totalPaid }),
             now
           )
         );
@@ -809,8 +840,8 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     ) {
       const ritMsg =
         nextState.runItTwicePrompt.resolvedRuns === 2
-          ? '全员同意发 2 次！'
-          : '有人选择发 1 次，本局发 1 次';
+          ? t('rit.resolvedTwice')
+          : t('rit.resolvedOnce');
       pushNotice('info', ritMsg);
       newEntries.push(createLogEntry(nextState.handNumber, 'system', ritMsg, now));
     }
@@ -927,7 +958,10 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           createLogEntry(
             latest.handNumber,
             'system',
-            `${timedOutPlayer.name} 行动超时，系统自动${autoAction.type === 'check' ? '过牌' : '弃牌'}`
+            t('log.timeoutAuto', {
+              name: timedOutPlayer.name,
+              action: autoAction.type === 'check' ? t('action.check') : t('action.fold'),
+            })
           ),
         ]);
         let next = applyAction(latest, expectedPlayerId, autoAction);
@@ -935,7 +969,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         syncAuthoritativeState(next);
         scheduleBotTurnIfNeeded();
       } catch (err) {
-        pushNotice('error', err instanceof Error ? err.message : '超时自动行动异常');
+        pushNotice('error', err instanceof Error ? err.message : t('notice.timeoutError'));
       }
     }, P2P_TURN_TIMEOUT_MS);
   };
@@ -1139,7 +1173,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         (boundPeer !== undefined && boundPeer !== peerId) ||
         (existingPeerPlayer !== undefined && existingPeerPlayer !== pending.playerId)
       ) {
-        sendRoomNotice(peerId, 'error', 'DUPLICATE_PLAYER', '玩家标识冲突，无法入座');
+        sendRoomNotice(peerId, 'error', 'DUPLICATE_PLAYER', t('notice.duplicatePlayer'));
         continue;
       }
 
@@ -1149,7 +1183,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           pending.preferredSeat < 0 ||
           pending.preferredSeat >= updated.config.maxPlayers)
       ) {
-        sendRoomNotice(peerId, 'error', 'INVALID_SEAT', '无效的座位号');
+        sendRoomNotice(peerId, 'error', 'INVALID_SEAT', t('notice.invalidSeat'));
         continue;
       }
 
@@ -1187,9 +1221,9 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             pending.preferredSeat !== undefined &&
             updated.players.some((p) => p.seatIndex === pending.preferredSeat && !p.isBot)
           ) {
-            sendRoomNotice(peerId, 'error', 'SEAT_OCCUPIED', '目标座位已被占用');
+            sendRoomNotice(peerId, 'error', 'SEAT_OCCUPIED', t('notice.seatOccupied'));
           } else {
-            sendRoomNotice(peerId, 'warning', 'ROOM_FULL', '房间已满，无法加入');
+            sendRoomNotice(peerId, 'warning', 'ROOM_FULL', t('notice.roomFull'));
           }
         }
       } catch (err) {
@@ -1197,7 +1231,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'error',
           'JOIN_FAILED',
-          err instanceof Error ? err.message : '加入房间失败'
+          err instanceof Error ? err.message : t('notice.joinFailed')
         );
       }
     }
@@ -1242,7 +1276,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           syncAuthoritativeState(next);
           scheduleBotTurnIfNeeded();
         } catch (err) {
-          pushNotice('error', err instanceof Error ? err.message : 'AI 跑马投票异常');
+          pushNotice('error', err instanceof Error ? err.message : t('notice.botRitError'));
         }
       }, delayMs);
       return;
@@ -1278,7 +1312,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         syncAuthoritativeState(next);
         scheduleBotTurnIfNeeded();
       } catch (err) {
-        pushNotice('error', err instanceof Error ? err.message : 'AI 行动异常');
+        pushNotice('error', err instanceof Error ? err.message : t('notice.botActionError'));
       }
     }, delayMs);
   };
@@ -1293,7 +1327,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         !msg.playerId.trim() ||
         typeof msg.playerName !== 'string'
       ) {
-        sendRoomNotice(peerId, 'error', 'INVALID_JOIN', '加入请求格式无效');
+        sendRoomNotice(peerId, 'error', 'INVALID_JOIN', t('notice.invalidJoin'));
         return;
       }
 
@@ -1304,7 +1338,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       // Re-sync if already seated with the same bound playerId
       if (mappedPlayerId) {
         if (assignedPlayerId !== mappedPlayerId) {
-          sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家标识与当前连接不匹配');
+          sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.playerMismatch'));
           return;
         }
         const transport = runtime.transport; // CHANGED
@@ -1340,7 +1374,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         pendingByOther ||
         (existingPendingForPeer && existingPendingForPeer.playerId !== assignedPlayerId)
       ) {
-        sendRoomNotice(peerId, 'error', 'DUPLICATE_PLAYER', '玩家标识冲突，请重试');
+        sendRoomNotice(peerId, 'error', 'DUPLICATE_PLAYER', t('notice.duplicatePlayerRetry'));
         return;
       }
 
@@ -1350,7 +1384,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           msg.preferredSeat < 0 ||
           msg.preferredSeat >= baseState.config.maxPlayers)
       ) {
-        sendRoomNotice(peerId, 'error', 'INVALID_SEAT', '无效的座位号');
+        sendRoomNotice(peerId, 'error', 'INVALID_SEAT', t('notice.invalidSeat'));
         return;
       }
 
@@ -1362,14 +1396,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       });
 
       if (baseState.phase !== 'waiting' && baseState.phase !== 'showdown') {
-        sendRoomNotice(peerId, 'info', 'QUEUED_FOR_NEXT_HAND', '牌局进行中，本手结束后将自动入座');
+        sendRoomNotice(peerId, 'info', 'QUEUED_FOR_NEXT_HAND', t('notice.queuedNextHand'));
         return;
       }
 
       const next = seatPendingPeersIfPossible(baseState);
       if (runtime.peerToPlayerId.has(peerId)) {
         syncAuthoritativeState(next);
-        pushNotice('info', `${cleanName} 加入了房间`);
+        pushNotice('info', t('notice.playerJoined', { name: cleanName }));
       } else if (next !== authState) {
         syncAuthoritativeState(next);
       }
@@ -1378,17 +1412,17 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     const mappedPlayerId = runtime.peerToPlayerId.get(peerId);
     if (!mappedPlayerId) {
-      sendRoomNotice(peerId, 'error', 'UNAUTHORIZED', '尚未入座，无法执行操作');
+      sendRoomNotice(peerId, 'error', 'UNAUTHORIZED', t('notice.unauthorized'));
       return;
     }
 
     if (msg.type === 'PLAYER_ACTION') {
       if (msg.playerId !== mappedPlayerId) {
-        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.identityFailed'));
         return;
       }
       if (msg.handNumber !== authState.handNumber) {
-        sendRoomNotice(peerId, 'warning', 'STALE_HAND', '手牌状态已更新，请按最新桌面操作');
+        sendRoomNotice(peerId, 'warning', 'STALE_HAND', t('notice.staleHand'));
         return;
       }
       try {
@@ -1401,7 +1435,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'warning',
           'ILLEGAL_ACTION',
-          err instanceof Error ? err.message : '非法操作'
+          err instanceof Error ? err.message : t('notice.illegalAction')
         );
       }
       return;
@@ -1409,11 +1443,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (msg.type === 'REBUY_REQUEST') {
       if (msg.playerId !== mappedPlayerId) {
-        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.identityFailed'));
         return;
       }
       if (authState.config.mode === 'tournament') {
-        sendRoomNotice(peerId, 'warning', 'REBUY_REJECTED', '锦标赛模式禁止补充积分');
+        sendRoomNotice(peerId, 'warning', 'REBUY_REJECTED', t('notice.tournamentNoRebuy'));
         return;
       }
       try {
@@ -1424,7 +1458,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'warning',
           'REBUY_REJECTED',
-          err instanceof Error ? err.message : '当前无法补充积分'
+          err instanceof Error ? err.message : t('notice.cannotRebuy')
         );
       }
       return;
@@ -1443,7 +1477,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'warning',
           'START_HAND_FAILED',
-          err instanceof Error ? err.message : '无法开始新一手'
+          err instanceof Error ? err.message : t('notice.cannotStartHand')
         );
       }
       return;
@@ -1451,7 +1485,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (msg.type === 'SHOW_CARDS_REQUEST') {
       if (msg.playerId !== mappedPlayerId) {
-        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.identityFailed'));
         return;
       }
       try {
@@ -1464,7 +1498,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'warning',
           'SHOW_CARDS_REJECTED',
-          err instanceof Error ? err.message : '当前无法亮牌'
+          err instanceof Error ? err.message : t('notice.cannotShowCards')
         );
       }
       return;
@@ -1472,7 +1506,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (msg.type === 'RABBIT_HUNT_REQUEST') {
       if (msg.playerId !== mappedPlayerId) {
-        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.identityFailed'));
         return;
       }
       try {
@@ -1485,7 +1519,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'warning',
           'RABBIT_HUNT_REJECTED',
-          err instanceof Error ? err.message : '当前无法使用 Rabbit Hunt'
+          err instanceof Error ? err.message : t('notice.cannotRabbitHunt')
         );
       }
       return;
@@ -1513,11 +1547,11 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (msg.type === 'RUN_IT_TWICE_VOTE') {
       if (msg.playerId !== mappedPlayerId) {
-        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.identityFailed'));
         return;
       }
       if (msg.handNumber !== authState.handNumber) {
-        sendRoomNotice(peerId, 'warning', 'STALE_RIT_VOTE', '该手牌已结束');
+        sendRoomNotice(peerId, 'warning', 'STALE_RIT_VOTE', t('notice.staleRitVote'));
         return;
       }
       try {
@@ -1534,7 +1568,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           peerId,
           'warning',
           'RIT_VOTE_REJECTED',
-          err instanceof Error ? err.message : '当前无法投票发两次'
+          err instanceof Error ? err.message : t('notice.cannotRitVote')
         );
       }
       return;
@@ -1542,7 +1576,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     if (msg.type === 'TABLE_EMOTE') {
       if (msg.playerId !== mappedPlayerId) {
-        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家身份校验失败');
+        sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', t('notice.identityFailed'));
         return;
       }
       const now = Date.now();
@@ -1576,11 +1610,12 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     const leavingPlayer = authState.players.find((p) => p.id === playerId);
     if (!leavingPlayer) return;
 
-    pushNotice('warning', `${leavingPlayer.name} 已离线`);
+    pushNotice('warning', t('notice.playerOffline', { name: leavingPlayer.name }));
 
     if (authState.phase !== 'waiting' && authState.phase !== 'showdown') {
       runtime.disconnectedMidHandIds.add(playerId);
       // Convert disconnected peer into AI-managed seat for the rest of the hand so game never deadlocks
+      const offlineSuffix = t('common.offlineSuffix');
       let next: GameState = {
         ...authState,
         players: authState.players.map((p) =>
@@ -1589,7 +1624,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 ...p,
                 isBot: true,
                 botStyle: 'balanced',
-                name: p.name.endsWith('(离线)') ? p.name : `${p.name}(离线)`,
+                name: p.name.endsWith(offlineSuffix) ? p.name : `${p.name}${offlineSuffix}`,
               }
             : p
         ),
@@ -1738,7 +1773,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       const { settings, localPlayerId } = get();
       const config = buildConfigFromSettings(settings);
-      const nickname = settings.nickname.trim() || '玩家';
+      const nickname = resolveEffectiveNickname(settings.nickname, 'common.player');
 
       const initialTable = createTable({
         config,
@@ -1784,7 +1819,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       const { settings, localPlayerId } = get();
       const config = buildConfigFromSettings(settings);
-      const nickname = settings.nickname.trim() || '房主';
+      const nickname = resolveEffectiveNickname(settings.nickname, 'common.host');
       const roomCode = normalizeRoomCode(options?.roomCode ?? generateRoomCode());
 
       const beginHostSession = () => {
@@ -1902,14 +1937,14 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     joinGuestRoom: (rawCode, options) => {
       const roomCode = normalizeRoomCode(rawCode);
       if (!roomCode) {
-        pushNotice('warning', '请输入 4 位房间号');
+        pushNotice('warning', t('notice.enterRoomCode'));
         return;
       }
 
       cleanupRuntime();
       const myGeneration = runtime.sessionGeneration;
       const { settings, localPlayerId } = get();
-      const nickname = settings.nickname.trim() || '访客';
+      const nickname = resolveEffectiveNickname(settings.nickname, 'common.guest');
 
       const beginGuestSession = () => {
         if (runtime.sessionGeneration !== myGeneration) return;
@@ -2044,7 +2079,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 runItTwiceDeadlineAt: null,
                 connectionError: buildNetworkError('host_disconnected', roomCode),
               }); // CHANGED
-              pushNotice('error', '房主已离线，牌局结束');
+              pushNotice('error', t('table.hostOffline'));
             }
           }),
           transport.onMessage((msg, peerId) => {
@@ -2235,7 +2270,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       runtime.lastLoggedActionKey = null;
 
       const config = buildConfigFromSettings(settings);
-      const nickname = settings.nickname.trim() || '房主';
+      const nickname = resolveEffectiveNickname(settings.nickname, 'common.host');
       const prevPlayers = runtime.authoritativeState?.players ?? [];
       const players: Array<{
         id: string;
@@ -2257,7 +2292,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         const existing = prevPlayers.find((p) => p.id === guestPlayerId);
         players.push({
           id: guestPlayerId,
-          name: existing?.name || '访客',
+          name: existing?.name || t('common.guest'),
           isBot: false,
         });
       }
@@ -2331,7 +2366,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         notifyBlindLevelUpIfNeeded(authState, next);
         scheduleBotTurnIfNeeded();
       } catch (err) {
-        pushNotice('warning', err instanceof Error ? err.message : '无法开始新一手');
+        pushNotice('warning', err instanceof Error ? err.message : t('notice.cannotStartHand'));
       }
     },
 
@@ -2341,7 +2376,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
-          pushNotice('error', '未连接到房主');
+          pushNotice('error', t('notice.notConnectedHost'));
           return;
         }
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
@@ -2362,19 +2397,19 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         syncAuthoritativeState(next);
         scheduleBotTurnIfNeeded();
       } catch (err) {
-        pushNotice('warning', err instanceof Error ? err.message : '操作无效');
+        pushNotice('warning', err instanceof Error ? err.message : t('notice.invalidAction'));
       }
     },
 
     requestRebuy: () => {
       const { mode, gameState, localPlayerId } = get();
       if (gameState?.config.mode === 'tournament') {
-        pushNotice('warning', '锦标赛模式禁止补充积分');
+        pushNotice('warning', t('notice.tournamentNoRebuy'));
         return;
       }
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
-          pushNotice('error', '未连接到房主');
+          pushNotice('error', t('notice.notConnectedHost'));
           return;
         }
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
@@ -2388,7 +2423,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       if (!authState) return;
 
       if (authState.config.mode === 'tournament') {
-        pushNotice('warning', '锦标赛模式禁止补充积分');
+        pushNotice('warning', t('notice.tournamentNoRebuy'));
         return;
       }
 
@@ -2396,7 +2431,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         const next = rebuyPlayer(authState, localPlayerId);
         syncAuthoritativeState(next);
       } catch (err) {
-        pushNotice('warning', err instanceof Error ? err.message : '当前无法补充积分');
+        pushNotice('warning', err instanceof Error ? err.message : t('notice.cannotRebuy'));
       }
     },
 
@@ -2405,7 +2440,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       if (mode === 'solo' || !gameState) return;
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
-          pushNotice('error', '未连接到房主');
+          pushNotice('error', t('notice.notConnectedHost'));
           return;
         }
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
@@ -2424,7 +2459,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           syncAuthoritativeState(next);
         }
       } catch (err) {
-        pushNotice('warning', err instanceof Error ? err.message : '当前无法亮牌');
+        pushNotice('warning', err instanceof Error ? err.message : t('notice.cannotShowCards'));
       }
     },
 
@@ -2433,7 +2468,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       if (!gameState) return;
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
-          pushNotice('error', '未连接到房主');
+          pushNotice('error', t('notice.notConnectedHost'));
           return;
         }
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
@@ -2452,7 +2487,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           syncAuthoritativeState(next);
         }
       } catch (err) {
-        pushNotice('warning', err instanceof Error ? err.message : '当前无法使用 Rabbit Hunt');
+        pushNotice('warning', err instanceof Error ? err.message : t('notice.cannotRabbitHunt'));
       }
     },
 
@@ -2462,7 +2497,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       if (mode === 'guest') {
         if (!runtime.transport || !runtime.hostPeerId) {
-          pushNotice('error', '未连接到房主');
+          pushNotice('error', t('notice.notConnectedHost'));
           return;
         }
         if (runtime.guestRitTiming) runtime.guestRitTiming.sentAt = null; // CHANGED
@@ -2489,7 +2524,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           scheduleBotTurnIfNeeded();
         }
       } catch (err) {
-        pushNotice('warning', err instanceof Error ? err.message : '当前无法投票发两次');
+        pushNotice('warning', err instanceof Error ? err.message : t('notice.cannotRitVote'));
       }
     },
 

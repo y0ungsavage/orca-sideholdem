@@ -6,13 +6,14 @@ import {
   formatCompactChipAmount,
   type WinnerBannerSummary,
 } from '../lib/handRankLabels';
-import { PHASE_LABELS } from '../lib/phaseLabels';
+import { getPhaseLabel } from '../lib/phaseLabels';
+import { useLocale, type Locale } from '../i18n';
 import { useTableStore, type ActiveEmote } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView, FlippableCard } from './CardView';
 import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
 import { getSharedPrefixCount } from './dealing';
-import { EMOTE_META_MAP } from './emotes';
+import { EMOTE_META_MAP, getEmoteLabel } from './emotes';
 import {
   computeShowdownHighlights,
   getCommunityCardVisualState,
@@ -93,16 +94,19 @@ const OPPONENT_LAYOUTS: Record<number, SeatPosition[]> = {
   ],
 };
 
-function getCompactStatus(player: PlayerState): { label: string; className: string } | null {
+function getCompactStatus(
+  player: PlayerState,
+  t: ReturnType<typeof useLocale>['t']
+): { label: string; className: string } | null {
   switch (player.status) {
     case 'folded':
-      return { label: '弃牌', className: 'bg-slate-800/90 text-slate-400 border-slate-700' };
+      return { label: t('table.statusFolded'), className: 'bg-slate-800/90 text-slate-400 border-slate-700' };
     case 'all_in':
-      return { label: '全下', className: 'bg-amber-500/20 text-amber-300 border-amber-400/50' };
+      return { label: t('table.statusAllIn'), className: 'bg-amber-500/20 text-amber-300 border-amber-400/50' };
     case 'busted':
-      return { label: '归零', className: 'bg-rose-500/20 text-rose-300 border-rose-400/40' };
+      return { label: t('table.statusBusted'), className: 'bg-rose-500/20 text-rose-300 border-rose-400/40' };
     case 'sitting_out':
-      return { label: '暂离', className: 'bg-slate-800 text-slate-400 border-slate-700' };
+      return { label: t('table.statusSittingOut'), className: 'bg-slate-800 text-slate-400 border-slate-700' };
     default:
       return null;
   }
@@ -112,10 +116,12 @@ function WinnerBadge({
   prefix,
   summary,
   variant,
+  t,
 }: {
   prefix?: string;
   summary: WinnerBannerSummary;
   variant: 'single' | 'primary' | 'secondary';
+  t: ReturnType<typeof useLocale>['t'];
 }) {
   const containerClass =
     variant === 'single'
@@ -129,10 +135,10 @@ function WinnerBadge({
       ? 'shrink-0 font-extrabold text-amber-100'
       : 'shrink-0 font-extrabold text-amber-200';
 
-  const formattedAmount = `${summary.isOddChipSplit ? '共' : '+'}${formatCompactChipAmount(summary.amount)}`; // CHANGED
+  const formattedAmount = `${summary.isOddChipSplit ? t('winner.totalPrefix') : '+'}${formatCompactChipAmount(summary.amount)}`; // CHANGED
 
   if (summary.isSplitPot || summary.isMultiPotSplit) {
-    const scopeLabel = summary.isMultiPotSplit ? '多池' : '平分';
+    const scopeLabel = summary.isMultiPotSplit ? t('winner.multiPot') : t('winner.split');
     return (
       <div className={containerClass}>
         <span className="shrink-0">{prefix ? `${prefix} ${scopeLabel}` : scopeLabel}</span>
@@ -165,9 +171,11 @@ function WinnerBadge({
 function EmoteBubble({
   playerId,
   emote,
+  locale,
 }: {
   playerId: string;
   emote: ActiveEmote | undefined;
+  locale: Locale;
 }) {
   if (!emote || emote.expiresAt <= Date.now()) return null;
   const meta = EMOTE_META_MAP[emote.emoteId];
@@ -178,7 +186,7 @@ function EmoteBubble({
       className="pointer-events-none absolute -top-7 left-1/2 z-40 animate-emote-pop-float whitespace-nowrap rounded-full border border-white/20 bg-slate-950/85 px-2 py-0.5 text-[10px] font-semibold text-white shadow-lg backdrop-blur-md"
     >
       <span className="mr-0.5">{meta.emoji}</span>
-      <span>{meta.label}</span>
+      <span>{getEmoteLabel(meta.id, locale)}</span>
     </div>
   );
 }
@@ -186,6 +194,7 @@ function EmoteBubble({
 const readMonotonicTime = () => performance.now(); // CHANGED
 
 export function PlayerList() {
+  const { locale, t } = useLocale();
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
@@ -327,14 +336,14 @@ export function PlayerList() {
 
   if (!gameState) {
     const statusMessage = hostOffline
-      ? '房主已离线，牌局结束'
+      ? t('table.hostOffline')
       : mode === 'guest'
         ? connectionPhase === 'waiting_for_host'
-          ? '已发现房间，正在同步牌桌…'
+          ? t('table.connectingSync')
           : connectionPhase === 'error'
-            ? '连接失败'
-            : '正在连接信令节点…'
-        : '正在初始化牌桌...';
+            ? t('table.connectingFailed')
+            : t('table.connectingRelay')
+        : t('table.initializing');
     const isConnecting = mode === 'guest' && !hostOffline && connectionPhase !== 'error';
 
     return (
@@ -349,8 +358,8 @@ export function PlayerList() {
         {isConnecting && (
           <p className="text-[11px] text-slate-400">
             {connectionPhase === 'waiting_for_host'
-              ? '正在与房主完成 P2P 握手，请稍候'
-              : '正在通过公共信令节点寻找房间'}
+              ? t('table.connectingHandshakeSub')
+              : t('table.connectingRelaySub')}
           </p>
         )}
       </div>
@@ -404,9 +413,9 @@ export function PlayerList() {
       player.status === 'busted' &&
       (player.totalCommitted > 0 || player.holeCardCount > 0)
     ) {
-      return getCompactStatus({ ...player, status: 'all_in' });
+      return getCompactStatus({ ...player, status: 'all_in' }, t);
     }
-    return getCompactStatus(player);
+    return getCompactStatus(player, t);
   };
 
   // Build compact winner summary for the center banner at showdown
@@ -426,10 +435,10 @@ export function PlayerList() {
   });
 
   const winnerBanner = isBoard1WinnerRevealed
-    ? buildWinnerSummary(showdown, gameState.players)
+    ? buildWinnerSummary(showdown, gameState.players, locale)
     : null;
   const secondWinnerBanner = isBoard2WinnerRevealed
-    ? buildWinnerSummary(secondShowdown, gameState.players)
+    ? buildWinnerSummary(secondShowdown, gameState.players, locale)
     : null;
 
   const ritPrompt = gameState.runItTwicePrompt;
@@ -495,10 +504,10 @@ export function PlayerList() {
               >
                 <div className="flex items-center gap-1.5">
                   <span className="text-[8px] font-bold uppercase tracking-[0.14em] text-emerald-200/35">
-                    {isShortDeck ? 'SIDEHOLDEM · 6+ 短牌' : 'SIDEHOLDEM · 标准长牌'}
+                    {isShortDeck ? t('table.watermarkShortDeck') : t('table.watermarkStandard')}
                   </span>
                   <span className="rounded bg-slate-950/50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200/90">
-                    {PHASE_LABELS[gameState.phase] ?? gameState.phase}
+                    {getPhaseLabel(gameState.phase, locale)}
                   </span>
                 </div>
 
@@ -516,7 +525,7 @@ export function PlayerList() {
                   </div>
                   {sidePotCount > 0 && (
                     <span className="rounded-full border border-amber-400/35 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
-                      +{sidePotCount}边池
+                      {t('table.sidePot', { count: sidePotCount })}
                     </span>
                   )}
                 </div>
@@ -526,7 +535,7 @@ export function PlayerList() {
                   <div className="flex flex-col items-center gap-0.5">
                     {isRunItTwice && (
                       <span className="text-[9px] font-semibold tracking-wider text-emerald-100/85">
-                        第 1 组
+                        {t('winner.board1Label')}
                       </span>
                     )}
                     <div
@@ -602,14 +611,14 @@ export function PlayerList() {
                     </div>
                     {hasRabbitCards && (
                       <span className="rounded-full border border-cyan-400/40 bg-slate-950/75 px-1.5 py-[1px] text-[8px] font-semibold text-cyan-200">
-                        🐰 猎兔
+                        🐰 {t('table.rabbitHunt')}
                       </span>
                     )}
                   </div>
                   {isRunItTwice && (
                     <div className="flex flex-col items-center gap-0.5">
                       <span className="text-[9px] font-semibold tracking-wider text-amber-200/90">
-                        第 2 组
+                        {t('winner.board2Label')}
                       </span>
                       <div data-testid="rit-board-2" className="flex items-center justify-center gap-[2px]">
                         {[0, 1, 2, 3, 4].map((idx) => {
@@ -686,21 +695,33 @@ export function PlayerList() {
                 {isRunItTwice && (winnerBanner || secondWinnerBanner) ? (
                   <div className="mt-0.5 flex max-w-[min(216px,100%)] flex-col items-center gap-0.5">{/* CHANGED */}
                     {winnerBanner && (
-                      <WinnerBadge prefix="1组" summary={winnerBanner} variant="primary" />
+                      <WinnerBadge
+                        prefix={t('winner.board1Prefix')}
+                        summary={winnerBanner}
+                        variant="primary"
+                        t={t}
+                      />
                     )}
                     {secondWinnerBanner && (
-                      <WinnerBadge prefix="2组" summary={secondWinnerBanner} variant="secondary" />
+                      <WinnerBadge
+                        prefix={t('winner.board2Prefix')}
+                        summary={secondWinnerBanner}
+                        variant="secondary"
+                        t={t}
+                      />
                     )}
                   </div>
                 ) : winnerBanner ? (
-                  <WinnerBadge summary={winnerBanner} variant="single" />
+                  <WinnerBadge summary={winnerBanner} variant="single" t={t} />
                 ) : null}
 
                 {/* Squid Game Settlement Line */}
                 {squidSettlement && (
                   <div className="max-w-[178px] truncate rounded-full border border-emerald-400/45 bg-emerald-950/90 px-2.5 py-0.5 text-center text-[9px] font-bold text-amber-200 shadow-md">
-                    🦑 {squidSettlement.loserName} 赔付{' '}
-                    {squidSettlement.totalPaid.toLocaleString('en-US')} 分
+                    {t('table.squidPaid', {
+                      name: squidSettlement.loserName,
+                      amount: squidSettlement.totalPaid.toLocaleString('en-US'),
+                    })}
                   </div>
                 )}
               </div>
@@ -730,7 +751,7 @@ export function PlayerList() {
               style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
               className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
             >
-              <EmoteBubble playerId={player.id} emote={activeEmotes[player.id]} />
+              <EmoteBubble playerId={player.id} emote={activeEmotes[player.id]} locale={locale} />
 
               {/* Opponent Seat Pill */}
               <div
@@ -791,14 +812,14 @@ export function PlayerList() {
                     <SquidToken
                       size="sm"
                       count={squidPlayer.squidCount} // CHANGED
-                      title={`已获 ${squidPlayer.squidCount} 枚鱿鱼`} // CHANGED
+                      title={t('table.squidHasTitle', { count: squidPlayer.squidCount })} // CHANGED
                     />
                   ) : squidPlayer && // CHANGED
                     squidPlayer.squidCount === 0 && // CHANGED
                     isSquidAlivePlayer(squidPlayer) && // CHANGED
                     zeroSquidCount <= 2 ? (
                     <span
-                      title="尚未获得鱿鱼（危险）"
+                      title={t('table.squidDangerTitle')}
                       className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
                     />
                   ) : null}
@@ -880,7 +901,7 @@ export function PlayerList() {
                       isNewlyEliminated ? 'animate-elim-stamp-in' : ''
                     }`}
                   >
-                    出局
+                    {t('table.eliminated')}
                   </div>
                 ) : statusBadge ? (
                   <div
@@ -894,7 +915,7 @@ export function PlayerList() {
                 {countdown && isActiveTurn && (
                   <div
                     role="progressbar"
-                    aria-label={`${player.name} 行动倒计时`}
+                    aria-label={t('table.countdownAria', { name: player.name })}
                     aria-valuemin={0}
                     aria-valuemax={25}
                     aria-valuenow={countdown.remainingSec}
@@ -941,7 +962,7 @@ export function PlayerList() {
         {/* Hero Seat at 6 o'clock Rail Edge */}
         {hero && (
           <div className="absolute bottom-1 left-1/2 z-20 -translate-x-1/2">
-            <EmoteBubble playerId={hero.id} emote={activeEmotes[hero.id]} />
+            <EmoteBubble playerId={hero.id} emote={activeEmotes[hero.id]} locale={locale} />
 
             {/* Hero's In-Table Bet Chip pushed onto lower felt */}
             {hero.currentBet > 0 && (
@@ -1000,7 +1021,7 @@ export function PlayerList() {
                 </div>
               )}
               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                你
+                {t('common.you')}
               </span>
               <span className="max-w-[72px] truncate text-[11px] font-semibold text-slate-100">
                 {hero.name}
@@ -1010,14 +1031,14 @@ export function PlayerList() {
                 <SquidToken
                   size="md"
                   count={heroSquid.squidCount} // CHANGED
-                  title={`你已获 ${heroSquid.squidCount} 枚鱿鱼`} // CHANGED
+                  title={t('table.squidHeroHasTitle', { count: heroSquid.squidCount })} // CHANGED
                 />
               ) : heroSquid && // CHANGED
                 heroSquid.squidCount === 0 && // CHANGED
                 isSquidAlivePlayer(heroSquid) && // CHANGED
                 zeroSquidCount <= 2 ? (
                 <span
-                  title="你尚未获得鱿鱼（危险）"
+                  title={t('table.squidHeroDangerTitle')}
                   className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
                 />
               ) : null}
@@ -1044,7 +1065,7 @@ export function PlayerList() {
                     heroNewlyEliminated ? 'animate-elim-stamp-in' : ''
                   }`}
                 >
-                  出局
+                  {t('table.eliminated')}
                 </span>
               ) : heroStatus ? (
                 <span
@@ -1114,7 +1135,7 @@ export function PlayerList() {
               {choreography.eliminationBanner.displayText}
             </span>
             <span className="shrink-0 text-[11px] font-bold tracking-[0.06em] text-[#FF3B30]">
-              出局
+              {t('table.eliminated')}
             </span>
           </div>
         )}
@@ -1125,24 +1146,28 @@ export function PlayerList() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="全下跑马 · 发几次？"
+          aria-label={t('rit.title')}
           className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-[2px]"
         >
           <div className="w-full max-w-[272px] rounded-2xl border border-white/15 bg-slate-900/90 p-4 text-center shadow-[0_16px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl">
             <h3 className="text-sm font-bold tracking-tight text-white">
-              全下跑马 · 发几次？
+              {t('rit.title')}
             </h3>
             <p className="mt-1 text-[11px] leading-snug text-slate-300">
-              全员同意发 2 次；任一玩家选 1 次则发 1 次
+              {t('rit.desc')}
             </p>
             {(mode === 'guest' || (mode === 'host' && ritCountdown)) && ( // CHANGED
               <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200 tabular-nums">
                 {mode === 'guest' && !ritCountdown?.remainingSec ? (
-                  <span role="status">等待房主确认</span>
+                  <span role="status">{t('rit.waitingHost')}</span>
                 ) : ritCountdown && (
                   <>
-                    <span>{mode === 'guest' ? '预计剩余' : '剩余'} {ritCountdown.remainingSec}s</span>
-                    <span className="text-amber-200/70">· 超时发 1 次</span>
+                    <span>
+                      {mode === 'guest'
+                        ? t('rit.remainingGuest', { sec: ritCountdown.remainingSec })
+                        : t('rit.remainingHost', { sec: ritCountdown.remainingSec })}
+                    </span>
+                    <span className="text-amber-200/70">{t('rit.timeoutHint')}</span>
                   </>
                 )}
               </div>
@@ -1153,14 +1178,14 @@ export function PlayerList() {
                 onClick={() => submitRunItTwiceVote(1)}
                 className="rounded-xl border border-white/15 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 active:scale-[0.98]"
               >
-                发 1 次
+                {t('rit.once')}
               </button>
               <button
                 type="button"
                 onClick={() => submitRunItTwiceVote(2)}
                 className="rounded-xl border border-amber-300/45 bg-gradient-to-b from-amber-400 to-amber-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-[0_4px_14px_rgba(251,191,36,0.35)] transition hover:brightness-105 active:scale-[0.98]"
               >
-                发 2 次
+                {t('rit.twice')}
               </button>
             </div>
           </div>

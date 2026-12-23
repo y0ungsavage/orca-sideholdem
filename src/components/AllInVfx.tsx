@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { LastActionRecord } from '../engine/types';
+import { t } from '../i18n';
 
 interface HoverSparkSpec {
   leftPct: number;
@@ -195,10 +196,10 @@ export function AllInTableVfxOverlay({
             {playerName}
           </span>
           <span className="rounded bg-gradient-to-r from-amber-400 to-rose-500 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-slate-950">
-            全下
+            {t('table.allInBanner')}
           </span>
           <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
-            {amount.toLocaleString('en-US')} 分
+            {t('table.allInAmount', { amount: amount.toLocaleString('en-US') })}
           </span>
         </div>
       </div>

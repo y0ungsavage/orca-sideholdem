@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
+import { useLocale } from '../i18n';
 import {
   formatLedgerSummary,
   useTableStore,
@@ -21,6 +22,7 @@ const LOG_DOT_COLORS: Record<HandLogEntry['kind'], string> = {
 };
 
 export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
+  const { t } = useLocale();
   const handLog = useTableStore((s) => s.handLog);
   const ledger = useTableStore((s) => s.ledger);
 
@@ -43,7 +45,7 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
   return (
     <div
       role="dialog"
-      aria-label="牌局日志与积分账本"
+      aria-label={t('drawer.dialogAria')}
       className="fixed inset-x-2 top-11 bottom-3 z-40 mx-auto flex max-w-[344px] flex-col rounded-2xl border border-white/15 bg-slate-950/85 shadow-2xl backdrop-blur-md"
     >
       {/* Header with Segmented Control + Close */}
@@ -58,7 +60,7 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            本局日志
+            {t('drawer.tabLog')}
           </button>
           <button
             type="button"
@@ -69,14 +71,14 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            积分账本
+            {t('drawer.tabLedger')}
           </button>
         </div>
 
         <button
           type="button"
           onClick={onClose}
-          aria-label="关闭日志与账本"
+          aria-label={t('drawer.closeAria')}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/15 hover:text-white"
         >
           <X className="h-3.5 w-3.5" />
@@ -88,7 +90,7 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
           {reversedLog.length === 0 ? (
             <div className="flex h-full items-center justify-center py-10 text-xs text-slate-500">
-              暂无牌局日志
+              {t('drawer.emptyLog')}
             </div>
           ) : (
             <ul className="space-y-1.5">
@@ -118,17 +120,17 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
           <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
             {ledger.length === 0 ? (
               <div className="flex h-full items-center justify-center py-10 text-xs text-slate-500">
-                暂无积分账本记录
+                {t('drawer.emptyLedger')}
               </div>
             ) : (
               <table className="w-full table-fixed border-collapse text-left text-[10px]">
                 <thead>
                   <tr className="border-b border-white/10 text-slate-400">
-                    <th className="w-[28%] py-1.5 pr-1 font-medium">玩家</th>
-                    <th className="w-[18%] py-1.5 text-right font-medium">起始</th>
-                    <th className="w-[16%] py-1.5 text-right font-medium">补码</th>
-                    <th className="w-[18%] py-1.5 text-right font-medium">当前</th>
-                    <th className="w-[20%] py-1.5 pl-1 text-right font-medium">净盈亏</th>
+                    <th className="w-[28%] py-1.5 pr-1 font-medium">{t('drawer.colPlayer')}</th>
+                    <th className="w-[18%] py-1.5 text-right font-medium">{t('drawer.colInitial')}</th>
+                    <th className="w-[16%] py-1.5 text-right font-medium">{t('drawer.colRebuy')}</th>
+                    <th className="w-[18%] py-1.5 text-right font-medium">{t('drawer.colCurrent')}</th>
+                    <th className="w-[20%] py-1.5 pl-1 text-right font-medium">{t('drawer.colNet')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 font-mono tabular-nums">
@@ -175,12 +177,12 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">已复制</span>
+                  <span className="text-emerald-300">{t('drawer.copied')}</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5 text-slate-300" />
-                  <span>复制复盘</span>
+                  <span>{t('drawer.copySummary')}</span>
                 </>
               )}
             </button>

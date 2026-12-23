@@ -6,6 +6,7 @@ import {
   type RelayConfig,
   type TurnConfig,
 } from 'trystero/nostr';
+import { getLocale, t, type Locale } from '../i18n';
 import { isProtocolMessage, toRoomNamespace, type ProtocolMessage } from './protocol';
 
 /**
@@ -74,53 +75,52 @@ export const DEFAULT_RTC_CONFIG: RTCConfiguration = {
 export function buildNetworkError(
   code: NetworkErrorCode,
   roomCode?: string,
-  detail?: string
+  detail?: string,
+  locale: Locale = getLocale()
 ): NetworkErrorInfo {
   const normalizedCode = roomCode ? normalizeRoomCode(roomCode) : undefined;
   switch (code) {
     case 'relay_unreachable':
       return {
         code,
-        title: '无法连接信令节点',
+        title: t('netError.relayTitle', undefined, locale),
         message: detail
-          ? `无法连接公共信令节点（常见于受限网络或 VPN 规则）。详情：${detail}`
-          : '无法连接公共信令节点（常见于受限网络或 VPN 规则）。请检查网络连接或切换 VPN 节点后重试。',
+          ? t('netError.relayMsgDetail', { detail }, locale)
+          : t('netError.relayMsg', undefined, locale),
         canRetry: Boolean(normalizedCode),
         roomCode: normalizedCode,
       };
     case 'join_timeout':
       return {
         code,
-        title: '未找到房主或连接超时',
-        message:
-          '未能在规定时间内发现该房间的房主。请确认房间号是否正确、房主仍在房间内，或检查 VPN / 防火墙是否拦截了 P2P 发现。',
+        title: t('netError.joinTimeoutTitle', undefined, locale),
+        message: t('netError.joinTimeoutMsg', undefined, locale),
         canRetry: Boolean(normalizedCode),
         roomCode: normalizedCode,
       };
     case 'handshake_timeout':
       return {
         code,
-        title: 'P2P 直连握手超时',
-        message:
-          '已发现房间但未能完成牌桌同步，通常是 WebRTC 直连被对称型 NAT VPN 或严格防火墙阻断。建议关闭 VPN 或切换支持 UDP 的节点后重试。',
+        title: t('netError.handshakeTimeoutTitle', undefined, locale),
+        message: t('netError.handshakeTimeoutMsg', undefined, locale),
         canRetry: Boolean(normalizedCode),
         roomCode: normalizedCode,
       };
     case 'ice_failed':
       return {
         code,
-        title: 'WebRTC 直连失败',
+        title: t('netError.iceFailedTitle', undefined, locale),
         message: detail
-          ? `WebRTC P2P 直连建立失败（常见于对称型 NAT VPN 或严格防火墙）。建议关闭 VPN 或切换支持 UDP 的节点后重试。详情：${detail}`
-          : 'WebRTC P2P 直连建立失败（常见于对称型 NAT VPN 或严格防火墙）。建议关闭 VPN 或切换支持 UDP 的节点后重试。',
+          ? t('netError.iceFailedMsgDetail', { detail }, locale)
+          : t('netError.iceFailedMsg', undefined, locale),
         canRetry: Boolean(normalizedCode),
         roomCode: normalizedCode,
       };
     case 'host_disconnected':
       return {
         code,
-        title: '房主已断开连接',
-        message: '房主已离开房间或网络连接中断，当前牌局已结束。你可以尝试重新加入或返回大厅。',
+        title: t('netError.hostDisconnectedTitle', undefined, locale),
+        message: t('netError.hostDisconnectedMsg', undefined, locale),
         canRetry: Boolean(normalizedCode),
         roomCode: normalizedCode,
       };

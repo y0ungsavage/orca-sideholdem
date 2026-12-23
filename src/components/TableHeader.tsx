@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, LogOut, X } from 'lucide-react';
 import { isSquidAlivePlayer } from '../engine/game';
+import { useLocale } from '../i18n';
 import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
 import { LogLedgerDrawer } from './LogLedgerDrawer';
@@ -9,6 +10,7 @@ import { SquidToken } from './SquidToken';
 import { getDisplayedSquidPlayers, useTableChoreography } from './useTableChoreography'; // CHANGED
 
 export function TableHeader() {
+  const { t } = useLocale();
   const mode = useTableStore((s) => s.mode);
   const roomCode = useTableStore((s) => s.roomCode);
   const peerCount = useTableStore((s) => s.peerCount);
@@ -57,7 +59,7 @@ export function TableHeader() {
               type="button"
               onClick={() => setPeekOpen((v) => !v)}
               aria-expanded={peekOpen}
-              aria-label="查看牌型大小"
+              aria-label={t('header.handRankingsAria')}
               className={`flex shrink-0 items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
                 peekOpen
                   ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
@@ -65,24 +67,26 @@ export function TableHeader() {
               }`}
             >
               <span aria-hidden="true">♠</span>
-              <span>牌型大小</span>
+              <span>{t('header.handRankings')}</span>
             </button>
 
             {peekOpen && (
               <div className="fixed left-1 right-1 top-7 z-40 mx-auto max-w-[352px] pt-3">
                 <div
                   role="dialog"
-                  aria-label="牌型大小速览"
+                  aria-label={t('header.handRankingsDialogAria')}
                   className="rounded-2xl border border-white/15 bg-slate-950/60 p-2.5 shadow-2xl backdrop-blur-md"
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
                     <span className="text-xs font-bold tracking-tight text-white">
-                      {isShortDeck ? '短牌 6+ 牌型大小' : '标准长牌 牌型大小'}
+                      {isShortDeck
+                        ? t('header.handRankingsShortDeck')
+                        : t('header.handRankingsStandard')}
                     </span>
                     <button
                       type="button"
                       onClick={() => setPeekOpen(false)}
-                      aria-label="关闭牌型大小"
+                      aria-label={t('header.closeHandRankingsAria')}
                       className="rounded-full p-0.5 text-slate-300/80 transition hover:bg-white/10 hover:text-white"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -98,7 +102,7 @@ export function TableHeader() {
             <button
               type="button"
               onClick={handleCopyCode}
-              title="点击复制房间号"
+              title={t('header.copyRoomCodeTitle')}
               className="flex shrink-0 items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-300 transition hover:bg-sky-500/25"
             >
               <span>{roomCode}</span>
@@ -118,11 +122,11 @@ export function TableHeader() {
         <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
           {squidEnabled && (choreography.settlementRevealed || squidPlayers.length > 0) && ( // CHANGED
             <span
-              title="尚未获得鱿鱼的存活玩家数"
+              title={t('header.squidLeftTitle')}
               className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-200"
             >
               <SquidToken size="xs" animate={false} />
-              <span>剩 {zeroSquidCount}</span>
+              <span>{t('header.squidLeft', { count: zeroSquidCount })}</span>
             </span>
           )}
 
@@ -148,8 +152,8 @@ export function TableHeader() {
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
             aria-expanded={drawerOpen}
-            aria-label="打开日志与账本"
-            title="本局日志与积分账本"
+            aria-label={t('header.openLogAria')}
+            title={t('header.openLogTitle')}
             className={`flex h-6 w-6 items-center justify-center rounded-md border text-[11px] transition ${
               drawerOpen
                 ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
@@ -163,8 +167,8 @@ export function TableHeader() {
             type="button"
             onClick={() => updateSettings({ soundEnabled: !soundEnabled })}
             aria-pressed={soundEnabled}
-            aria-label={soundEnabled ? '静音' : '开启音效'}
-            title={soundEnabled ? '点击静音' : '点击开启音效'}
+            aria-label={soundEnabled ? t('header.mute') : t('header.unmute')}
+            title={soundEnabled ? t('header.muteTitle') : t('header.unmuteTitle')}
             className={`flex h-6 w-6 items-center justify-center rounded-md border text-[11px] transition ${
               soundEnabled
                 ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/55'
@@ -177,18 +181,18 @@ export function TableHeader() {
           <button
             type="button"
             onClick={leaveTable}
-            aria-label="退出牌桌"
-            title="退出牌桌"
+            aria-label={t('header.exitAria')}
+            title={t('header.exitAria')}
             className="flex h-6 items-center gap-0.5 rounded-md border border-slate-700/80 bg-slate-900 px-1.5 text-[10px] font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
           >
             <LogOut className="h-3 w-3" />
-            <span className="hidden min-[390px]:inline">退出</span>
+            <span className="hidden min-[390px]:inline">{t('header.exit')}</span>
           </button>
         </div>
       </div>
 
       <p className="mt-0.5 text-center text-[9px] tracking-wide text-slate-500">
-        纯积分娱乐，无金钱交易
+        {t('common.compliancePill')}
       </p>
 
       {drawerOpen &&

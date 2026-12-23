@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Eye, Home, Play, RotateCcw } from 'lucide-react';
 import type { SanitizedGameState } from '../engine';
+import { useLocale } from '../i18n';
 import { useTableStore, type GameMode } from '../store/useTableStore';
 import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
 import { prefersReducedMotion } from './dealing'; // CHANGED
-import { EMOTE_LIST } from './emotes';
+import { EMOTE_LIST, getEmoteLabel } from './emotes';
 import { computeShowdownHighlights, getHoleCardVisualState } from './showdownHighlight';
 import { SquidToken } from './SquidToken';
 import { getDisplayedSquidPlayers, getDisplayStack, useTableChoreography } from './useTableChoreography'; // CHANGED
@@ -30,6 +31,7 @@ export function canShowCardsForPlayer(params: {
 }
 
 export function ActionBar() {
+  const { locale, t } = useLocale();
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
@@ -88,7 +90,7 @@ export function ActionBar() {
           onClick={leaveTable}
           className="w-full rounded-lg bg-slate-800 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
         >
-          返回大厅
+          {t('common.backToLobby')}
         </button>
       </footer>
     ) : null;
@@ -179,22 +181,22 @@ export function ActionBar() {
 
   const activePlayer = gameState.players.find((p) => p.id === gameState.activePlayerId);
   const statusText = hostOffline
-    ? '房主已离线，牌局结束'
+    ? t('table.hostOffline')
     : gameState.phase === 'waiting'
       ? eligibleCount < 2
-        ? '等待至少 2 位有积分玩家入座'
-        : '准备就绪，可以开始发牌'
+        ? t('action.statusWaitingSeats')
+        : t('action.statusReady')
       : gameState.phase === 'showdown'
         ? isSettlementHidden
-          ? '跑马发牌中…'
+          ? t('action.statusRunningIt')
           : gameState.showdownResult?.endedByFold
-            ? '其余玩家弃牌，本手结束'
-            : '摊牌结算完成'
+            ? t('action.statusEndedByFold')
+            : t('action.statusShowdown')
         : legal
-          ? '轮到你行动'
+          ? t('action.statusYourTurn')
           : activePlayer
-            ? `等待 ${activePlayer.name} 行动...`
-            : '等待中...';
+            ? t('action.statusWaitingPlayer', { name: activePlayer.name })
+            : t('action.statusWaiting');
 
   const isAllInChargeActive = allInHovered && Boolean(legal?.canAllIn);
   const holeAuraClass = isAllInChargeActive
@@ -286,7 +288,7 @@ export function ActionBar() {
               {me && (
                 <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
                   <span>
-                    你的积分:{' '}
+                    {t('action.yourStack')}{' '}
                     <span className="font-semibold text-amber-300">
                       {getDisplayStack(me, gameState, !isSettlementHidden).toLocaleString('en-US')}
                     </span>
@@ -297,12 +299,12 @@ export function ActionBar() {
                         <SquidToken
                           size="sm"
                           count={heroSquid.squidCount} // CHANGED
-                          title={`你已获 ${heroSquid.squidCount} 枚鱿鱼`} // CHANGED
+                          title={t('table.squidHeroHasTitle', { count: heroSquid.squidCount })} // CHANGED
                         />
                       ) : (
                         <>
                           <SquidToken size="xs" animate={false} className="opacity-60 grayscale" />
-                          <span>未获</span>
+                          <span>{t('action.squidNone')}</span>
                         </>
                       )}
                     </span>
@@ -321,8 +323,8 @@ export function ActionBar() {
                     type="button"
                     onClick={() => setEmoteOpen((v) => !v)}
                     aria-expanded={emoteOpen}
-                    aria-label="发送快捷表情"
-                    title="发送表情"
+                    aria-label={t('action.emoteAria')}
+                    title={t('action.emoteTitle')}
                     className={`flex h-7 w-7 items-center justify-center rounded-lg border text-sm transition active:scale-95 ${
                       emoteOpen
                         ? 'border-amber-400/60 bg-amber-500/20'
@@ -335,7 +337,7 @@ export function ActionBar() {
                   {emoteOpen && (
                     <div
                       role="dialog"
-                      aria-label="快捷表情"
+                      aria-label={t('action.emoteDialogAria')}
                       className="absolute bottom-9 right-0 z-50 grid w-[228px] grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-slate-950/90 p-1.5 shadow-2xl backdrop-blur-md"
                     >
                       {EMOTE_LIST.map((item) => (
@@ -349,7 +351,9 @@ export function ActionBar() {
                           className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] px-1 py-1.5 text-[10px] font-medium text-slate-100 transition hover:border-amber-400/40 hover:bg-white/10 active:scale-95"
                         >
                           <span className="text-sm leading-none">{item.emoji}</span>
-                          <span className="truncate text-[9px] text-slate-300">{item.label}</span>
+                          <span className="truncate text-[9px] text-slate-300">
+                            {getEmoteLabel(item.id, locale)}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -364,7 +368,7 @@ export function ActionBar() {
                   className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 active:scale-[0.98]"
                 >
                   <Eye className="h-3 w-3" />
-                  <span>亮牌</span>
+                  <span>{t('action.showCards')}</span>
                 </button>
               )}
 
@@ -374,7 +378,7 @@ export function ActionBar() {
                   onClick={requestRabbitHunt}
                   className="flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25 active:scale-[0.98]"
                 >
-                  <span>🐰 猎兔</span>
+                  <span>🐰 {t('action.rabbitHunt')}</span>
                 </button>
               )}
 
@@ -385,7 +389,7 @@ export function ActionBar() {
                   className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  <span>{gameState.handNumber === 0 ? '开始发牌' : '下一手'}</span>
+                  <span>{gameState.handNumber === 0 ? t('action.startDeal') : t('action.nextHand')}</span>
                 </button>
               )}
             </div>
@@ -393,7 +397,7 @@ export function ActionBar() {
             {isTournamentEliminated ? (
               <div className="flex flex-col items-end gap-1.5">
                 <span className="rounded-md border border-rose-500/40 bg-rose-950/60 px-2 py-0.5 text-[11px] font-bold text-rose-200">
-                  已淘汰 · 第 {eliminationRank} 名
+                  {t('action.eliminatedRank', { rank: eliminationRank })}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {mode !== 'guest' && (
@@ -403,7 +407,7 @@ export function ActionBar() {
                       className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      <span>再来一局</span>
+                      <span>{t('common.playAgain')}</span>
                     </button>
                   )}
                   <button
@@ -412,7 +416,7 @@ export function ActionBar() {
                     className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 active:scale-[0.98]"
                   >
                     <Home className="h-3.5 w-3.5" />
-                    <span>返回大厅</span>
+                    <span>{t('common.backToLobby')}</span>
                   </button>
                 </div>
               </div>
@@ -425,7 +429,7 @@ export function ActionBar() {
                   className="flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.98]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>补充积分</span>
+                  <span>{t('action.rebuy')}</span>
                 </button>
               )
             )}
@@ -436,7 +440,7 @@ export function ActionBar() {
                 onClick={leaveTable}
                 className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-600"
               >
-                返回大厅
+                {t('common.backToLobby')}
               </button>
             )}
           </div>
@@ -457,7 +461,7 @@ export function ActionBar() {
                   : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
               }`}
             >
-              {preAction === 'check_fold' ? '✓ 自动过/弃' : '自动过/弃'}
+              {preAction === 'check_fold' ? `✓ ${t('action.preCheckFold')}` : t('action.preCheckFold')}
             </button>
             <button
               type="button"
@@ -469,7 +473,7 @@ export function ActionBar() {
                   : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
               }`}
             >
-              {preAction === 'call_any' ? '✓ 自动跟注' : '自动跟注'}
+              {preAction === 'call_any' ? `✓ ${t('action.preCallAny')}` : t('action.preCallAny')}
             </button>
           </div>
         )}
@@ -485,7 +489,7 @@ export function ActionBar() {
                 onClick={() => performAction({ type: 'fold' })}
                 className="rounded-lg border border-rose-500/40 bg-rose-950/50 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/60 active:scale-[0.98] disabled:opacity-40"
               >
-                弃牌
+                {t('action.fold')}
               </button>
 
               {legal.canCheck ? (
@@ -494,7 +498,7 @@ export function ActionBar() {
                   onClick={() => performAction({ type: 'check' })}
                   className="rounded-lg border border-sky-500/40 bg-sky-950/50 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98]"
                 >
-                  过牌
+                  {t('action.check')}
                 </button>
               ) : (
                 <button
@@ -503,7 +507,7 @@ export function ActionBar() {
                   onClick={() => performAction({ type: 'call' })}
                   className="truncate rounded-lg border border-sky-500/40 bg-sky-950/50 px-1 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-900/60 active:scale-[0.98] disabled:opacity-40"
                 >
-                  跟注 {legal.callAmount}
+                  {t('action.call', { amount: legal.callAmount })}
                 </button>
               )}
 
@@ -513,7 +517,9 @@ export function ActionBar() {
                   onClick={handleSubmitBetOrRaise}
                   className="truncate rounded-lg bg-emerald-600 px-1 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
                 >
-                  {legal.canBet ? `下注 ${betTarget}` : `加注至 ${betTarget}`}
+                  {legal.canBet
+                    ? t('action.bet', { amount: betTarget })
+                    : t('action.raiseTo', { amount: betTarget })}
                 </button>
               ) : (
                 <button
@@ -531,7 +537,7 @@ export function ActionBar() {
                   }`}
                 >
                   {isAllInChargeActive && <AllInHoverSparks />}
-                  <span className="relative z-10">全下</span>
+                  <span className="relative z-10">{t('action.allIn')}</span>
                 </button>
               )}
             </div>
@@ -545,7 +551,7 @@ export function ActionBar() {
                     onClick={() => setBetTarget(minSlider)}
                     className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
                   >
-                    最小
+                    {t('action.min')}
                   </button>
                   <button
                     type="button"
@@ -559,7 +565,7 @@ export function ActionBar() {
                     }
                     className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
                   >
-                    1/2池
+                    {t('action.halfPot')}
                   </button>
                   <button
                     type="button"
@@ -572,7 +578,7 @@ export function ActionBar() {
                     }
                     className="rounded border border-slate-700/90 bg-slate-900 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-500"
                   >
-                    底池
+                    {t('action.pot')}
                   </button>
                   <button
                     type="button"
@@ -588,7 +594,7 @@ export function ActionBar() {
                     }`}
                   >
                     {isAllInChargeActive && <AllInHoverSparks />}
-                    <span className="relative z-10">全下</span>
+                    <span className="relative z-10">{t('action.allIn')}</span>
                   </button>
                 </div>
 
@@ -601,7 +607,7 @@ export function ActionBar() {
                       step={Math.max(1, Math.min(step, maxSlider - minSlider))}
                       value={betTarget}
                       onChange={(e) => setBetTarget(Number(e.target.value))}
-                      aria-label="加注金额"
+                      aria-label={t('action.raiseSliderAria')}
                       className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-500"
                     />
                     <span className="w-14 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums text-emerald-300">

@@ -1,10 +1,11 @@
 import type { Card, GameVariant } from '../engine/types';
+import { useLocale, type TranslationKey } from '../i18n';
 import { CardView } from './CardView';
 
 interface HandRankingEntry {
   rank: number;
-  name: string;
-  badge?: string;
+  nameKey: TranslationKey;
+  badgeKey?: TranslationKey;
   cards: readonly Card[];
   highlightIndices?: readonly number[];
 }
@@ -12,7 +13,7 @@ interface HandRankingEntry {
 const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   {
     rank: 1,
-    name: '皇家同花顺',
+    nameKey: 'hand.royalFlush',
     cards: [
       { rank: 'T', suit: 'spades' },
       { rank: 'J', suit: 'spades' },
@@ -23,7 +24,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 2,
-    name: '同花顺',
+    nameKey: 'hand.straightFlush',
     cards: [
       { rank: '5', suit: 'hearts' },
       { rank: '6', suit: 'hearts' },
@@ -34,7 +35,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 3,
-    name: '四条',
+    nameKey: 'hand.fourOfAKind',
     cards: [
       { rank: 'A', suit: 'spades' },
       { rank: 'A', suit: 'hearts' },
@@ -46,7 +47,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 4,
-    name: '葫芦',
+    nameKey: 'hand.fullHouse',
     cards: [
       { rank: 'K', suit: 'spades' },
       { rank: 'K', suit: 'hearts' },
@@ -57,7 +58,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 5,
-    name: '同花',
+    nameKey: 'hand.flush',
     cards: [
       { rank: '2', suit: 'diamonds' },
       { rank: '6', suit: 'diamonds' },
@@ -68,7 +69,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 6,
-    name: '顺子',
+    nameKey: 'hand.straight',
     cards: [
       { rank: 'A', suit: 'spades' },
       { rank: '2', suit: 'hearts' },
@@ -79,7 +80,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 7,
-    name: '三条',
+    nameKey: 'hand.threeOfAKind',
     cards: [
       { rank: 'Q', suit: 'spades' },
       { rank: 'Q', suit: 'hearts' },
@@ -91,7 +92,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 8,
-    name: '两对',
+    nameKey: 'hand.twoPair',
     cards: [
       { rank: 'J', suit: 'spades' },
       { rank: 'J', suit: 'diamonds' },
@@ -103,7 +104,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 9,
-    name: '一对',
+    nameKey: 'hand.onePair',
     cards: [
       { rank: 'T', suit: 'hearts' },
       { rank: 'T', suit: 'clubs' },
@@ -115,7 +116,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 10,
-    name: '高牌',
+    nameKey: 'hand.highCard',
     cards: [
       { rank: 'A', suit: 'clubs' },
       { rank: 'Q', suit: 'diamonds' },
@@ -130,7 +131,7 @@ const STANDARD_RANKINGS: readonly HandRankingEntry[] = [
 const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   {
     rank: 1,
-    name: '皇家同花顺',
+    nameKey: 'hand.royalFlush',
     cards: [
       { rank: 'T', suit: 'spades' },
       { rank: 'J', suit: 'spades' },
@@ -141,7 +142,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 2,
-    name: '同花顺',
+    nameKey: 'hand.straightFlush',
     cards: [
       { rank: '6', suit: 'hearts' },
       { rank: '7', suit: 'hearts' },
@@ -152,7 +153,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 3,
-    name: '四条',
+    nameKey: 'hand.fourOfAKind',
     cards: [
       { rank: 'A', suit: 'spades' },
       { rank: 'A', suit: 'hearts' },
@@ -164,8 +165,8 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 4,
-    name: '同花',
-    badge: '同花 > 葫芦',
+    nameKey: 'hand.flush',
+    badgeKey: 'rankings.flushBeatsFullHouse',
     cards: [
       { rank: '6', suit: 'hearts' },
       { rank: '8', suit: 'hearts' },
@@ -176,7 +177,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 5,
-    name: '葫芦',
+    nameKey: 'hand.fullHouse',
     cards: [
       { rank: 'A', suit: 'spades' },
       { rank: 'A', suit: 'hearts' },
@@ -187,7 +188,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 6,
-    name: '顺子',
+    nameKey: 'hand.straight',
     cards: [
       { rank: 'A', suit: 'spades' },
       { rank: '6', suit: 'hearts' },
@@ -199,7 +200,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 7,
-    name: '三条',
+    nameKey: 'hand.threeOfAKind',
     cards: [
       { rank: 'Q', suit: 'spades' },
       { rank: 'Q', suit: 'hearts' },
@@ -211,7 +212,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 8,
-    name: '两对',
+    nameKey: 'hand.twoPair',
     cards: [
       { rank: 'J', suit: 'spades' },
       { rank: 'J', suit: 'diamonds' },
@@ -223,7 +224,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 9,
-    name: '一对',
+    nameKey: 'hand.onePair',
     cards: [
       { rank: 'T', suit: 'hearts' },
       { rank: 'T', suit: 'clubs' },
@@ -235,7 +236,7 @@ const SHORT_DECK_RANKINGS: readonly HandRankingEntry[] = [
   },
   {
     rank: 10,
-    name: '高牌',
+    nameKey: 'hand.highCard',
     cards: [
       { rank: 'A', suit: 'clubs' },
       { rank: 'Q', suit: 'diamonds' },
@@ -253,6 +254,7 @@ export interface HandRankingsProps {
 }
 
 export function HandRankings({ variant, compact = false }: HandRankingsProps) {
+  const { t } = useLocale();
   const isShortDeck = variant === 'short_deck';
   const rows = isShortDeck ? SHORT_DECK_RANKINGS : STANDARD_RANKINGS;
 
@@ -260,9 +262,11 @@ export function HandRankings({ variant, compact = false }: HandRankingsProps) {
     <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
       {isShortDeck && (
         <div className="flex items-center justify-between gap-2 pb-0.5">
-          <span className="text-[10px] font-semibold text-amber-200/90">短牌 6+ 牌型顺序</span>
+          <span className="text-[10px] font-semibold text-amber-200/90">
+            {t('rankings.shortDeckOrder')}
+          </span>
           <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-200">
-            去2-5 · A6789成顺
+            {t('rankings.shortDeckTag')}
           </span>
         </div>
       )}
@@ -271,7 +275,7 @@ export function HandRankings({ variant, compact = false }: HandRankingsProps) {
         <div
           key={`${variant}-${item.rank}`}
           className={`flex items-center justify-between gap-1.5 border ${
-            item.badge
+            item.badgeKey
               ? 'border-amber-400/35 bg-amber-500/15'
               : compact
                 ? 'border-white/10 bg-white/[0.06]'
@@ -293,11 +297,11 @@ export function HandRankings({ variant, compact = false }: HandRankingsProps) {
                 compact ? 'text-xs' : 'text-[13px]'
               }`}
             >
-              {item.name}
+              {t(item.nameKey)}
             </span>
-            {item.badge && (
+            {item.badgeKey && (
               <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/20 px-1.5 py-[1px] text-[9px] font-bold leading-tight text-amber-200">
-                {item.badge}
+                {t(item.badgeKey)}
               </span>
             )}
           </div>
