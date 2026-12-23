@@ -1,4 +1,11 @@
-import { joinRoom, selfId as trysteroSelfId, type BaseRoomConfig, type RelayConfig, type TurnConfig } from 'trystero/nostr';
+import {
+  getRelaySockets,
+  joinRoom,
+  selfId as trysteroSelfId,
+  type BaseRoomConfig,
+  type RelayConfig,
+  type TurnConfig,
+} from 'trystero/nostr';
 import { isProtocolMessage, toRoomNamespace, type ProtocolMessage } from './protocol';
 
 /**
@@ -136,6 +143,10 @@ export type TrysteroRoomFactory = (
   roomId: string
 ) => TrysteroRoomLike;
 
+export interface RelaySocketLike {
+  readyState: number;
+}
+
 export interface P2PRoomOptions {
   roomCode: string;
   appId?: string;
@@ -144,6 +155,7 @@ export interface P2PRoomOptions {
   relayRedundancy?: number;
   rtcConfig?: RTCConfiguration;
   roomFactory?: TrysteroRoomFactory;
+  relaySocketsGetter?: () => Record<string, RelaySocketLike | undefined>;
   selfId?: string;
 }
 
@@ -153,13 +165,14 @@ export interface P2PTransport {
   readonly selfId: string;
   getState: () => P2PConnectionState;
   getPeers: () => string[];
+  getOpenRelayCount?: () => number | null;
   onStateChange: (cb: (state: P2PConnectionState, error?: string | null) => void) => () => void;
   onPeerJoin: (cb: (peerId: string) => void) => () => void;
   onPeerLeave: (cb: (peerId: string) => void) => () => void;
   onMessage: (cb: (message: ProtocolMessage, peerId: string) => void) => () => void;
   sendToPeer: (peerId: string, message: ProtocolMessage) => Promise<void>;
   broadcast: (message: ProtocolMessage) => Promise<void>;
-  leave: () => Promise<void>;
+  leave: () => Promise<void> | void;
 }
 
 /**
@@ -194,6 +207,11 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
   const resolvedSelfId = options.selfId ?? trysteroSelfId;
   const factory: TrysteroRoomFactory =
     options.roomFactory ?? ((cfg, id) => joinRoom(cfg, id) as unknown as TrysteroRoomLike);
+  const relaySocketsGetter =
+    options.relaySocketsGetter ??
+    (options.roomFactory
+      ? undefined
+      : () => getRelaySockets() as Record<string, RelaySocketLike | undefined>);
 
   let state: P2PConnectionState = 'connecting';
   let lastError: string | null = null;
@@ -216,9 +234,10 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
 
   let room: TrysteroRoomLike;
   let sendAction: TrysteroActionSender<unknown>;
+  let resolvedRelayUrls: string[] = [];
 
   try {
-    const resolvedRelayUrls = options.relayUrls ? [...options.relayUrls] : [...DEFAULT_NOSTR_RELAY_URLS];
+    resolvedRelayUrls = options.relayUrls ? [...options.relayUrls] : [...DEFAULT_NOSTR_RELAY_URLS];
     const resolvedRelayRedundancy =
       options.relayRedundancy !== undefined
         ? options.relayRedundancy
@@ -278,6 +297,17 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
 
     getState: () => state,
     getPeers: () => Array.from(peers),
+    getOpenRelayCount: () => {
+      if (!relaySocketsGetter) return null;
+      const sockets = relaySocketsGetter();
+      let openCount = 0;
+      for (const url of resolvedRelayUrls) {
+        if (sockets[url]?.readyState === 1) {
+          openCount++;
+        }
+      }
+      return openCount;
+    },
 
     onStateChange: (cb) => {
       stateListeners.add(cb);
@@ -317,16 +347,25 @@ export function createP2PRoomSession(options: P2PRoomOptions): P2PTransport {
       await Promise.resolve(sendAction(message));
     },
 
-    leave: async () => {
+    leave: () => {
       if (hasLeft) return;
       hasLeft = true;
       peers.clear();
-      setState('disconnected', null);
-      stateListeners.clear();
-      peerJoinListeners.clear();
-      peerLeaveListeners.clear();
-      messageListeners.clear();
-      await Promise.resolve(room.leave());
+      try {
+        setState('disconnected', null);
+      } catch {
+        // Ignore throwing state listeners so underlying room.leave() always runs
+      } finally {
+        stateListeners.clear();
+        peerJoinListeners.clear();
+        peerLeaveListeners.clear();
+        messageListeners.clear();
+      }
+      const result = room.leave();
+      if (result && typeof (result as Promise<void>).then === 'function') {
+        return result as Promise<void>;
+      }
+      return undefined;
     },
   };
 }

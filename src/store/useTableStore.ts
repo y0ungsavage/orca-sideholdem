@@ -137,6 +137,7 @@ export interface NoticeItem {
 
 export interface StartGameOptions {
   roomFactory?: TrysteroRoomFactory;
+  relaySocketsGetter?: () => Record<string, { readyState: number } | undefined>;
   botDelayMs?: number;
   roomCode?: string;
   joinTimeoutMs?: number;
@@ -251,6 +252,8 @@ interface RuntimeContext {
   pendingJoins: Map<string, PendingJoinPeer>;
   disconnectedMidHandIds: Set<string>;
   lastSentSnapshotPayloadByPeer: Map<string, string>;
+  sessionGeneration: number;
+  pendingLeavePromise: Promise<void> | null;
   hostPeerId: string | null;
   snapshotSequence: number; // CHANGED
   guestRitTiming: { requestId: number; handNumber: number; hostDeadlineAt: number; sentAt: number | null } | null; // CHANGED
@@ -277,6 +280,8 @@ const runtime: RuntimeContext = {
   pendingJoins: new Map(),
   disconnectedMidHandIds: new Set(),
   lastSentSnapshotPayloadByPeer: new Map(),
+  sessionGeneration: 0,
+  pendingLeavePromise: null,
   hostPeerId: null,
   snapshotSequence: 0, // CHANGED
   guestRitTiming: null, // CHANGED
@@ -331,6 +336,7 @@ function clearGuestRetryTimer(): void {
 }
 
 function cleanupRuntime(): void {
+  runtime.sessionGeneration++;
   clearBotTimer();
   clearTurnTimer();
   clearRitTimer();
@@ -349,9 +355,37 @@ function cleanupRuntime(): void {
   if (runtime.transport) {
     const transport = runtime.transport;
     runtime.transport = null;
-    void transport.leave().catch(() => {
-      // Ignore leave errors
-    });
+    const prevLeave = runtime.pendingLeavePromise;
+    if (prevLeave) {
+      const leavePromise = prevLeave
+        .then(() => transport.leave())
+        .catch(() => {
+          // Ignore leave errors
+        });
+      runtime.pendingLeavePromise = leavePromise;
+      void leavePromise.finally(() => {
+        if (runtime.pendingLeavePromise === leavePromise) {
+          runtime.pendingLeavePromise = null;
+        }
+      });
+    } else {
+      try {
+        const leaveResult = transport.leave();
+        if (leaveResult && typeof leaveResult.then === 'function') {
+          const leavePromise = leaveResult.catch(() => {
+            // Ignore leave errors
+          });
+          runtime.pendingLeavePromise = leavePromise;
+          void leavePromise.finally(() => {
+            if (runtime.pendingLeavePromise === leavePromise) {
+              runtime.pendingLeavePromise = null;
+            }
+          });
+        }
+      } catch {
+        // Ignore leave errors
+      }
+    }
   }
   runtime.authoritativeState = null;
   runtime.botDelayOverrideMs = null;
@@ -377,6 +411,7 @@ export interface TableStoreState {
   connectionPhase: ConnectionPhase | null;
   connectionError: NetworkErrorInfo | null;
   lastJoinRoomCode: string | null;
+  lastConnectionAttempt: 'host' | 'guest' | null;
   peerCount: number;
   hostOffline: boolean;
   gameState: SanitizedGameState | null;
@@ -1028,16 +1063,26 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       if (pendingSends.length > 0) {
         const sequence = ++runtime.snapshotSequence;
+        const gen = runtime.sessionGeneration;
         for (const item of pendingSends) {
           runtime.lastSentSnapshotPayloadByPeer.set(item.peerId, item.serialized);
-          void runtime.transport.sendToPeer(item.peerId, {
-            type: 'STATE_SNAPSHOT',
-            viewerPlayerId: item.peerPlayerId,
-            state: item.snapshot,
-            sentAt,
-            sequence,
-            ritDeadlineAt,
-          });
+          void runtime.transport
+            .sendToPeer(item.peerId, {
+              type: 'STATE_SNAPSHOT',
+              viewerPlayerId: item.peerPlayerId,
+              state: item.snapshot,
+              sentAt,
+              sequence,
+              ritDeadlineAt,
+            })
+            .catch(() => {
+              if (
+                runtime.sessionGeneration === gen &&
+                runtime.lastSentSnapshotPayloadByPeer.get(item.peerId) === item.serialized
+              ) {
+                runtime.lastSentSnapshotPayloadByPeer.delete(item.peerId);
+              }
+            });
         }
       }
     }
@@ -1590,6 +1635,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     connectionPhase: null,
     connectionError: null,
     lastJoinRoomCode: null,
+    lastConnectionAttempt: null,
     peerCount: 0,
     hostOffline: false,
     gameState: null,
@@ -1712,6 +1758,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         connectionPhase: null,
         connectionError: null,
         lastJoinRoomCode: null,
+        lastConnectionAttempt: null,
         peerCount: 0,
         hostOffline: false,
         gameState: null,
@@ -1737,81 +1784,116 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       const nickname = settings.nickname.trim() || '房主';
       const roomCode = normalizeRoomCode(options?.roomCode ?? generateRoomCode());
 
-      let transport: P2PTransport;
-      try {
-        transport = createP2PRoomSession({
-          roomCode,
-          roomFactory: options?.roomFactory,
+      const beginHostSession = () => {
+        if (runtime.sessionGeneration !== myGeneration) return;
+        let transport: P2PTransport;
+        try {
+          transport = createP2PRoomSession({
+            roomCode,
+            roomFactory: options?.roomFactory,
+            relaySocketsGetter: options?.relaySocketsGetter,
+          });
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : undefined;
+          set({
+            mode: 'lobby',
+            roomCode: null,
+            p2pState: 'error',
+            connectionPhase: 'error',
+            lastJoinRoomCode: roomCode,
+            lastConnectionAttempt: 'host',
+            connectionError: buildNetworkError('relay_unreachable', roomCode, detail),
+            peerCount: 0,
+          });
+          return;
+        }
+        runtime.transport = transport;
+
+        const initialTable = createTable({
+          config,
+          players: [
+            {
+              id: localPlayerId,
+              name: nickname,
+              seatIndex: 0,
+              isBot: false,
+            },
+          ],
+          fillBots: settings.fillBotsInHost,
         });
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : undefined;
+
+        runtime.unsubscribers.push(
+          transport.onStateChange((p2pState, err) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            set({ p2pState });
+            if (p2pState === 'error' && err) {
+              pushNotice('error', err);
+              set({
+                connectionPhase: 'error',
+                lastJoinRoomCode: roomCode,
+                lastConnectionAttempt: 'host',
+                connectionError: buildNetworkError(
+                  /ice|webrtc/i.test(err) ? 'ice_failed' : 'relay_unreachable',
+                  roomCode,
+                  err
+                ),
+              });
+            }
+          }),
+          transport.onPeerJoin(() => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            set({ peerCount: transport.getPeers().length });
+          }),
+          transport.onPeerLeave((peerId) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            set({ peerCount: transport.getPeers().length });
+            handleHostPeerLeave(peerId);
+          }),
+          transport.onMessage((msg, peerId) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            handleHostIncomingMessage(msg, peerId);
+          })
+        );
+
         set({
-          p2pState: 'error',
-          connectionPhase: 'error',
-          connectionError: buildNetworkError('relay_unreachable', roomCode, detail),
+          mode: 'host',
+          roomCode,
+          p2pState: transport.getState(),
+          connectionPhase: 'connected',
+          connectionError: null,
+          lastJoinRoomCode: roomCode,
+          lastConnectionAttempt: 'host',
+          peerCount: transport.getPeers().length,
+          hostOffline: false,
+          notices: [],
+          handLog: [],
+          ledger: [],
+          preAction: null,
+          preActionCallSnapshot: null,
+          turnDeadlineAt: null,
+          activeEmotes: {},
         });
-        return;
+        syncAuthoritativeState(initialTable);
+      };
+
+      const myGeneration = runtime.sessionGeneration;
+      if (runtime.pendingLeavePromise) {
+        set({
+          mode: 'host',
+          roomCode,
+          p2pState: 'connecting',
+          connectionPhase: 'connecting_relay',
+          connectionError: null,
+          lastJoinRoomCode: roomCode,
+          lastConnectionAttempt: 'host',
+          peerCount: 0,
+        });
+        void runtime.pendingLeavePromise.then(() => {
+          beginHostSession();
+        });
+      } else {
+        beginHostSession();
       }
-      runtime.transport = transport;
-
-      const initialTable = createTable({
-        config,
-        players: [
-          {
-            id: localPlayerId,
-            name: nickname,
-            seatIndex: 0,
-            isBot: false,
-          },
-        ],
-        fillBots: settings.fillBotsInHost,
-      });
-
-      runtime.unsubscribers.push(
-        transport.onStateChange((p2pState, err) => {
-          set({ p2pState });
-          if (p2pState === 'error' && err) {
-            pushNotice('error', err);
-            set({
-              connectionPhase: 'error',
-              connectionError: buildNetworkError(
-                /ice|webrtc/i.test(err) ? 'ice_failed' : 'relay_unreachable',
-                roomCode,
-                err
-              ),
-            });
-          }
-        }),
-        transport.onPeerJoin(() => {
-          set({ peerCount: transport.getPeers().length });
-        }),
-        transport.onPeerLeave((peerId) => {
-          set({ peerCount: transport.getPeers().length });
-          handleHostPeerLeave(peerId);
-        }),
-        transport.onMessage((msg, peerId) => {
-          handleHostIncomingMessage(msg, peerId);
-        })
-      );
-
-      set({
-        mode: 'host',
-        roomCode,
-        p2pState: transport.getState(),
-        connectionPhase: 'connected',
-        connectionError: null,
-        lastJoinRoomCode: null,
-        peerCount: transport.getPeers().length,
-        hostOffline: false,
-        notices: [],
-        handLog: [],
-        ledger: [],
-        preAction: null,
-        preActionCallSnapshot: null,
-        turnDeadlineAt: null,
-        activeEmotes: {},
-      });
-      syncAuthoritativeState(initialTable);
     },
 
     joinGuestRoom: (rawCode, options) => {
@@ -1822,248 +1904,309 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       }
 
       cleanupRuntime();
+      const myGeneration = runtime.sessionGeneration;
       const { settings, localPlayerId } = get();
       const nickname = settings.nickname.trim() || '访客';
 
-      let transport: P2PTransport;
-      try {
-        transport = createP2PRoomSession({
-          roomCode,
-          roomFactory: options?.roomFactory,
-        });
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : undefined;
-        set({
-          mode: 'lobby',
-          roomCode,
-          p2pState: 'error',
-          connectionPhase: 'error',
-          lastJoinRoomCode: roomCode,
-          connectionError: buildNetworkError('relay_unreachable', roomCode, detail),
-          peerCount: 0,
-        });
-        return;
-      }
-      runtime.transport = transport;
+      const beginGuestSession = () => {
+        if (runtime.sessionGeneration !== myGeneration) return;
 
-      const joinTimeoutMs = options?.joinTimeoutMs ?? GUEST_JOIN_TIMEOUT_MS;
-      const joinRetryIntervalMs = options?.joinRetryIntervalMs ?? GUEST_JOIN_RETRY_INTERVAL_MS;
-
-      const sendJoin = (targetPeerId?: string) => {
-        const joinMsg: ProtocolMessage = {
-          type: 'JOIN_REQUEST',
-          playerId: localPlayerId,
-          playerName: nickname,
-        };
-        if (targetPeerId) {
-          void transport.sendToPeer(targetPeerId, joinMsg);
-        } else {
-          void transport.broadcast(joinMsg);
-        }
-      };
-      // CHANGED: This watermark follows the bound room, including restarts and reconnects.
-      let lastSequence = 0;
-      let lastLegacySentAt = -Infinity;
-
-      runtime.guestTimeoutId = setTimeout(() => {
-        runtime.guestTimeoutId = null;
-        clearGuestRetryTimer();
-        if (get().mode === 'guest' && !get().gameState && !runtime.hostPeerId) {
-          const hadPeers = transport.getPeers().length > 0;
-          cleanupRuntime();
+        let transport: P2PTransport;
+        try {
+          transport = createP2PRoomSession({
+            roomCode,
+            roomFactory: options?.roomFactory,
+            relaySocketsGetter: options?.relaySocketsGetter,
+          });
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : undefined;
           set({
+            mode: 'lobby',
+            roomCode: null,
             p2pState: 'error',
             connectionPhase: 'error',
+            lastJoinRoomCode: roomCode,
+            lastConnectionAttempt: 'guest',
+            connectionError: buildNetworkError('relay_unreachable', roomCode, detail),
             peerCount: 0,
-            connectionError: buildNetworkError(
-              hadPeers ? 'handshake_timeout' : 'join_timeout',
-              roomCode
-            ),
           });
-        }
-      }, joinTimeoutMs);
-
-      runtime.guestRetryTimerId = setInterval(() => {
-        if (get().mode !== 'guest' || get().gameState || runtime.hostPeerId) {
-          clearGuestRetryTimer();
           return;
         }
-        const currentPeers = transport.getPeers();
-        for (const pid of currentPeers) {
-          sendJoin(pid);
-        }
-      }, joinRetryIntervalMs);
+        runtime.transport = transport;
 
-      runtime.unsubscribers.push(
-        transport.onStateChange((p2pState, err) => {
-          set({ p2pState });
-          if (p2pState === 'error' && err && get().mode === 'guest') {
+        const joinTimeoutMs = options?.joinTimeoutMs ?? GUEST_JOIN_TIMEOUT_MS;
+        const joinRetryIntervalMs = options?.joinRetryIntervalMs ?? GUEST_JOIN_RETRY_INTERVAL_MS;
+
+        const sendJoin = (targetPeerId?: string) => {
+          if (runtime.sessionGeneration !== myGeneration) return;
+          const joinMsg: ProtocolMessage = {
+            type: 'JOIN_REQUEST',
+            playerId: localPlayerId,
+            playerName: nickname,
+          };
+          if (targetPeerId) {
+            void transport.sendToPeer(targetPeerId, joinMsg);
+          } else {
+            void transport.broadcast(joinMsg);
+          }
+        };
+        // CHANGED: This watermark follows the bound room, including restarts and reconnects.
+        let lastSequence = 0;
+        let lastLegacySentAt = -Infinity;
+
+        runtime.guestTimeoutId = setTimeout(() => {
+          runtime.guestTimeoutId = null;
+          if (runtime.sessionGeneration !== myGeneration) return;
+          clearGuestRetryTimer();
+          if (get().mode === 'guest' && !get().gameState) {
+            const hadPeers = transport.getPeers().length > 0 || runtime.hostPeerId !== null;
+            const openRelays = transport.getOpenRelayCount?.() ?? null;
             cleanupRuntime();
+            const errorCode = hadPeers
+              ? 'handshake_timeout'
+              : openRelays === 0
+                ? 'relay_unreachable'
+                : 'join_timeout';
             set({
+              mode: 'lobby',
+              roomCode: null,
               p2pState: 'error',
               connectionPhase: 'error',
+              lastJoinRoomCode: roomCode,
+              lastConnectionAttempt: 'guest',
               peerCount: 0,
-              connectionError: buildNetworkError(
-                /ice|webrtc/i.test(err) ? 'ice_failed' : 'relay_unreachable',
-                roomCode,
-                err
-              ),
+              connectionError: buildNetworkError(errorCode, roomCode),
             });
           }
-        }),
-        transport.onPeerJoin((peerId) => {
-          set({ peerCount: transport.getPeers().length });
-          if (!get().gameState && !runtime.hostPeerId) {
-            set({ connectionPhase: 'waiting_for_host' });
-          }
-          sendJoin(peerId);
-        }),
-        transport.onPeerLeave((peerId) => {
-          const remaining = transport.getPeers().length;
-          set({ peerCount: remaining });
-          if (runtime.hostPeerId === peerId || (runtime.hostPeerId && remaining === 0)) {
-            clearGuestTimeout();
+        }, joinTimeoutMs);
+
+        runtime.guestRetryTimerId = setInterval(() => {
+          if (
+            runtime.sessionGeneration !== myGeneration ||
+            get().mode !== 'guest' ||
+            get().gameState
+          ) {
             clearGuestRetryTimer();
-            runtime.guestRitTiming = null; // CHANGED
-            set({
-              hostOffline: true,
-              connectionPhase: 'disconnected',
-              runItTwiceDeadlineAt: null,
-              connectionError: buildNetworkError('host_disconnected', roomCode),
-            }); // CHANGED
-            pushNotice('error', '房主已离线，牌局结束');
+            return;
           }
-        }),
-        transport.onMessage((msg, peerId) => {
-          if (msg.type === 'STATE_SNAPSHOT') {
-            // CHANGED: The transport validates the snapshot before dispatch.
-            if (
-              (runtime.hostPeerId !== null && peerId !== runtime.hostPeerId) ||
-              msg.viewerPlayerId !== localPlayerId ||
-              !msg.state.players.some((player) => player.id === localPlayerId)
-            ) {
-              return;
-            }
-            // CHANGED: Legacy send times are best-effort. Once sequenced, require sequence ordering.
-            if (msg.sequence === undefined
-              ? lastSequence > 0 || msg.sentAt < lastLegacySentAt
-              : msg.sequence <= lastSequence) return;
+          const currentPeers = transport.getPeers();
+          for (const pid of currentPeers) {
+            sendJoin(pid);
+          }
+        }, joinRetryIntervalMs);
 
-            runtime.hostPeerId ??= peerId;
-            clearGuestTimeout();
-            clearGuestRetryTimer();
-            const prevState = get().gameState;
-            const activePlayer = msg.state.players.find(
-              (p) => p.id === msg.state.activePlayerId
-            );
-            const isHumanTurn =
-              msg.state.phase !== 'waiting' &&
-              msg.state.phase !== 'showdown' &&
-              Boolean(activePlayer && !activePlayer.isBot);
-            const turnChanged =
-              !prevState ||
-              prevState.handNumber !== msg.state.handNumber ||
-              prevState.phase !== msg.state.phase ||
-              prevState.activePlayerId !== msg.state.activePlayerId ||
-              get().turnDeadlineAt === null;
-
-            const isLocalRitPending = Boolean(
-              msg.state.runItTwicePrompt &&
-                msg.state.runItTwicePrompt.resolvedRuns === undefined &&
-                msg.state.runItTwicePrompt.eligiblePlayerIds.includes(localPlayerId) &&
-                msg.state.runItTwicePrompt.votes[localPlayerId] === undefined
-            );
-            // CHANGED: Legacy peers can send multiple frames with the same wall timestamp.
-            if (msg.sequence === undefined) {
-              const previousPrompt = prevState?.runItTwicePrompt;
-              if (isLocalRitPending && prevState?.handNumber === msg.state.handNumber &&
-                (previousPrompt?.resolvedRuns !== undefined || previousPrompt?.votes[localPlayerId] !== undefined)) return;
-              lastLegacySentAt = msg.sentAt;
-            } else {
-              lastSequence = msg.sequence;
-            }
-
-            const probe = runtime.guestRitTiming;
-            const keepTiming = isLocalRitPending && probe !== null &&
-              probe.handNumber === msg.state.handNumber && probe.hostDeadlineAt === msg.ritDeadlineAt;
-            if (!keepTiming) runtime.guestRitTiming = null;
-
-            set({
-              gameState: msg.state,
-              hostOffline: false,
-              connectionPhase: 'connected',
-              connectionError: null,
-              turnDeadlineAt: isHumanTurn
-                ? turnChanged
-                  ? Date.now() + P2P_TURN_TIMEOUT_MS
-                  : get().turnDeadlineAt
-                : null,
-              runItTwiceDeadlineAt: keepTiming ? get().runItTwiceDeadlineAt : null, // CHANGED
-            });
-            if (isLocalRitPending && !keepTiming && msg.sequence !== undefined && msg.ritDeadlineAt !== undefined) {
-              const { handNumber } = msg.state;
-              runtime.guestRitTiming = {
-                requestId: msg.sequence, handNumber, hostDeadlineAt: msg.ritDeadlineAt, sentAt: performance.now(),
-              };
-              void transport.sendToPeer(peerId, {
-                type: 'RIT_TIMING_REQUEST', requestId: msg.sequence, handNumber, ritDeadlineAt: msg.ritDeadlineAt,
+        runtime.unsubscribers.push(
+          transport.onStateChange((p2pState, err) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            set({ p2pState });
+            if (p2pState === 'error' && err && get().mode === 'guest') {
+              cleanupRuntime();
+              set({
+                mode: 'lobby',
+                roomCode: null,
+                p2pState: 'error',
+                connectionPhase: 'error',
+                lastJoinRoomCode: roomCode,
+                lastConnectionAttempt: 'guest',
+                peerCount: 0,
+                connectionError: buildNetworkError(
+                  /ice|webrtc/i.test(err) ? 'ice_failed' : 'relay_unreachable',
+                  roomCode,
+                  err
+                ),
               });
             }
-            recordTransitionLogsAndLedger(prevState, msg.state);
-            notifyBlindLevelUpIfNeeded(prevState, msg.state);
-            notifySquidSettlementIfNeeded(prevState, msg.state);
-            maybeExecutePreAction(prevState, msg.state);
-          } else if (msg.type === 'RIT_TIMING_REPLY' && peerId === runtime.hostPeerId) { // CHANGED
-            const probe = runtime.guestRitTiming;
-            if (!probe || probe.requestId !== msg.requestId || probe.sentAt === null ||
-              msg.remainingMs > RUN_IT_TWICE_TIMEOUT_MS) return;
-            const now = performance.now();
-            // The response leg took at most the full RTT, even when delivery is asymmetric.
-            const lowerBound = msg.remainingMs - Math.ceil(now - probe.sentAt);
-            probe.sentAt = null;
-            set({ runItTwiceDeadlineAt: lowerBound > 0 ? now + lowerBound : null });
-          } else if (
-            msg.type === 'ROOM_NOTICE' &&
-            (peerId === runtime.hostPeerId ||
-              (runtime.hostPeerId === null && msg.code === 'QUEUED_FOR_NEXT_HAND'))
-          ) {
-            if (msg.code === 'QUEUED_FOR_NEXT_HAND') {
+          }),
+          transport.onPeerJoin((peerId) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            set({ peerCount: transport.getPeers().length });
+            if (!get().gameState && !runtime.hostPeerId) {
+              set({ connectionPhase: 'waiting_for_host' });
+            }
+            sendJoin(peerId);
+          }),
+          transport.onPeerLeave((peerId) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            const remaining = transport.getPeers().length;
+            set({ peerCount: remaining });
+            if (runtime.hostPeerId === peerId || (runtime.hostPeerId && remaining === 0)) {
+              clearGuestTimeout();
+              clearGuestRetryTimer();
+              runtime.guestRitTiming = null; // CHANGED
+              set({
+                hostOffline: true,
+                connectionPhase: 'disconnected',
+                lastJoinRoomCode: roomCode,
+                lastConnectionAttempt: 'guest',
+                runItTwiceDeadlineAt: null,
+                connectionError: buildNetworkError('host_disconnected', roomCode),
+              }); // CHANGED
+              pushNotice('error', '房主已离线，牌局结束');
+            }
+          }),
+          transport.onMessage((msg, peerId) => {
+            if (runtime.sessionGeneration !== myGeneration) return;
+            if (msg.type === 'STATE_SNAPSHOT') {
+              // CHANGED: The transport validates the snapshot before dispatch.
+              if (
+                (runtime.hostPeerId !== null && peerId !== runtime.hostPeerId) ||
+                msg.viewerPlayerId !== localPlayerId ||
+                !msg.state.players.some((player) => player.id === localPlayerId)
+              ) {
+                return;
+              }
+              // CHANGED: Legacy send times are best-effort. Once sequenced, require sequence ordering.
+              if (msg.sequence === undefined
+                ? lastSequence > 0 || msg.sentAt < lastLegacySentAt
+                : msg.sequence <= lastSequence) return;
+
               runtime.hostPeerId ??= peerId;
               clearGuestTimeout();
               clearGuestRetryTimer();
-              set({ connectionPhase: 'waiting_for_host', connectionError: null });
-            }
-            pushNotice(msg.level, msg.message);
-          } else if (msg.type === 'TABLE_EMOTE' && peerId === runtime.hostPeerId) {
-            applyEmoteBubble(msg.playerId, msg.emoteId, Date.now());
-          }
-        })
-      );
+              const prevState = get().gameState;
+              const activePlayer = msg.state.players.find(
+                (p) => p.id === msg.state.activePlayerId
+              );
+              const isHumanTurn =
+                msg.state.phase !== 'waiting' &&
+                msg.state.phase !== 'showdown' &&
+                Boolean(activePlayer && !activePlayer.isBot);
+              const turnChanged =
+                !prevState ||
+                prevState.handNumber !== msg.state.handNumber ||
+                prevState.phase !== msg.state.phase ||
+                prevState.activePlayerId !== msg.state.activePlayerId ||
+                get().turnDeadlineAt === null;
 
-      set({
-        mode: 'guest',
-        roomCode,
-        p2pState: transport.getState(),
-        connectionPhase: transport.getPeers().length > 0 ? 'waiting_for_host' : 'connecting_relay',
-        connectionError: null,
-        lastJoinRoomCode: roomCode,
-        peerCount: transport.getPeers().length,
-        hostOffline: false,
-        gameState: null,
-        notices: [],
-        handLog: [],
-        ledger: [],
-        preAction: null,
-        preActionCallSnapshot: null,
-        turnDeadlineAt: null,
-        runItTwiceDeadlineAt: null, // CHANGED
-        activeEmotes: {},
-      });
+              const isLocalRitPending = Boolean(
+                msg.state.runItTwicePrompt &&
+                  msg.state.runItTwicePrompt.resolvedRuns === undefined &&
+                  msg.state.runItTwicePrompt.eligiblePlayerIds.includes(localPlayerId) &&
+                  msg.state.runItTwicePrompt.votes[localPlayerId] === undefined
+              );
+              // CHANGED: Legacy peers can send multiple frames with the same wall timestamp.
+              if (msg.sequence === undefined) {
+                const previousPrompt = prevState?.runItTwicePrompt;
+                if (isLocalRitPending && prevState?.handNumber === msg.state.handNumber &&
+                  (previousPrompt?.resolvedRuns !== undefined || previousPrompt?.votes[localPlayerId] !== undefined)) return;
+                lastLegacySentAt = msg.sentAt;
+              } else {
+                lastSequence = msg.sequence;
+              }
+
+              const probe = runtime.guestRitTiming;
+              const keepTiming = isLocalRitPending && probe !== null &&
+                probe.handNumber === msg.state.handNumber && probe.hostDeadlineAt === msg.ritDeadlineAt;
+              if (!keepTiming) runtime.guestRitTiming = null;
+
+              set({
+                gameState: msg.state,
+                hostOffline: false,
+                connectionPhase: 'connected',
+                connectionError: null,
+                turnDeadlineAt: isHumanTurn
+                  ? turnChanged
+                    ? Date.now() + P2P_TURN_TIMEOUT_MS
+                    : get().turnDeadlineAt
+                  : null,
+                runItTwiceDeadlineAt: keepTiming ? get().runItTwiceDeadlineAt : null, // CHANGED
+              });
+              if (isLocalRitPending && !keepTiming && msg.sequence !== undefined && msg.ritDeadlineAt !== undefined) {
+                const { handNumber } = msg.state;
+                runtime.guestRitTiming = {
+                  requestId: msg.sequence, handNumber, hostDeadlineAt: msg.ritDeadlineAt, sentAt: performance.now(),
+                };
+                void transport.sendToPeer(peerId, {
+                  type: 'RIT_TIMING_REQUEST', requestId: msg.sequence, handNumber, ritDeadlineAt: msg.ritDeadlineAt,
+                });
+              }
+              recordTransitionLogsAndLedger(prevState, msg.state);
+              notifyBlindLevelUpIfNeeded(prevState, msg.state);
+              notifySquidSettlementIfNeeded(prevState, msg.state);
+              maybeExecutePreAction(prevState, msg.state);
+            } else if (msg.type === 'RIT_TIMING_REPLY' && peerId === runtime.hostPeerId) { // CHANGED
+              const probe = runtime.guestRitTiming;
+              if (!probe || probe.requestId !== msg.requestId || probe.sentAt === null ||
+                msg.remainingMs > RUN_IT_TWICE_TIMEOUT_MS) return;
+              const now = performance.now();
+              // The response leg took at most the full RTT, even when delivery is asymmetric.
+              const lowerBound = msg.remainingMs - Math.ceil(now - probe.sentAt);
+              probe.sentAt = null;
+              set({ runItTwiceDeadlineAt: lowerBound > 0 ? now + lowerBound : null });
+            } else if (
+              msg.type === 'ROOM_NOTICE' &&
+              (peerId === runtime.hostPeerId ||
+                (runtime.hostPeerId === null && msg.code === 'QUEUED_FOR_NEXT_HAND'))
+            ) {
+              if (msg.code === 'QUEUED_FOR_NEXT_HAND') {
+                runtime.hostPeerId ??= peerId;
+                set({ connectionPhase: 'waiting_for_host', connectionError: null });
+              }
+              pushNotice(msg.level, msg.message);
+            } else if (msg.type === 'TABLE_EMOTE' && peerId === runtime.hostPeerId) {
+              applyEmoteBubble(msg.playerId, msg.emoteId, Date.now());
+            }
+          })
+        );
+
+        set({
+          mode: 'guest',
+          roomCode,
+          p2pState: transport.getState(),
+          connectionPhase: transport.getPeers().length > 0 ? 'waiting_for_host' : 'connecting_relay',
+          connectionError: null,
+          lastJoinRoomCode: roomCode,
+          lastConnectionAttempt: 'guest',
+          peerCount: transport.getPeers().length,
+          hostOffline: false,
+          gameState: null,
+          notices: [],
+          handLog: [],
+          ledger: [],
+          preAction: null,
+          preActionCallSnapshot: null,
+          turnDeadlineAt: null,
+          runItTwiceDeadlineAt: null, // CHANGED
+          activeEmotes: {},
+        });
+      };
+
+      if (runtime.pendingLeavePromise) {
+        set({
+          mode: 'guest',
+          roomCode,
+          p2pState: 'connecting',
+          connectionPhase: 'connecting_relay',
+          connectionError: null,
+          lastJoinRoomCode: roomCode,
+          lastConnectionAttempt: 'guest',
+          peerCount: 0,
+          hostOffline: false,
+          gameState: null,
+          notices: [],
+          handLog: [],
+          ledger: [],
+          preAction: null,
+          preActionCallSnapshot: null,
+          turnDeadlineAt: null,
+          runItTwiceDeadlineAt: null,
+          activeEmotes: {},
+        });
+        void runtime.pendingLeavePromise.then(() => {
+          beginGuestSession();
+        });
+      } else {
+        beginGuestSession();
+      }
     },
 
     retryJoin: () => {
       const code = get().lastJoinRoomCode ?? get().roomCode;
       if (!code) return;
+      if (get().lastConnectionAttempt === 'host') {
+        get().createHostRoom({ roomCode: code });
+        return;
+      }
       get().joinGuestRoom(code);
     },
 
@@ -2146,6 +2289,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         connectionPhase: null,
         connectionError: null,
         lastJoinRoomCode: null,
+        lastConnectionAttempt: null,
         peerCount: 0,
         hostOffline: false,
         gameState: null,

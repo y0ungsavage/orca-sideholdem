@@ -208,4 +208,58 @@ describe('p2p networking', () => {
     const hostDisconnected = buildNetworkError('host_disconnected', 'K9M2');
     expect(hostDisconnected.title).toContain('房主');
   });
+
+  it('reports open relay count from configured relay sockets and returns null for uninstrumented mocks', () => {
+    const harness = createMockRoomHarness();
+    const uninstrumented = createP2PRoomSession({
+      roomCode: 'RL23',
+      roomFactory: harness.factory,
+    });
+    expect(uninstrumented.getOpenRelayCount?.()).toBeNull();
+
+    const blocked = createP2PRoomSession({
+      roomCode: 'RL24',
+      roomFactory: harness.factory,
+      relayUrls: ['wss://relay-a.example', 'wss://relay-b.example'],
+      relaySocketsGetter: () => ({
+        'wss://relay-a.example': { readyState: 3 },
+        'wss://relay-b.example': { readyState: 0 },
+        'wss://unrelated.example': { readyState: 1 },
+      }),
+    });
+    expect(blocked.getOpenRelayCount?.()).toBe(0);
+
+    const partial = createP2PRoomSession({
+      roomCode: 'RL25',
+      roomFactory: harness.factory,
+      relayUrls: ['wss://relay-a.example', 'wss://relay-b.example'],
+      relaySocketsGetter: () => ({
+        'wss://relay-a.example': { readyState: 1 },
+        'wss://relay-b.example': { readyState: 3 },
+      }),
+    });
+    expect(partial.getOpenRelayCount?.()).toBe(1);
+  });
+
+  it('still calls room.leave() and clears listeners if a state listener throws during leave', async () => {
+    const harness = createMockRoomHarness();
+    const session = createP2PRoomSession({
+      roomCode: 'TH23',
+      roomFactory: harness.factory,
+    });
+
+    const onMsg = vi.fn();
+    session.onStateChange((next) => {
+      if (next === 'disconnected') {
+        throw new Error('listener boom');
+      }
+    });
+    session.onMessage(onMsg);
+
+    await session.leave();
+
+    expect(harness.leaveMock).toHaveBeenCalledTimes(1);
+    harness.emitMessage({ type: 'START_HAND' }, 'peer-a');
+    expect(onMsg).not.toHaveBeenCalled();
+  });
 });

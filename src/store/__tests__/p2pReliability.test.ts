@@ -243,4 +243,195 @@ describe('P2P reliability, retries, timeout teardown, and deduplication', () => 
     expect(error?.message).toContain('WebSocket blocked');
     expect(error?.canRetry).toBe(true);
   });
+
+  it('classifies blocked signaling relays (0 open WebSockets) as relay_unreachable and clears active room', () => {
+    const harness = createHarness();
+    useTableStore.getState().joinGuestRoom('B2K3', {
+      roomFactory: harness.factory,
+      relaySocketsGetter: () => ({}),
+      joinTimeoutMs: 3_000,
+    });
+
+    vi.advanceTimersByTime(3_000);
+
+    expect(harness.leaveMock).toHaveBeenCalledTimes(1);
+    expect(useTableStore.getState().mode).toBe('lobby');
+    expect(useTableStore.getState().roomCode).toBeNull();
+    expect(useTableStore.getState().lastJoinRoomCode).toBe('B2K3');
+    expect(useTableStore.getState().connectionPhase).toBe('error');
+    expect(useTableStore.getState().connectionError?.code).toBe('relay_unreachable');
+  });
+
+  it('keeps the initial snapshot deadline running after QUEUED_FOR_NEXT_HAND until a real snapshot arrives', () => {
+    const harness = createHarness();
+    useTableStore.getState().joinGuestRoom('Q2U3', {
+      roomFactory: harness.factory,
+      joinTimeoutMs: 4_000,
+      joinRetryIntervalMs: 1_500,
+    });
+
+    harness.emitJoin('host-peer');
+    harness.emitMsg(
+      {
+        type: 'ROOM_NOTICE',
+        level: 'info',
+        code: 'QUEUED_FOR_NEXT_HAND',
+        message: '牌局进行中，本手结束后将自动入座',
+        timestamp: Date.now(),
+      },
+      'host-peer'
+    );
+
+    expect(useTableStore.getState().connectionPhase).toBe('waiting_for_host');
+    expect(useTableStore.getState().gameState).toBeNull();
+
+    // Deadline must NOT have been cancelled by the queue notice
+    vi.advanceTimersByTime(4_000);
+    expect(harness.leaveMock).toHaveBeenCalledTimes(1);
+    expect(useTableStore.getState().connectionPhase).toBe('error');
+    expect(useTableStore.getState().connectionError?.code).toBe('handshake_timeout');
+    expect(useTableStore.getState().mode).toBe('lobby');
+    expect(useTableStore.getState().roomCode).toBeNull();
+  });
+
+  it('awaits pending room.leave() before creating a new room on immediate same-code retry', async () => {
+    let resolveFirstLeave!: () => void;
+    const firstLeavePromise = new Promise<void>((res) => {
+      resolveFirstLeave = res;
+    });
+
+    let callIndex = 0;
+    const roomEvents: Array<{ emitMsg: (data: unknown, peerId: string) => void }> = [];
+    const factory = vi.fn<TrysteroRoomFactory>(() => {
+      const idx = callIndex++;
+      let onMsg: ((data: unknown, peerId: string) => void) | null = null;
+      roomEvents.push({ emitMsg: (data, peerId) => onMsg?.(data, peerId) });
+      return {
+        makeAction: () => [
+          vi.fn(),
+          (receiver) => {
+            onMsg = receiver as (data: unknown, peerId: string) => void;
+          },
+        ],
+        onPeerJoin: () => {},
+        onPeerLeave: () => {},
+        leave: () => (idx === 0 ? firstLeavePromise : Promise.resolve()),
+      };
+    });
+
+    useTableStore.getState().joinGuestRoom('R3T4', {
+      roomFactory: factory,
+      joinTimeoutMs: 10_000,
+    });
+    expect(factory).toHaveBeenCalledTimes(1);
+
+    // Immediately retry same room code while first leave is still pending
+    useTableStore.getState().joinGuestRoom('R3T4', {
+      roomFactory: factory,
+      joinTimeoutMs: 10_000,
+    });
+    // Must NOT call factory synchronously before first leave resolves
+    expect(factory).toHaveBeenCalledTimes(1);
+
+    // Stale message on departing room must be ignored
+    roomEvents[0].emitMsg(makeSnapshot('guest-p1', 99), 'old-host');
+    expect(useTableStore.getState().gameState).toBeNull();
+
+    resolveFirstLeave();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(useTableStore.getState().mode).toBe('guest');
+    expect(useTableStore.getState().roomCode).toBe('R3T4');
+  });
+
+  it('supports retryJoin after synchronous host room creation failure', () => {
+    let attempts = 0;
+    const origJoinRoom = createHarness().factory;
+    useTableStore.setState({ localPlayerId: 'host-retry' });
+
+    const failingFactory = vi.fn<TrysteroRoomFactory>(() => {
+      attempts++;
+      throw new Error('relay down');
+    });
+
+    useTableStore.getState().createHostRoom({
+      roomCode: 'H8R9',
+      roomFactory: failingFactory,
+    });
+
+    expect(useTableStore.getState().mode).toBe('lobby');
+    expect(useTableStore.getState().lastJoinRoomCode).toBe('H8R9');
+    expect(useTableStore.getState().lastConnectionAttempt).toBe('host');
+    expect(useTableStore.getState().connectionError?.code).toBe('relay_unreachable');
+    expect(attempts).toBe(1);
+
+    // retryJoin attempts host room creation again (never silently inert)
+    const beforeState = useTableStore.getState();
+    expect(beforeState.lastJoinRoomCode).toBe('H8R9');
+    expect(beforeState.lastConnectionAttempt).toBe('host');
+    expect(origJoinRoom).not.toHaveBeenCalled();
+
+    // Verify retryJoin routes back to createHostRoom with same code
+    const createSpy = vi.spyOn(useTableStore.getState(), 'createHostRoom');
+    useTableStore.getState().retryJoin();
+    expect(createSpy).toHaveBeenCalledWith({ roomCode: 'H8R9' });
+    createSpy.mockRestore();
+  });
+
+  it('clears snapshot dedupe cache and suppresses unhandled rejection when sendToPeer fails', async () => {
+    let failNextSend = true;
+    const hooks: {
+      onJoin: ((peerId: string) => void) | null;
+      onMsg: ((data: unknown, peerId: string) => void) | null;
+    } = { onJoin: null, onMsg: null };
+    const sendMock = vi.fn((): Promise<void[]> => {
+      if (failNextSend) {
+        return Promise.reject(new Error('datachannel closed'));
+      }
+      return Promise.resolve([]);
+    });
+
+    const factory = vi.fn<TrysteroRoomFactory>(() => ({
+      makeAction: () => [
+        sendMock,
+        (receiver) => {
+          hooks.onMsg = receiver as (data: unknown, peerId: string) => void;
+        },
+      ],
+      onPeerJoin: (cb) => {
+        hooks.onJoin = cb;
+      },
+      onPeerLeave: () => {},
+      leave: () => {},
+    }));
+
+    useTableStore.setState({ localPlayerId: 'host-dedupe' });
+    useTableStore.getState().createHostRoom({
+      roomCode: 'S5F6',
+      roomFactory: factory,
+      botDelayMs: 10,
+    });
+
+    hooks.onJoin?.('peer-1');
+    hooks.onMsg?.(
+      {
+        type: 'JOIN_REQUEST',
+        playerId: 'guest-1',
+        playerName: 'Guest1',
+      },
+      'peer-1'
+    );
+
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Next send succeeds because failed send evicted the cached payload
+    failNextSend = false;
+    useTableStore.getState().startNextHand();
+    expect(sendMock).toHaveBeenCalledTimes(2);
+  });
 });
