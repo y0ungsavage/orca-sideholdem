@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, Play, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { ArrowLeft, BookOpen, ExternalLink, Play, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import type { GameVariant } from '../engine/types';
+import { isStandalonePopupWindow, openStandalonePopupWindow } from '../lib/popupWindow';
 import { ROOM_CODE_LENGTH, isValidRoomCode, normalizeRoomCode } from '../network';
 import {
   STACK_DEPTH_OPTIONS,
@@ -328,6 +329,23 @@ export function Lobby() {
   const [p2pTab, setP2PTab] = useState<P2PTab>('create');
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [popupBusy, setPopupBusy] = useState(false);
+  const [popupError, setPopupError] = useState<string | null>(null);
+  const isPopupWindow = isStandalonePopupWindow();
+
+  const handlePopOut = async () => {
+    if (popupBusy) return;
+    setPopupBusy(true);
+    setPopupError(null);
+    try {
+      const result = await openStandalonePopupWindow();
+      if (!result.ok) {
+        setPopupError(result.error ?? '无法弹出独立窗口');
+      }
+    } finally {
+      setPopupBusy(false);
+    }
+  };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -547,6 +565,29 @@ export function Lobby() {
             <span>教程</span>
           </button>
         </div>
+
+        {!isPopupWindow && (
+          <div className="mt-4 flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handlePopOut()}
+              disabled={popupBusy}
+              data-testid="popup-window-button"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98] disabled:opacity-60"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-emerald-300" />
+              <span>弹出独立窗口</span>
+            </button>
+            {popupError && (
+              <p
+                role="alert"
+                className="max-w-[280px] rounded-lg border border-rose-400/30 bg-rose-950/75 px-2.5 py-1 text-center text-[11px] leading-snug text-rose-200"
+              >
+                {popupError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bottom Disclaimer */}
