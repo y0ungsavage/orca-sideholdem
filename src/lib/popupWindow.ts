@@ -147,17 +147,28 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
           }
         };
 
+        const getLastErrorMessage = (): string | null => {
+          const lastError = chrome.runtime?.lastError;
+          if (!lastError) return null;
+          return lastError.message?.trim() ? lastError.message : '无法创建独立窗口';
+        };
+
+        const validateCreatedWindow = (createdWindow: unknown): string | null => {
+          const lastErrorMessage = getLastErrorMessage();
+          if (lastErrorMessage) return lastErrorMessage;
+          if (createdWindow == null) return '无法创建独立窗口';
+          return null;
+        };
+
         try {
-          const maybePromise = chrome.windows!.create!(options, () => {
-            const lastError = chrome.runtime?.lastError?.message;
-            finish(lastError || undefined);
+          const maybePromise = chrome.windows!.create!(options, (createdWindow) => {
+            finish(validateCreatedWindow(createdWindow) ?? undefined);
           });
 
           if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
             (maybePromise as Promise<unknown>).then(
-              () => {
-                const lastError = chrome.runtime?.lastError?.message;
-                finish(lastError || undefined);
+              (createdWindow) => {
+                finish(validateCreatedWindow(createdWindow) ?? undefined);
               },
               (err: unknown) => {
                 finish(getErrorMessage(err, '无法创建独立窗口'));

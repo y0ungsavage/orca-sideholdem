@@ -198,8 +198,8 @@ describe('openStandalonePopupWindow', () => {
 
   it('supports callback-style chrome.windows.create and closes side panel on success', async () => {
     const closeSpy = vi.fn();
-    const createSpy = vi.fn((_opts, cb?: () => void) => {
-      cb?.();
+    const createSpy = vi.fn((_opts, cb?: (createdWindow?: unknown) => void) => {
+      cb?.({ id: 7 });
     });
 
     setGlobals({
@@ -275,6 +275,82 @@ describe('openStandalonePopupWindow', () => {
     const result = await openStandalonePopupWindow();
 
     expect(result).toEqual({ ok: false, error: 'No current window' });
+    expect(closeSpy).not.toHaveBeenCalled();
+  });
+
+  it('does NOT close side panel when chrome.runtime.lastError is a truthy object without a message', async () => {
+    const closeSpy = vi.fn();
+    const chromeMock = {
+      runtime: {
+        getURL: (path: string) => `chrome-extension://abc/${path}`,
+        lastError: undefined as { message?: string } | undefined,
+      },
+      windows: {
+        create: vi.fn((_opts, cb?: (createdWindow?: unknown) => void) => {
+          chromeMock.runtime.lastError = {};
+          cb?.({ id: 9 });
+        }),
+      },
+    };
+
+    setGlobals({
+      window: {
+        screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
+        close: closeSpy,
+      },
+      chrome: chromeMock,
+    });
+
+    const result = await openStandalonePopupWindow();
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBeTruthy();
+    expect(closeSpy).not.toHaveBeenCalled();
+  });
+
+  it('does NOT close side panel when chrome.windows.create resolves or calls back with null/undefined createdWindow', async () => {
+    const closeSpy = vi.fn();
+
+    setGlobals({
+      window: {
+        screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
+        close: closeSpy,
+      },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+        },
+        windows: {
+          create: vi.fn().mockResolvedValue(undefined),
+        },
+      },
+    });
+
+    const promiseResult = await openStandalonePopupWindow();
+    expect(promiseResult.ok).toBe(false);
+    expect(promiseResult.error).toBeTruthy();
+    expect(closeSpy).not.toHaveBeenCalled();
+
+    setGlobals({
+      window: {
+        screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
+        close: closeSpy,
+      },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+        },
+        windows: {
+          create: vi.fn((_opts, cb?: (createdWindow?: unknown) => void) => {
+            cb?.(null);
+          }),
+        },
+      },
+    });
+
+    const callbackResult = await openStandalonePopupWindow();
+    expect(callbackResult.ok).toBe(false);
+    expect(callbackResult.error).toBeTruthy();
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
