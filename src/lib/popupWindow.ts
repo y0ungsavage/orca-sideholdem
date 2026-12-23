@@ -37,7 +37,7 @@ interface ChromeWindowsCreateOptions {
 interface ChromeLike {
   runtime?: {
     getURL?: (path: string) => string;
-    lastError?: { message?: string };
+    lastError?: unknown; // CHANGED
   };
   windows?: {
     create?: (
@@ -148,9 +148,16 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
         };
 
         const getLastErrorMessage = (): string | null => {
-          const lastError = chrome.runtime?.lastError;
-          if (!lastError) return null;
-          return lastError.message?.trim() ? lastError.message : '无法创建独立窗口';
+          // CHANGED: Treat unreadable or malformed runtime errors as creation failures.
+          try {
+            const lastError = chrome.runtime?.lastError;
+            if (!lastError) return null;
+            const { message } = lastError as { message?: unknown };
+            if (typeof message === 'string' && message.trim()) return message;
+          } catch {
+            // Reading an error or its message can fail if it uses a getter.
+          }
+          return '无法创建独立窗口';
         };
 
         const validateCreatedWindow = (createdWindow: unknown): string | null => {
@@ -171,7 +178,7 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
                 finish(validateCreatedWindow(createdWindow) ?? undefined);
               },
               (err: unknown) => {
-                finish(getErrorMessage(err, '无法创建独立窗口'));
+                finish(getLastErrorMessage() ?? getErrorMessage(err, '无法创建独立窗口')); // CHANGED
               }
             );
           }

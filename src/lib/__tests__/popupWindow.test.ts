@@ -308,6 +308,33 @@ describe('openStandalonePopupWindow', () => {
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
+  // CHANGED: Reproduce malformed lastError during asynchronous window creation.
+  it.each(['callback', 'promise'])('fails safely for a non-string lastError message (%s)', async (style) => {
+    const closeSpy = vi.fn();
+    const create = vi.fn((_opts, callback: (createdWindow: unknown) => void) => {
+      const createdWindow = { id: 9 };
+      if (style === 'promise') return Promise.resolve(createdWindow);
+      queueMicrotask(() => callback(createdWindow));
+    });
+
+    setGlobals({
+      window: { close: closeSpy },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+          lastError: { message: 42 },
+        },
+        windows: { create },
+      },
+    });
+
+    await expect(openStandalonePopupWindow()).resolves.toEqual({
+      ok: false,
+      error: '无法创建独立窗口',
+    });
+    expect(closeSpy).not.toHaveBeenCalled();
+  }, 1000);
+
   it('does NOT close side panel when chrome.windows.create resolves or calls back with null/undefined createdWindow', async () => {
     const closeSpy = vi.fn();
 
