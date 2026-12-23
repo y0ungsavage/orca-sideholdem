@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as engine from '../../engine'; // CHANGED
 import { createTable } from '../../engine';
 import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network';
 import { GUEST_JOIN_RETRY_INTERVAL_MS, useTableStore } from '../useTableStore';
@@ -433,5 +434,50 @@ describe('P2P reliability, retries, timeout teardown, and deduplication', () => 
     failNextSend = false;
     useTableStore.getState().startNextHand();
     expect(sendMock).toHaveBeenCalledTimes(2);
+  });
+
+  // CHANGED: A failed resync must allow the next identical broadcast snapshot.
+  it('retries an identical snapshot after a seated guest resync send rejects', async () => {
+    vi.useRealTimers();
+    const harness = createHarness();
+    useTableStore.setState({ localPlayerId: 'host-resync' });
+    const { createHostRoom, startNextHand } = useTableStore.getState();
+    createHostRoom({ roomCode: 'S5F6', roomFactory: harness.factory });
+    const joinRequest: ProtocolMessage = {
+      type: 'JOIN_REQUEST',
+      playerId: 'guest-resync',
+      playerName: 'Guest',
+    };
+    harness.emitJoin('peer-1');
+    harness.emitMsg(joinRequest, 'peer-1');
+    expect(harness.sendMock).toHaveBeenCalledTimes(1);
+
+    // Run the normal host sync without changing the snapshot payload.
+    const startHand = vi.spyOn(engine, 'startHand').mockImplementation((state) => state);
+    const onUnhandledRejection = vi.fn();
+    process.on('unhandledRejection', onUnhandledRejection);
+    try {
+      startNextHand();
+      expect(harness.sendMock).toHaveBeenCalledTimes(1);
+
+      harness.sendMock.mockRejectedValueOnce(new Error('resync datachannel closed'));
+      harness.emitMsg(joinRequest, 'peer-1');
+      expect(harness.sendMock).toHaveBeenCalledTimes(2);
+      const [failedSnapshot] = harness.sendMock.mock.calls[1];
+
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect.soft(onUnhandledRejection).not.toHaveBeenCalled();
+
+      startNextHand();
+      expect(harness.sendMock).toHaveBeenCalledTimes(3);
+      expect(harness.sendMock).toHaveBeenLastCalledWith({
+        ...failedSnapshot,
+        sentAt: expect.any(Number),
+        sequence: failedSnapshot.sequence + 1,
+      }, 'peer-1');
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection);
+      startHand.mockRestore();
+    }
   });
 });

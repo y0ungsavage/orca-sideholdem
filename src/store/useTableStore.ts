@@ -251,7 +251,7 @@ interface RuntimeContext {
   playerIdToPeer: Map<string, string>;
   pendingJoins: Map<string, PendingJoinPeer>;
   disconnectedMidHandIds: Set<string>;
-  lastSentSnapshotPayloadByPeer: Map<string, string>;
+  lastSentSnapshotPayloadByPeer: Map<string, { serialized: string }>; // CHANGED
   sessionGeneration: number;
   pendingLeavePromise: Promise<void> | null;
   hostPeerId: string | null;
@@ -613,7 +613,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       code,
       message,
       timestamp: Date.now(),
-    });
+    }).catch(() => {}); // CHANGED
   };
 
   const appendHandLogEntries = (entries: HandLogEntry[]) => {
@@ -1021,6 +1021,22 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     ).length,
   });
 
+  // CHANGED: Only the send that owns the current cache entry can evict it.
+  const sendStateSnapshot = (
+    transport: P2PTransport,
+    peerId: string,
+    message: Extract<ProtocolMessage, { type: 'STATE_SNAPSHOT' }>,
+    serialized: string
+  ) => {
+    const entry = { serialized };
+    runtime.lastSentSnapshotPayloadByPeer.set(peerId, entry);
+    void transport.sendToPeer(peerId, message).catch(() => {
+      if (runtime.lastSentSnapshotPayloadByPeer.get(peerId) === entry) {
+        runtime.lastSentSnapshotPayloadByPeer.delete(peerId);
+      }
+    });
+  };
+
   const syncAuthoritativeState = (nextState: GameState) => {
     runtime.authoritativeState = nextState;
     const { localPlayerId, mode, gameState: prevState } = get();
@@ -1055,7 +1071,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       for (const [peerId, peerPlayerId] of runtime.peerToPlayerId.entries()) {
         const snapshot = sanitizeStateForPlayer(nextState, peerPlayerId);
         const serialized = JSON.stringify({ state: snapshot, ritDeadlineAt });
-        if (runtime.lastSentSnapshotPayloadByPeer.get(peerId) === serialized) {
+        if (runtime.lastSentSnapshotPayloadByPeer.get(peerId)?.serialized === serialized) { // CHANGED
           continue;
         }
         pendingSends.push({ peerId, peerPlayerId, snapshot, serialized });
@@ -1063,26 +1079,15 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       if (pendingSends.length > 0) {
         const sequence = ++runtime.snapshotSequence;
-        const gen = runtime.sessionGeneration;
         for (const item of pendingSends) {
-          runtime.lastSentSnapshotPayloadByPeer.set(item.peerId, item.serialized);
-          void runtime.transport
-            .sendToPeer(item.peerId, {
-              type: 'STATE_SNAPSHOT',
-              viewerPlayerId: item.peerPlayerId,
-              state: item.snapshot,
-              sentAt,
-              sequence,
-              ritDeadlineAt,
-            })
-            .catch(() => {
-              if (
-                runtime.sessionGeneration === gen &&
-                runtime.lastSentSnapshotPayloadByPeer.get(item.peerId) === item.serialized
-              ) {
-                runtime.lastSentSnapshotPayloadByPeer.delete(item.peerId);
-              }
-            });
+          sendStateSnapshot(runtime.transport, item.peerId, { // CHANGED
+            type: 'STATE_SNAPSHOT',
+            viewerPlayerId: item.peerPlayerId,
+            state: item.snapshot,
+            sentAt,
+            sequence,
+            ritDeadlineAt,
+          }, item.serialized);
         }
       }
     }
@@ -1302,20 +1307,18 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           sendRoomNotice(peerId, 'error', 'PLAYER_MISMATCH', '玩家标识与当前连接不匹配');
           return;
         }
+        const transport = runtime.transport; // CHANGED
+        if (!transport) return; // CHANGED
         const snapshot = sanitizeStateForPlayer(authState, mappedPlayerId);
         const ritDeadlineAt = get().runItTwiceDeadlineAt ?? undefined;
-        runtime.lastSentSnapshotPayloadByPeer.set(
-          peerId,
-          JSON.stringify({ state: snapshot, ritDeadlineAt })
-        );
-        void runtime.transport?.sendToPeer(peerId, {
+        sendStateSnapshot(transport, peerId, { // CHANGED
           type: 'STATE_SNAPSHOT',
           viewerPlayerId: mappedPlayerId,
           state: snapshot,
           sentAt: Date.now(),
           sequence: ++runtime.snapshotSequence, // CHANGED
           ritDeadlineAt, // CHANGED
-        });
+        }, JSON.stringify({ state: snapshot, ritDeadlineAt }));
         return;
       }
 
@@ -1503,7 +1506,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           type: 'RIT_TIMING_REPLY',
           requestId: msg.requestId,
           remainingMs: Math.max(0, Math.floor(timeoutAt - performance.now())),
-        });
+        }).catch(() => {}); // CHANGED
       }
       return;
     }
@@ -1945,7 +1948,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             playerName: nickname,
           };
           if (targetPeerId) {
-            void transport.sendToPeer(targetPeerId, joinMsg);
+            void transport.sendToPeer(targetPeerId, joinMsg).catch(() => {}); // CHANGED
           } else {
             void transport.broadcast(joinMsg);
           }
@@ -2118,7 +2121,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 };
                 void transport.sendToPeer(peerId, {
                   type: 'RIT_TIMING_REQUEST', requestId: msg.sequence, handNumber, ritDeadlineAt: msg.ritDeadlineAt,
-                });
+                }).catch(() => {}); // CHANGED
               }
               recordTransitionLogsAndLedger(prevState, msg.state);
               notifyBlindLevelUpIfNeeded(prevState, msg.state);
@@ -2311,7 +2314,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           void runtime.transport.sendToPeer(runtime.hostPeerId, {
             type: 'START_HAND',
             requestedBy: localPlayerId,
-          });
+          }).catch(() => {}); // CHANGED
         }
         return;
       }
@@ -2346,7 +2349,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           playerId: localPlayerId,
           handNumber: gameState.handNumber,
           action,
-        });
+        }).catch(() => {}); // CHANGED
         return;
       }
 
@@ -2377,7 +2380,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
           type: 'REBUY_REQUEST',
           playerId: localPlayerId,
-        });
+        }).catch(() => {}); // CHANGED
         return;
       }
 
@@ -2408,7 +2411,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
           type: 'SHOW_CARDS_REQUEST',
           playerId: localPlayerId,
-        });
+        }).catch(() => {}); // CHANGED
         return;
       }
 
@@ -2436,7 +2439,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         void runtime.transport.sendToPeer(runtime.hostPeerId, {
           type: 'RABBIT_HUNT_REQUEST',
           playerId: localPlayerId,
-        });
+        }).catch(() => {}); // CHANGED
         return;
       }
 
@@ -2469,7 +2472,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           playerId: localPlayerId,
           handNumber: gameState.handNumber,
           runs,
-        });
+        }).catch(() => {}); // CHANGED
         return;
       }
 
@@ -2542,7 +2545,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           playerId: localPlayerId,
           emoteId,
           timestamp: now,
-        });
+        }).catch(() => {}); // CHANGED
       }
     },
 
