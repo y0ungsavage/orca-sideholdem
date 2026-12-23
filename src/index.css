@@ -630,17 +630,17 @@ body,
 
 @keyframes rit-winner-pop {
   0% {
-    transform: scale(0.72) translateY(4px);
+    transform: translateY(4px); /* CHANGED */
     opacity: 0;
     box-shadow: 0 0 0 rgba(251, 191, 36, 0);
   }
   55% {
-    transform: scale(1.07) translateY(-1px);
+    transform: translateY(0); /* CHANGED */
     opacity: 1;
     box-shadow: 0 0 14px rgba(251, 191, 36, 0.72);
   }
   100% {
-    transform: scale(1) translateY(0);
+    transform: translateY(0); /* CHANGED */
     opacity: 1;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }

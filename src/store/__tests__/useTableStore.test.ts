@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEGENDARY_BOT_PROFILES, createTable } from '../../engine'; // CHANGED
 import * as engine from '../../engine';
+import { setLocale, t } from '../../i18n'; // CHANGED
 import { sanitizeStateForPlayer, type ProtocolMessage, type TrysteroRoomFactory } from '../../network'; // CHANGED
 import {
   EMOTE_COOLDOWN_MS,
@@ -93,6 +94,7 @@ describe('useTableStore', () => {
 
   afterEach(() => {
     useTableStore.getState().leaveTable();
+    setLocale('zh-CN', { persist: false }); // CHANGED
     vi.useRealTimers();
   });
 
@@ -497,9 +499,10 @@ describe('useTableStore', () => {
 
     // CHANGED: A notice still arrives from the pinned host.
     hostSend({
-      type: 'ROOM_NOTICE', level: 'info', code: 'WELCOME', message: 'Host notice', timestamp: 100,
+      type: 'ROOM_NOTICE', level: 'warning', code: 'STALE_HAND', message: 'Host notice', timestamp: 100, // CHANGED
     }, 'guest-peer');
-    expect(useTableStore.getState().notices.some((n) => n.message === 'Host notice')).toBe(true);
+    expect(useTableStore.getState().notices.at(-1)?.message).toBe(t('notice.staleHand')); // CHANGED
+    const notices = useTableStore.getState().notices; // CHANGED
 
     // Spoofer sends fake snapshot & fake notice -> strictly ignored
     spooferSend(makeSnapshot('guest-me', 777), 'guest-peer');
@@ -514,7 +517,7 @@ describe('useTableStore', () => {
       'guest-peer'
     );
     expect(useTableStore.getState().gameState?.handNumber).toBe(1);
-    expect(useTableStore.getState().notices.some((n) => n.message === '恶意提示')).toBe(false);
+    expect(useTableStore.getState().notices).toBe(notices); // CHANGED
 
     // Actions and rebuy requests only go to pinned real-host, never spoofer
     useTableStore.getState().performAction({ type: 'fold' });
@@ -1213,6 +1216,31 @@ describe('useTableStore', () => {
       'guest-peer'
     );
     expect(useTableStore.getState().gameState).toEqual(state);
+  });
+
+  // CHANGED: Exercise the guest subscription with legacy host-localized notice text.
+  it('translates Chinese host notices into the English guest locale', () => {
+    setLocale('en', { persist: false });
+    const net = createSimulatedNetwork();
+    const hostRoom = net.makeFactory('host-peer')({ appId: 'test' }, 'side-holdem-v1-Q234');
+    const [hostSend] = hostRoom.makeAction<ProtocolMessage>('sh-msg-v1');
+    useTableStore.getState().joinGuestRoom('Q234', { roomFactory: net.makeFactory('guest-peer') });
+    net.connectPeers('host-peer', 'guest-peer');
+
+    const cases = [
+      ['QUEUED_FOR_NEXT_HAND', 'notice.queuedNextHand', 'notice.queuedNextHand'],
+      ['RIT_VOTE_REJECTED', 'notice.cannotRitVote', 'notice.cannotRitVote'],
+      ['FUTURE_CODE', 'notice.invalidJoin', 'notice.hostNotice'],
+    ] as const;
+    for (const [code, hostKey, guestKey] of cases) {
+      hostSend({
+        type: 'ROOM_NOTICE', level: 'info', code,
+        message: t(hostKey, undefined, 'zh-CN'), timestamp: Date.now(),
+      }, 'guest-peer');
+      const message = useTableStore.getState().notices.at(-1)?.message;
+      expect(message).toBe(t(guestKey));
+      expect(/\p{Script=Han}/u.test(message ?? '')).toBe(false);
+    }
   });
 
   it('disables sendEmote in solo mode while keeping it active in P2P host and guest modes', () => {

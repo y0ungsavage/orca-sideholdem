@@ -302,6 +302,7 @@ export const zh = {
   'notice.playerOffline': '{name} 已离线',
   'notice.enterRoomCode': '请输入 4 位房间号',
   'notice.notConnectedHost': '未连接到房主',
+  'notice.hostNotice': '房主发送了一条房间提示', // CHANGED
   'notice.invalidAction': '操作无效',
 
   // Tutorial View

@@ -36,7 +36,7 @@ import {
   type RoomNoticeLevel,
   type TrysteroRoomFactory,
 } from '../network';
-import { getLocale, t } from '../i18n';
+import { getLocale, t, type TranslationKey } from '../i18n'; // CHANGED
 import { getPhaseLabel } from '../lib/phaseLabels';
 import { readStored, writeStored } from '../lib/storage';
 import {
@@ -573,10 +573,32 @@ function sanitizePlayerName(rawName: unknown, peerId: string): string {
   return cleaned || t('common.playerWithId', { id: peerId.slice(0, 4) });
 }
 
-function resolveEffectiveNickname(raw: string, fallbackKey: 'common.player' | 'common.host' | 'common.guest'): string {
+// CHANGED: Older hosts still send localized text, so resolve their stable codes on the receiving client.
+const ROOM_NOTICE_KEYS = new Map<string, TranslationKey>([
+  ['DUPLICATE_PLAYER', 'notice.duplicatePlayerRetry'],
+  ['INVALID_SEAT', 'notice.invalidSeat'],
+  ['SEAT_OCCUPIED', 'notice.seatOccupied'],
+  ['ROOM_FULL', 'notice.roomFull'],
+  ['JOIN_FAILED', 'notice.joinFailed'],
+  ['INVALID_JOIN', 'notice.invalidJoin'],
+  ['PLAYER_MISMATCH', 'notice.identityFailed'],
+  ['QUEUED_FOR_NEXT_HAND', 'notice.queuedNextHand'],
+  ['UNAUTHORIZED', 'notice.unauthorized'],
+  ['STALE_HAND', 'notice.staleHand'],
+  ['ILLEGAL_ACTION', 'notice.illegalAction'],
+  ['TOURNAMENT_NO_REBUY', 'notice.tournamentNoRebuy'],
+  ['REBUY_REJECTED', 'notice.cannotRebuy'],
+  ['START_HAND_FAILED', 'notice.cannotStartHand'],
+  ['SHOW_CARDS_REJECTED', 'notice.cannotShowCards'],
+  ['RABBIT_HUNT_REJECTED', 'notice.cannotRabbitHunt'],
+  ['STALE_RIT_VOTE', 'notice.staleRitVote'],
+  ['RIT_VOTE_REJECTED', 'notice.cannotRitVote'],
+]);
+
+function resolveEffectiveNickname(raw: string): string { // CHANGED
   const trimmed = raw.trim();
   if (!trimmed || (trimmed === DEFAULT_SETTINGS.nickname && getLocale() === 'en')) {
-    return t(fallbackKey);
+    return t('common.player'); // CHANGED
   }
   return trimmed;
 }
@@ -1447,7 +1469,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         return;
       }
       if (authState.config.mode === 'tournament') {
-        sendRoomNotice(peerId, 'warning', 'REBUY_REJECTED', t('notice.tournamentNoRebuy'));
+        sendRoomNotice(peerId, 'warning', 'TOURNAMENT_NO_REBUY', t('notice.tournamentNoRebuy')); // CHANGED
         return;
       }
       try {
@@ -1773,7 +1795,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       const { settings, localPlayerId } = get();
       const config = buildConfigFromSettings(settings);
-      const nickname = resolveEffectiveNickname(settings.nickname, 'common.player');
+      const nickname = resolveEffectiveNickname(settings.nickname); // CHANGED
 
       const initialTable = createTable({
         config,
@@ -1819,7 +1841,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       const { settings, localPlayerId } = get();
       const config = buildConfigFromSettings(settings);
-      const nickname = resolveEffectiveNickname(settings.nickname, 'common.host');
+      const nickname = resolveEffectiveNickname(settings.nickname); // CHANGED
       const roomCode = normalizeRoomCode(options?.roomCode ?? generateRoomCode());
 
       const beginHostSession = () => {
@@ -1944,7 +1966,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       cleanupRuntime();
       const myGeneration = runtime.sessionGeneration;
       const { settings, localPlayerId } = get();
-      const nickname = resolveEffectiveNickname(settings.nickname, 'common.guest');
+      const nickname = resolveEffectiveNickname(settings.nickname); // CHANGED
 
       const beginGuestSession = () => {
         if (runtime.sessionGeneration !== myGeneration) return;
@@ -2180,7 +2202,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
                 runtime.hostPeerId ??= peerId;
                 set({ connectionPhase: 'waiting_for_host', connectionError: null });
               }
-              pushNotice(msg.level, msg.message);
+              pushNotice(msg.level, t(ROOM_NOTICE_KEYS.get(msg.code) ?? 'notice.hostNotice')); // CHANGED
             } else if (msg.type === 'TABLE_EMOTE' && peerId === runtime.hostPeerId) {
               applyEmoteBubble(msg.playerId, msg.emoteId, Date.now());
             }
@@ -2270,7 +2292,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       runtime.lastLoggedActionKey = null;
 
       const config = buildConfigFromSettings(settings);
-      const nickname = resolveEffectiveNickname(settings.nickname, 'common.host');
+      const nickname = resolveEffectiveNickname(settings.nickname); // CHANGED
       const prevPlayers = runtime.authoritativeState?.players ?? [];
       const players: Array<{
         id: string;

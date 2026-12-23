@@ -304,6 +304,7 @@ export const en: Record<TranslationKey, string> = {
   'notice.playerOffline': '{name} went offline',
   'notice.enterRoomCode': 'Please enter a 4-character room code',
   'notice.notConnectedHost': 'Not connected to host',
+  'notice.hostNotice': 'The host sent a room notice', // CHANGED
   'notice.invalidAction': 'Invalid action',
 
   // Tutorial View
