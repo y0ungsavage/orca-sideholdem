@@ -116,19 +116,22 @@ function WinnerBadge({
   prefix,
   summary,
   variant,
+  locale,
   t,
 }: {
   prefix?: string;
   summary: WinnerBannerSummary;
   variant: 'single' | 'primary' | 'secondary';
+  locale: Locale;
   t: ReturnType<typeof useLocale>['t'];
 }) {
+  const ritSizeClass = locale === 'en' ? 'px-2 text-[10px]' : 'px-2.5 text-[11px]';
   const containerClass =
     variant === 'single'
       ? 'mt-0.5 flex max-w-[min(178px,100%)] items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/60 bg-slate-950/90 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 shadow-md'
       : variant === 'primary'
-        ? 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-px text-[11px] font-bold leading-[14px] text-amber-300 shadow-md' // CHANGED
-        : 'animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 px-2.5 py-px text-[11px] font-bold leading-[14px] text-amber-200 shadow-md'; // CHANGED
+        ? `animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 ${ritSizeClass} py-px font-bold leading-[14px] text-amber-300 shadow-md` // CHANGED
+        : `animate-rit-winner-pop flex max-w-full items-center overflow-hidden whitespace-nowrap rounded-full border border-amber-400/70 bg-slate-950/90 ${ritSizeClass} py-px font-bold leading-[14px] text-amber-200 shadow-md`; // CHANGED
 
   const handRankClass =
     variant === 'secondary'
@@ -699,6 +702,7 @@ export function PlayerList() {
                         prefix={t('winner.board1Prefix')}
                         summary={winnerBanner}
                         variant="primary"
+                        locale={locale}
                         t={t}
                       />
                     )}
@@ -707,12 +711,13 @@ export function PlayerList() {
                         prefix={t('winner.board2Prefix')}
                         summary={secondWinnerBanner}
                         variant="secondary"
+                        locale={locale}
                         t={t}
                       />
                     )}
                   </div>
                 ) : winnerBanner ? (
-                  <WinnerBadge summary={winnerBanner} variant="single" t={t} />
+                  <WinnerBadge summary={winnerBanner} variant="single" locale={locale} t={t} />
                 ) : null}
 
                 {/* Squid Game Settlement Line */}

@@ -41,10 +41,10 @@ export const en: Record<TranslationKey, string> = {
   'hand.nutFlush': 'Nut Flush',
 
   // Winner Summaries & RIT Capsules
-  'winner.multiPot': 'Multi-Pot',
+  'winner.multiPot': 'Multi',
   'winner.split': 'Split',
-  'winner.etcSuffix': ' +',
-  'winner.totalPrefix': 'Total ',
+  'winner.etcSuffix': '+',
+  'winner.totalPrefix': 'Tot ',
   'winner.board1Prefix': 'B1',
   'winner.board2Prefix': 'B2',
   'winner.board1Label': 'Board 1',

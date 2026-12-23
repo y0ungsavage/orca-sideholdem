@@ -19,8 +19,16 @@ const DICTIONARIES: Record<Locale, Record<TranslationKey, string>> = {
   en,
 };
 
+function syncDocumentLang(locale: Locale): void {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.lang = locale;
+  }
+}
+
 let currentLocale: Locale = DEFAULT_LOCALE;
 const listeners = new Set<() => void>();
+
+syncDocumentLang(currentLocale);
 
 export function normalizeLocale(value: unknown): Locale {
   return value === 'en' ? 'en' : 'zh-CN';
@@ -47,6 +55,7 @@ export function setLocale(next: Locale, options?: { persist?: boolean }): void {
   const normalized = normalizeLocale(next);
   const changed = normalized !== currentLocale;
   currentLocale = normalized;
+  syncDocumentLang(normalized);
   if (changed) {
     notifyListeners();
   }
@@ -58,8 +67,10 @@ export function setLocale(next: Locale, options?: { persist?: boolean }): void {
 export async function hydrateLocale(): Promise<Locale> {
   const stored = await readStored<unknown>(LOCALE_STORAGE_KEY);
   const normalized = normalizeLocale(stored);
-  if (normalized !== currentLocale) {
-    currentLocale = normalized;
+  const changed = normalized !== currentLocale;
+  currentLocale = normalized;
+  syncDocumentLang(normalized);
+  if (changed) {
     notifyListeners();
   }
   return normalized;

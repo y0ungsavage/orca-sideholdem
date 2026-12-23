@@ -15,6 +15,7 @@ import {
   type PlayerActionInput,
 } from '../engine';
 import { getLocale, t, useLocale } from '../i18n';
+import { localizeCoachAdvice } from '../lib/coachAdviceLabels';
 import { getPhaseLabel } from '../lib/phaseLabels';
 import { AllInHoverSparks, AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView } from './CardView';
@@ -316,6 +317,8 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
 
   const activeOpponent = sandboxState.players.find((p) => p.id === sandboxState.activePlayerId);
 
+  const localizedCoachAdvice = coachAdvice ? localizeCoachAdvice(coachAdvice, locale) : null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Compact Variant Switcher + Hand Counter */}
@@ -593,7 +596,7 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
       <footer className="shrink-0 border-t border-emerald-900/40 bg-slate-950/95 px-2.5 py-2 backdrop-blur-md">
         <div className="space-y-1.5">
           {/* Sleek Apple Frosted-Glass AI Coach Card (when asked on Hero's turn) */}
-          {coachAdvice && isHeroTurn && (
+          {localizedCoachAdvice && isHeroTurn && (
             <div
               role="region"
               aria-label={t('sandbox.coachRegionAria')}
@@ -603,16 +606,16 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                   <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
-                    {t('sandbox.equityApprox', { pct: coachAdvice.equityPercent })}
+                    {t('sandbox.equityApprox', { pct: localizedCoachAdvice.equityPercent })}
                   </span>
                   <span className="truncate rounded-full border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-slate-100">
-                    {coachAdvice.handLabel}
+                    {localizedCoachAdvice.handLabel}
                   </span>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
                   <span className="rounded-full border border-amber-400/55 bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
-                    {t('sandbox.coachRecommend', { action: coachAdvice.actionLabel })}
+                    {t('sandbox.coachRecommend', { action: localizedCoachAdvice.actionLabel })}
                   </span>
                   <button
                     type="button"
@@ -624,7 +627,9 @@ export function TutorialSandbox({ onHandCompleted }: TutorialSandboxProps) {
                   </button>
                 </div>
               </div>
-              <p className="mt-1 text-[11px] leading-snug text-slate-100">{coachAdvice.reason}</p>
+              <p className="mt-1 text-[11px] leading-snug text-slate-100">
+                {localizedCoachAdvice.reason}
+              </p>
             </div>
           )}
 

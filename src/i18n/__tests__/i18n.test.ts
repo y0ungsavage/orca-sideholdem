@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Card, PlayerState, SanitizedGameState, ShowdownResult } from '../../engine/types';
 import { buildWinnerSummary, translateHandName } from '../../lib/handRankLabels';
+import { localizeCoachAdvice } from '../../lib/coachAdviceLabels';
 import { getPhaseLabel } from '../../lib/phaseLabels';
 import { buildNetworkError } from '../../network';
 import * as tableStore from '../../store/useTableStore';
@@ -415,5 +416,153 @@ describe('UI locale switching (zero leftover Chinese in English mode)', () => {
     expect(html).toContain('Board 1');
     expect(html).toContain('Board 2');
     expect(CJK_RE.test(html)).toBe(false);
+  });
+
+  it('uses compact English RIT labels (Multi, Split, Tot) to prevent 214px capsule overflow', () => {
+    setLocale('en', { persist: false });
+    const players = [
+      makePlayer({ id: 'p0', name: 'ABCDEFGHIJKLMNOP', seatIndex: 0 }),
+      makePlayer({ id: 'p1', name: 'Villain', seatIndex: 1 }),
+      makePlayer({ id: 'p2', name: 'Carol', seatIndex: 2 }),
+    ];
+    const multiPotResult: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p0', holeCards: [c('A', 'spades'), c('K', 'spades')], handName: 'Royal Flush', handDescription: '', bestFiveCards: [] },
+        { playerId: 'p1', holeCards: [c('Q', 'spades'), c('J', 'spades')], handName: 'Straight Flush', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: 5_000_000, winnerIds: ['p0'], payouts: { p0: 5_000_000 } },
+        { potId: 'side-1', potAmount: 4_999_999, winnerIds: ['p1'], payouts: { p1: 4_999_999 } },
+      ],
+      totalPayouts: { p0: 5_000_000, p1: 4_999_999 },
+    };
+    const oddSplitResult: ShowdownResult = {
+      endedByFold: false,
+      handResults: [
+        { playerId: 'p0', holeCards: [c('A', 'spades'), c('K', 'spades')], handName: 'Straight Flush', handDescription: '', bestFiveCards: [] },
+        { playerId: 'p1', holeCards: [c('Q', 'hearts'), c('J', 'hearts')], handName: 'Straight Flush', handDescription: '', bestFiveCards: [] },
+      ],
+      potPayouts: [
+        { potId: 'main', potAmount: 9_999_999, winnerIds: ['p0', 'p1'], payouts: { p0: 5_000_000, p1: 4_999_999 } },
+      ],
+      totalPayouts: { p0: 5_000_000, p1: 4_999_999 },
+    };
+
+    const summary = buildWinnerSummary(multiPotResult, players, 'en');
+    expect(summary?.names).toBe('Multi');
+    expect(summary?.handNameZh).toBe('Royal Flush+');
+
+    vi.spyOn(tableStore, 'useTableStore').mockImplementation(((
+      selector: (s: unknown) => unknown
+    ) =>
+      selector({
+        gameState: makeState({
+          players,
+          secondBoard: [
+            c('A', 'clubs'),
+            c('K', 'diamonds'),
+            c('3', 'hearts'),
+            c('4', 'spades'),
+            c('5', 'clubs'),
+          ],
+          showdownResult: multiPotResult,
+          secondShowdownResult: oddSplitResult,
+        }),
+        dealSeq: 1,
+        localPlayerId: 'p0',
+        mode: 'solo',
+        hostOffline: false,
+        connectionPhase: null,
+        activeEmotes: {},
+        turnDeadlineAt: null,
+        runItTwiceDeadlineAt: null,
+        submitRunItTwiceVote: vi.fn(),
+      })) as typeof tableStore.useTableStore);
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        TableChoreographyContext.Provider,
+        { value: makeChoreography() },
+        React.createElement(PlayerList)
+      )
+    );
+    expect(html).toContain('B1 Multi');
+    expect(html).toContain('Royal Flush+');
+    expect(html).toContain('B2 Split');
+    expect(html).toContain('Tot 9,999,999');
+    expect(html).toContain('text-[10px]');
+    expect(CJK_RE.test(html)).toBe(false);
+  });
+
+  it('localizes AI Coach advice cleanly in English with zero CJK leakage', () => {
+    const preflopAdvice = {
+      recommendedAction: { type: 'raise' as const, amount: 60 },
+      actionLabel: '加注至 60',
+      equityPercent: 68,
+      handLabel: '同花 A 高牌',
+      reason: '持有同花 A 高牌，在后位胜率领先（约 68%），主动加注可夺取底池主动权。',
+    };
+    const enPreflop = localizeCoachAdvice(preflopAdvice, 'en');
+    expect(enPreflop.actionLabel).toBe('Raise 60');
+    expect(enPreflop.handLabel).toBe('Suited Ace-High');
+    expect(enPreflop.reason).toContain('Suited Ace-High');
+    expect(enPreflop.reason).toContain('68%');
+    expect(CJK_RE.test(JSON.stringify(enPreflop))).toBe(false);
+
+    const postflopAdvice = {
+      recommendedAction: { type: 'call' as const },
+      actionLabel: '跟注 120',
+      equityPercent: 54,
+      handLabel: '顶对+同花听牌',
+      reason: '持有顶对+同花听牌胜率约 54%且带强力听牌，跟注 120 符合底池赔率。',
+    };
+    const enPostflop = localizeCoachAdvice(postflopAdvice, 'en');
+    expect(enPostflop.actionLabel).toBe('Call 120');
+    expect(enPostflop.handLabel).toBe('Top Pair + Flush Draw');
+    expect(enPostflop.reason).toContain('strong draw');
+    expect(CJK_RE.test(JSON.stringify(enPostflop))).toBe(false);
+
+    // Chinese mode keeps original advice unchanged
+    expect(localizeCoachAdvice(preflopAdvice, 'zh-CN')).toBe(preflopAdvice);
+  });
+
+  it('syncs document.documentElement.lang when setLocale and hydrateLocale run', async () => {
+    const originalDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const mockDoc = { documentElement: { lang: 'zh-CN' } };
+    Object.defineProperty(globalThis, 'document', {
+      value: mockDoc,
+      configurable: true,
+      writable: true,
+    });
+    const lsMap = new Map<string, string>();
+    Reflect.deleteProperty(globalThis, 'chrome');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (k: string) => lsMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          lsMap.set(k, v);
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      setLocale('en');
+      expect(mockDoc.documentElement.lang).toBe('en');
+
+      setLocale('zh-CN', { persist: false });
+      expect(mockDoc.documentElement.lang).toBe('zh-CN');
+
+      await hydrateLocale();
+      expect(mockDoc.documentElement.lang).toBe('en');
+    } finally {
+      if (originalDoc) {
+        Object.defineProperty(globalThis, 'document', originalDoc);
+      } else {
+        Reflect.deleteProperty(globalThis, 'document');
+      }
+    }
   });
 });

@@ -68,8 +68,12 @@ interface NicknameFieldProps {
   onChange: (value: string) => void;
 }
 
+const DEFAULT_NICKNAME_ZH = '玩家';
+
 function NicknameField({ id, value, onChange }: NicknameFieldProps) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const displayValue =
+    locale === 'en' && value.trim() === DEFAULT_NICKNAME_ZH ? t('common.player') : value;
   return (
     <div>
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-200">
@@ -79,7 +83,7 @@ function NicknameField({ id, value, onChange }: NicknameFieldProps) {
         id={id}
         type="text"
         maxLength={16}
-        value={value}
+        value={displayValue}
         onChange={(e) => onChange(e.target.value)}
         placeholder={t('lobby.nicknamePlaceholder')}
         className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
