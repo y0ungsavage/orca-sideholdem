@@ -1,197 +1,130 @@
-# SideHoldem
-
-**Zero-server, open-source P2P Texas Hold'em that lives right in your browser's side panel.**
-
-`Manifest V3` · `React 18` · `TypeScript (Strict Mode)` · `Vite` · `Tailwind CSS` · `Zustand` · `WebRTC P2P` · `Vitest`
-
-> ### Play-money points only — purely for fun, zero real money involved.
->
-> Every chip on the table is a virtual point. SideHoldem has **no deposits, withdrawals, purchases, or cash-out** of any kind, and the points you win are worth exactly nothing in the real world. Think of it as a cozy card table for learning, tinkering, and friendly games.
+<h1 align="center">SideHoldem</h1>
 
 <p align="center">
-  <img src="./docs/showcase.gif" alt="SideHoldem v0.6.5 live side-panel gameplay showcase — all-in Run It Twice negotiation, best-5 winning hand highlights, and 3D chip flights" width="760" /><br />
-  <sub><b>Live side-panel gameplay — all-in Run It Twice negotiation, best-5 winning hand highlights, and 3D chip flights</b></sub>
+  <b>Texas Hold'em in your browser's side panel.</b><br />
+  No servers, no sign-up, no real money. Just deal in.
 </p>
 
----
+<p align="center">
+  <img src="./docs/showcase.gif" alt="SideHoldem gameplay: all-in Run It Twice vote, best-five winning card highlights, and chips flying to the winner" width="760" />
+</p>
 
-## Highlights
+<p align="center">
+  <a href="https://github.com/y0ungsavage/side-holdem/releases/latest"><b>Download</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#development">Development</a>
+</p>
 
-### Zero-Server Side-Panel Poker
-Runs right in the **Chrome & Edge Side Panel** at a tidy `360px–420px`, so your poker table sits beside whatever else you're doing. No backend, no tracking, no ads — just you, the felt, and a few friends if you feel like it.
-
-### Classic Felt & Tactile Polish
-Apple-minimalist meets micro-pixel in the main menu, complete with a looping pixel-card waterfall. On the table you get a deep-emerald oval felt, classic **3D SVG casino clay chips** with directional push-out animation, **All-in hover sparks** and a table shockwave VFX, a **zero-spoiler all-in runout reveal mask** (keeping payouts and bust-outs hidden until the River finishes flipping), **best-5 winning card golden highlights** (dimming non-participating cards, with full multi-winner split/side-pot union), winning **hand-rank badges** across both single and dual boards, **3D pot-award chip flights** soaring to the winners, crisp **elimination VFX**, and a champion **trophy jump with green confetti** when you take down a tournament.
-
-### Standard & Short Deck 6+
-- **Standard Hold'em** — full 52-card deck, 5–9 players.
-- **Short Deck 6+** — 36-card deck with 2–5 removed, 3–9 players, `A-6-7-8-9` counts as a straight, and `Flush > Full House`.
-
-### Deep-Stack Tournament, Cash & Squid Game
-- **Tournaments** — 100BB / 200BB / 250BB deep stacks with blind escalation every 10 hands and freezeout-style elimination until one champion remains.
-- **Cash tables** — no blind increases, and Rebuy lets broke players top up between hands.
-- **Squid Game (Stand-Up)** — optional mode where winning the main pot earns a safety spot; the last player without one pays `2×BB` to each safe player.
-- **Run It Twice** — live all-in popup negotiation whenever players are all-in before the River (unanimous agreement required; 10s countdown in P2P defaulting to once; background AI negotiation in solo/mixed tables), a dimmed shared prefix on Board 2, and staged per-board winner reveals that settle cleanly to the last point.
-
-### 8 Legendary Shark AI Pros
-Pick a table and you might run into **Phil Ivey**, **Tom Dwan**, **Daniel Negreanu**, **Phil Hellmuth**, **Doyle Brunson**, **Patrik Antonius**, **Fedor Holz**, or **Stu Ungar**. They play position-aware poker with Monte Carlo equity, pot odds, C-Bets, and semi-bluffs — all decided in **under 1.5ms**, with zero card peeking.
-
-### PokerNow-Grade Table Comforts
-- **Pure Web Audio sounds** — deal, check knock, chip clink, and turn chime, all synthesized on the fly with a mute toggle.
-- **Hand Log & net-zero Session Ledger** — a crisp glass drawer with the full action history, table-wide net-zero accounting, and one-click copy.
-- **Pre-Action** — queue `Auto Check/Fold` or `Auto Call` when it isn't your turn.
-- **Manual `Next Hand` progression** — review every showdown, best-5 highlight, and hand log at your own pace before dealing the next hand.
-- **P2P-only 25s turn countdown** — keeps online games moving; single-player stays relaxed with no timer.
-- **Show / Muck & Rabbit Hunt** — `Show Cards` is P2P-only so you can flash a bluff to friends while keeping solo tables clean, and `Rabbit Hunt` lets you peek at the runout you never got to see.
-- **Quick seat emote bubbles (P2P)** — six friendly one-tap emotes with a short cooldown for online rooms, keeping solo tables distraction-free.
-- **Hover-peek Hand Rankings** — a translucent cheat sheet that flips automatically for Short Deck 6+.
-
-### 3-Stage Interactive Poker Academy (V6.1)
-Learn without leaving the lobby: a clean **hand-rankings refresher**, a **4-question lightning quiz** with golden best-five highlights, and **3 progressive practice lessons** featuring a live hand-strength badge and gentle, error-correcting coaching.
-
-### Peer-to-Peer Multiplayer
-Powered by **`trystero/nostr`** over WebRTC. Share a **4-character room code**, let the host-authoritative engine deal and settle everything, and rest easy thanks to per-peer anti-peek hole-card redaction. The MV3 extension asks for only two permissions: `sidePanel` and `storage`.
+> **Play-money only.** Every chip is a virtual point. There are no deposits, purchases, withdrawals, or cash-out, and points are worth nothing outside the game.
 
 ---
 
-## Quick Start
+## Install
 
-### Option 1 (Recommended): 30-Second Install — No Node.js Needed!
+**No Node.js needed. About 30 seconds.**
 
-1. Download the latest `side-holdem-v*.zip` from [GitHub Releases](https://github.com/y0ungsavage/side-holdem/releases/latest) and unzip it.
-2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode** (top right).
-3. Click **Load unpacked**, select the unzipped folder, and click the **SideHoldem** icon in your toolbar to deal!
+1. Download the latest `side-holdem-v*.zip` from [Releases](https://github.com/y0ungsavage/side-holdem/releases/latest) and unzip it.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked**, pick the unzipped folder, then click the SideHoldem icon in your toolbar.
 
-### Option 2: Build from Source (For Developers)
+Works in Chrome and Edge. The extension asks for two permissions only: `sidePanel` and `storage`.
 
-**You'll need:** Node.js 18+ (current LTS recommended), npm, and Chrome or Edge with Side Panel support.
+## Features
+
+### Play your way
+- **Solo vs AI.** Fully offline. Empty seats fill with eight AI pros modeled on poker legends (Ivey, Dwan, Negreanu, Hellmuth, and more). They read position, pot odds, and equity, and they never peek at your cards.
+- **Play with friends.** Create a room, share the 4-character code, and you're in. No accounts.
+- **Side panel or pop-out window.** Play docked beside your tabs, or pop the table out into a centered window and dock it back with one click.
+- **English or Chinese.** Switch language any time in Settings.
+
+### Formats
+- **Standard Hold'em** (52 cards, 5–9 players) or **Short Deck 6+** (36 cards, 3–9 players; `A-6-7-8-9` is a straight and a flush beats a full house).
+- **Tournament** with deep stacks and blinds rising every 10 hands, or **Cash** with rebuys between hands.
+- **Squid Game** side mode: win a pot to earn a safe token; the last player without one pays every safe player `2×BB`.
+
+### At the table
+- **Run It Twice by vote.** When players are all-in with cards still to come, everyone involved votes. The board runs twice only if all agree.
+- **No spoilers.** Payouts, winner banners, and eliminations wait until the last card has finished flipping.
+- **See why you won.** At showdown the winning five cards light up, unused cards dim, and the hand name appears for each board.
+- **Readable at 360px.** Large dual boards, a high-contrast pot, and banners that never cover seats or buttons.
+- **Table comforts.** Pre-action buttons, a hand log with a net-zero session ledger, a hand-rankings cheat sheet, rabbit hunt, and synthesized sound with a mute toggle.
+- **Online extras.** A 25-second turn timer, show cards, and quick emotes, all limited to multiplayer so solo tables stay calm.
+
+### Learn as you go
+A built-in **Poker Academy** walks you through hand rankings, a short quiz, and three practice hands with a coach that explains each decision.
+
+## How it works
+
+**Zero backend.** Solo games run entirely in your browser. Multiplayer uses WebRTC peer-to-peer connections via [`trystero`](https://github.com/dmotz/trystero); public Nostr relays are used only to help peers find each other.
+
+**Host-authoritative.** The host holds the deck and full game state. Guests send actions; the host validates them and sends each player a snapshot with opponents' hole cards and the deck stripped out. If a guest drops mid-hand, an AI takes their seat so the game keeps going.
+
+**Clear connection errors.** If joining fails, SideHoldem tells you why (relay unreachable, room not found, peer connection blocked, or host disconnected) and offers a one-click retry.
+
+> Strict corporate firewalls and some VPNs block direct peer-to-peer traffic. If you can't connect, try turning the VPN off or switching to a network that allows UDP.
+
+**Pure engine.** `src/engine/` is plain TypeScript with no React, DOM, Chrome, or network imports. It handles side pots, short all-ins (TDA-style reopening rules), Short Deck rankings, and point conservation, and runs the same in Node, the browser, and tests.
+
+<details>
+<summary><b>Project layout</b></summary>
+
+```text
+side-holdem/
+├── docs/showcase.gif          # README demo
+├── public/
+│   ├── manifest.json          # MV3 manifest: sidePanel + storage only
+│   ├── background.js          # Opens the side panel; creates and focuses the pop-out window
+│   └── icons/
+└── src/
+    ├── engine/                # Pure TS rules engine, evaluator, side pots, AI
+    ├── network/               # WebRTC rooms and per-player state redaction
+    ├── store/                 # Zustand game store, P2P sync, timers
+    ├── i18n/                  # English and Chinese dictionaries
+    ├── lib/                   # Storage, pop-out window, hand-rank labels
+    ├── audio/                 # Web Audio sound synthesis
+    └── components/            # Lobby, table, cards, chips, academy, modals
+```
+
+</details>
+
+## Development
+
+**Requirements:** Node.js 18+ and npm.
 
 ```bash
 git clone https://github.com/y0ungsavage/side-holdem.git
 cd side-holdem
 npm install
-npm run build
+npm run build      # outputs the extension to dist/
 ```
 
-Then load the extension:
+Load `dist/` with **Load unpacked**. After pulling changes, rebuild and click **Reload** on the extension card.
 
-1. Open `chrome://extensions` or `edge://extensions`.
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and select the `dist/` folder in the project root.
-4. Click the SideHoldem icon in the toolbar (or pick it from the side-panel list) and the table slides right in.
-
-> `dist/` is a build artifact and is gitignored, so run `npm run build` again after pulling changes, then refresh the extension.
-
-### Your First Hand
-Enter a nickname, choose your table size and blind preset, then pick how you want to play:
-
-| Mode | What it does |
+| Command | What it does |
 | --- | --- |
-| **Play vs AI** | Fully offline table — empty seats are filled by the shark roster, with zero network traffic. |
-| **Create Room** | Generates a 4-character room code; the host runs the authoritative game and can fill empty seats with AI until friends join. |
-| **Join Room** | Enter a 4-character room code. If a hand is in progress, you'll queue up and take a seat before the next one starts. |
+| `npm run dev` | Vite dev server for UI work (storage falls back to `localStorage`) |
+| `npm run typecheck` | Strict TypeScript check |
+| `npm test` | Vitest suite: 281 tests across 27 files |
+| `npm run build` | Production build into `dist/` |
 
-**Stakes & formats**
+Chrome APIs such as `chrome.sidePanel` and `chrome.windows` only work in a loaded extension, so test those from `dist/`.
 
-- **Format** — Tournament (deep stacks, blinds up every 10 hands, last one standing) or Cash Table (no blind increases, Rebuy between hands).
-- **Deck** — Standard (52 cards, 5–9 players) or Short Deck 6+ (36 cards, 3–9 players).
-- **Blind presets** — `10/20` with 5,000 points (250BB), `25/50` with 10,000 points (200BB), or `50/100` with 25,000 points (250BB).
-- **Bets** — Fold, Check, Call, Bet, Raise, and All-in, with quick sizing to min, half-pot, pot, or all-in, plus a slider that snaps to the small blind.
-- **Room codes** — 4 characters drawn from uppercase letters and digits, with easily confused symbols left out, and always entered in uppercase for you.
+## Privacy
 
----
+No analytics, ads, cookies, content scripts, host permissions, or remote code. The game only handles your nickname and room code, so please don't use your real name as a nickname.
 
-## Architecture & Directory Structure
+## Contributing
 
-```text
-side-holdem/
-├── docs/                      # Cinematic showcase GIF (showcase.gif)
-├── public/
-│   ├── manifest.json          # MV3 manifest — sidePanel + storage only
-│   ├── background.js          # Tiny service worker: toolbar click opens the side panel
-│   └── icons/                 # 16, 48, 128 px extension icons
-├── src/
-│   ├── engine/                # Pure TypeScript poker engine (no UI / DOM / Chrome / network)
-│   │   ├── bot.ts             # 8 shark personas: equity, pot odds, C-Bets, semi-bluffs
-│   │   ├── botProfiles.ts     # Legendary shark AI roster and play-style parameters
-│   │   ├── deck.ts            # Standard 52-card and Short Deck 6+ 36-card decks
-│   │   ├── evaluator.ts       # Hand evaluation, best-5 card extraction, and equity estimation
-│   │   ├── game.ts            # Immutable state machine: hands, streets, RIT, showdowns, blinds, rebuys
-│   │   ├── pots.ts            # Main pot, side pots, and payout distribution
-│   │   ├── types.ts           # Engine types
-│   │   └── __tests__/         # 5 suites: game, bot, all-in-actions, bestFiveHighlight, heads-up-blinds
-│   ├── lib/                   # Shared UI helpers and persistence
-│   │   ├── handRankLabels.ts  # Unified Chinese hand-rank labels and compact winner summaries
-│   │   ├── phaseLabels.ts     # Street and phase display labels
-│   │   └── storage.ts         # chrome.storage.local wrapper with localStorage fallback
-│   ├── network/               # P2P transport and protocol
-│   │   ├── p2p.ts             # trystero/nostr rooms and 4-character room codes
-│   │   ├── protocol.ts        # Wire-format validation and per-viewer state redaction
-│   │   └── __tests__/         # 2 suites: p2p, protocol
-│   ├── store/
-│   │   ├── useTableStore.ts   # Zustand store: formats, rooms, RIT timers, AI scheduling
-│   │   └── __tests__/         # 2 suites: useTableStore, autoNextHand
-│   ├── audio/
-│   │   ├── soundEngine.ts     # Pure Web Audio synthesis, zero audio files
-│   │   └── __tests__/         # 1 suite: soundEngine
-│   ├── components/            # Lobby, table, chips, cards, VFX, choreography, academy, drawers, emotes
-│   │   └── __tests__/         # 10 suites: ActionBar, choreography, dealing, elimination, RIT, showdown, tutorial
-│   ├── App.tsx
-│   ├── index.css
-│   └── main.tsx
-├── index.html                 # Side-panel entry (loads only the bundled ES module)
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-├── vitest.config.ts
-└── README.md
-```
+Issues and pull requests are welcome. A few ground rules:
 
-### Pure TypeScript Engine
-`src/engine/` is deliberately decoupled: it imports only sibling engine modules — never React, DOM, Chrome APIs, Zustand, or network code. That keeps it runnable in Node, the browser, and tests alike.
+1. Keep `src/engine/` free of UI, DOM, Chrome, and network code.
+2. Don't add permissions, remote scripts, or tracking.
+3. Run `npm run typecheck` and `npm test` before opening a PR.
 
-- **Immutable state machine** — actions return fresh state, never mutate inputs, and treat all points as safe non-negative integers with conservation checks.
-- **Side pots & short-stack all-ins** — main and side pots are computed from each player's total commitment, with TDA Rule 47/49-style handling so an incomplete all-in doesn't reopen betting unless a full raise occurred.
-- **Short Deck 6+ rules** — the evaluator switches straight and hand-ranking rules to match the 36-card game.
-
-### Host-Authoritative P2P
-The host (or local single-player engine) is the only peer holding the full game state, including the deck. Guests send action requests; the host validates and applies them, then sends each peer a tailored snapshot via `sanitizeStateForPlayer`. The deck is always stripped, opponents' hole cards stay hidden until a genuine showdown, and guests lock onto the host's peer ID. If a player disconnects mid-hand, an AI takes over the seat so the game never stalls.
+There's no LICENSE file yet, so please open an issue before redistributing or using the project commercially.
 
 ---
 
-## Development & Testing
-
-```bash
-npm run dev        # Vite dev server for previewing the side-panel UI
-npm run typecheck  # Strict TypeScript check (tsc --noEmit)
-npm test           # Run all Vitest unit tests
-npm run build      # Build the production extension into dist/
-```
-
-- **202/202 Vitest tests passing across 20 files**, covering engine rules, side pots, short-stack all-ins, Short Deck 6+, Squid Game settlement, Run It Twice negotiation & countdowns, best-5 winning card highlights, Chinese hand-rank labels, zero-spoiler runout choreography, 3D pot-award chip flights, elimination VFX, blind escalation, AI decisions, the academy script, protocol validation, state redaction, rooms, audio, and store flows.
-- `npm run test:watch` keeps Vitest in watch mode, and `npm run preview` serves the production build locally.
-- Browser-extension APIs like `chrome.sidePanel` and `chrome.storage.local` need a real extension context: build and refresh `dist/` in `chrome://extensions` or `edge://extensions` when testing those. In plain `npm run dev`, storage gracefully falls back to `localStorage`.
-- Before opening a PR, please run `npm run typecheck` and `npm test`, and make sure `git diff --name-only` contains no build artifacts.
-
----
-
-## Disclaimer & Contributing
-
-### Friendly Disclaimer
-SideHoldem is a **play-money card game built for fun and learning**. Points are virtual, cannot be exchanged for money or goods, and there is no way to buy or cash out. Please don't use it for real-money gambling or anything unlawful. The project is provided "as is", without warranties of any kind, and you use it at your own risk.
-
-A quick privacy note: the game only handles your nickname and public room code, so please don't put real names or contact details in your nickname.
-
-### Permissions & Privacy
-The extension asks for just `sidePanel` and `storage` — no tabs, host permissions, cookies, content scripts, analytics, ads, or remote code. Single-player is completely local. In P2P mode, public Nostr relays are used only to exchange WebRTC signaling; handshakes finish over peer-to-peer data channels and no game data touches our own server (because there isn't one).
-
-### Contributing
-Friends of the felt are welcome! Issues and pull requests are encouraged, whether it's a rules edge case, a UI polish pass, or a docs fix.
-
-1. Fork the repo and create a feature branch.
-2. Keep `src/engine/` free of UI, DOM, Chrome, and network dependencies.
-3. Keep the MV3 permission list minimal — no new permissions, remote scripts, or tracking.
-4. Make sure `npm run typecheck` and `npm test` pass.
-5. Describe your change clearly and open a pull request.
-
-There is no standalone LICENSE file in the repository yet, so please check with the maintainers via an issue before redistributing or using the project commercially. Above all, let's keep SideHoldem a friendly, play-money-only project. Have fun at the tables!
+<p align="center"><sub>SideHoldem is a play-money game made for fun and learning. Please don't use it for real-money gambling.</sub></p>
