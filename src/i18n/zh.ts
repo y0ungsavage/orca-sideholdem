@@ -65,6 +65,8 @@ export const zh = {
   'lobby.tutorial': '教程',
   'lobby.popOut': '弹出独立窗口',
   'lobby.popOutError': '无法弹出独立窗口',
+  'lobby.dockBack': '回到侧边栏',
+  'lobby.dockBackError': '无法回到侧边栏',
   'lobby.soloSetupTitle': '单机开局设置',
   'lobby.startMatch': '开始对局',
   'lobby.p2pTitle': '好友 P2P 对战',
@@ -103,6 +105,9 @@ export const zh = {
   'popup.openFailed': '无法弹出独立窗口',
   'popup.unsupported': '当前环境不支持弹出独立窗口',
   'popup.blocked': '独立窗口被浏览器拦截，请允许弹窗后重试',
+  'popup.dockUnsupported': '当前环境不支持自动回到侧边栏，请点击工具栏 SideHoldem 图标',
+  'popup.dockNoWindow': '请先打开浏览器主窗口，再点击工具栏 SideHoldem 图标',
+  'popup.dockFailed': '请先打开浏览器主窗口，再点击工具栏 SideHoldem 图标',
 
   // Table Header
   'header.handRankings': '牌型大小',

@@ -67,6 +67,8 @@ export const en: Record<TranslationKey, string> = {
   'lobby.tutorial': 'Tutorial',
   'lobby.popOut': 'Pop Out Window',
   'lobby.popOutError': 'Could not open standalone window',
+  'lobby.dockBack': 'Dock to Side Panel',
+  'lobby.dockBackError': 'Could not dock to side panel',
   'lobby.soloSetupTitle': 'Solo Setup',
   'lobby.startMatch': 'Start Match',
   'lobby.p2pTitle': 'P2P Friends',
@@ -105,6 +107,9 @@ export const en: Record<TranslationKey, string> = {
   'popup.openFailed': 'Could not open standalone window',
   'popup.unsupported': 'Standalone windows are not supported in this browser',
   'popup.blocked': 'Popup was blocked. Please allow popups and try again.',
+  'popup.dockUnsupported': 'Automatic docking is unavailable here. Click the SideHoldem toolbar icon.',
+  'popup.dockNoWindow': 'Open a browser window first, then click the SideHoldem toolbar icon.',
+  'popup.dockFailed': 'Open a browser window first, then click the SideHoldem toolbar icon.',
 
   // Table Header
   'header.handRankings': 'Hand Ranks',

@@ -1,8 +1,23 @@
-import { useState } from 'react';
-import { ArrowLeft, BookOpen, ExternalLink, Play, Settings, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  ExternalLink,
+  PanelRightOpen,
+  Play,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import type { GameVariant } from '../engine/types';
 import { useLocale } from '../i18n';
-import { isStandalonePopupWindow, openStandalonePopupWindow } from '../lib/popupWindow';
+import {
+  dockBackToSidePanel,
+  isStandalonePopupWindow,
+  openStandalonePopupWindow,
+  refreshDockTargetWindowId,
+} from '../lib/popupWindow';
 import { ROOM_CODE_LENGTH, isValidRoomCode, normalizeRoomCode } from '../network';
 import {
   STACK_DEPTH_OPTIONS,
@@ -345,6 +360,23 @@ export function Lobby() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const isPopupWindow = isStandalonePopupWindow();
 
+  useEffect(() => {
+    if (!isPopupWindow) return;
+    try {
+      window.focus?.();
+    } catch {
+      // Ignore focus errors in restricted window contexts.
+    }
+    void refreshDockTargetWindowId();
+    const handleWindowFocus = () => {
+      void refreshDockTargetWindowId();
+    };
+    window.addEventListener?.('focus', handleWindowFocus);
+    return () => {
+      window.removeEventListener?.('focus', handleWindowFocus);
+    };
+  }, [isPopupWindow]);
+
   const handlePopOut = async () => {
     if (popupBusy) return;
     setPopupBusy(true);
@@ -357,6 +389,22 @@ export function Lobby() {
     } finally {
       setPopupBusy(false);
     }
+  };
+
+  const handleDockBack = () => {
+    if (popupBusy) return;
+    setPopupBusy(true);
+    setPopupError(null);
+    // Keep dockBackToSidePanel() synchronous in the click handler to preserve the MV3 user gesture.
+    void dockBackToSidePanel()
+      .then((result) => {
+        if (!result.ok) {
+          setPopupError(result.error ?? t('lobby.dockBackError'));
+        }
+      })
+      .finally(() => {
+        setPopupBusy(false);
+      });
   };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
@@ -578,10 +626,21 @@ export function Lobby() {
           </button>
         </div>
 
-        {/* Utility Pills: Pop Out Window (when in side panel) + Settings */}
+        {/* Utility Pills: Pop Out Window (side panel) / Dock to Side Panel (popup) + Settings */}
         <div className="mt-4 flex flex-col items-center gap-1.5">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {!isPopupWindow && (
+            {isPopupWindow ? (
+              <button
+                type="button"
+                onClick={handleDockBack}
+                disabled={popupBusy}
+                data-testid="dock-back-button"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98] disabled:opacity-60"
+              >
+                <PanelRightOpen className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                <span>{t('lobby.dockBack')}</span>
+              </button>
+            ) : (
               <button
                 type="button"
                 onClick={() => void handlePopOut()}
