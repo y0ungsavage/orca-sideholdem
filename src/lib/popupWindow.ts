@@ -356,8 +356,13 @@ function sendOpenPopupMessage(
         finish(undefined, getErrorMessage(typed.error, t('popup.createFailed')));
         return;
       }
-      const windowId = parseWindowId(typed.windowId);
-      if (windowId === null) {
+      // CHANGED: Background responses must contain a numeric window ID.
+      const windowId = typed.windowId;
+      if (
+        typeof windowId !== 'number' ||
+        !Number.isFinite(windowId) ||
+        parseWindowId(windowId) === null
+      ) {
         finish(undefined, t('popup.createFailed'));
         return;
       }

@@ -381,6 +381,29 @@ describe('openStandalonePopupWindow', () => {
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
+  // CHANGED: A numeric string is invalid in a background success response.
+  it('rejects a string windowId from the background and leaves the side panel open', async () => {
+    const closeSpy = vi.fn();
+    const createSpy = vi.fn();
+    setGlobals({
+      window: { close: closeSpy },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+          sendMessage: vi.fn().mockResolvedValue({ ok: true, windowId: '123' }),
+        },
+        windows: { create: createSpy },
+      },
+    });
+
+    await expect(openStandalonePopupWindow()).resolves.toEqual({
+      ok: false,
+      error: '无法创建独立窗口',
+    });
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
   it('supports callback-style chrome.windows.create and closes side panel on success', async () => {
     const closeSpy = vi.fn();
     const createSpy = vi.fn((_opts, cb?: (createdWindow?: unknown) => void) => {
@@ -815,6 +838,9 @@ describe('public/background.js SIDEHOLDEM_OPEN_POPUP validation', () => {
       { type: OPEN_POPUP_MESSAGE_TYPE, url: '', bounds: { left: 0, top: 0, width: 420, height: 760 } },
       { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: null },
       { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: { left: 0, top: 0, width: 0, height: 760 } },
+      // CHANGED: Reject positive dimensions that round down to zero.
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: { left: 0, top: 0, width: 0.1, height: 760 } },
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: { left: 0, top: 0, width: 420, height: 0.1 } },
       { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: { left: Number.NaN, top: 0, width: 420, height: 760 } },
       { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: [0, 0, 420, 760] },
     ];

@@ -80,10 +80,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage?.addListener) {
       !Array.isArray(rawBounds) &&
       typeof rawBounds.width === 'number' &&
       Number.isFinite(rawBounds.width) &&
-      rawBounds.width > 0 &&
+      Math.round(rawBounds.width) >= 1 && // CHANGED: Validate the rounded width.
       typeof rawBounds.height === 'number' &&
       Number.isFinite(rawBounds.height) &&
-      rawBounds.height > 0 &&
+      Math.round(rawBounds.height) >= 1 && // CHANGED: Validate the rounded height.
       typeof rawBounds.left === 'number' &&
       Number.isFinite(rawBounds.left) &&
       typeof rawBounds.top === 'number' &&
