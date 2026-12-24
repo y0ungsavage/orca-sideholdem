@@ -64,27 +64,41 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage?.addListener) {
       return false;
     }
 
-    const fallbackUrl = chrome.runtime.getURL
-      ? chrome.runtime.getURL('index.html?window=popup')
-      : 'index.html?window=popup';
-    const url = typeof message.url === 'string' && message.url ? message.url : fallbackUrl;
-    const rawBounds = message.bounds && typeof message.bounds === 'object' ? message.bounds : {};
-    const width =
-      typeof rawBounds.width === 'number' && Number.isFinite(rawBounds.width)
-        ? Math.round(rawBounds.width)
-        : 420;
-    const height =
-      typeof rawBounds.height === 'number' && Number.isFinite(rawBounds.height)
-        ? Math.round(rawBounds.height)
-        : 760;
-    const left =
-      typeof rawBounds.left === 'number' && Number.isFinite(rawBounds.left)
-        ? Math.round(rawBounds.left)
-        : undefined;
-    const top =
-      typeof rawBounds.top === 'number' && Number.isFinite(rawBounds.top)
-        ? Math.round(rawBounds.top)
-        : undefined;
+    const extensionOrigin =
+      typeof chrome.runtime.getURL === 'function' ? chrome.runtime.getURL('') : '';
+    const isValidUrl =
+      typeof extensionOrigin === 'string' &&
+      extensionOrigin.length > 0 &&
+      typeof message.url === 'string' &&
+      message.url.length > 0 &&
+      message.url.startsWith(extensionOrigin);
+
+    const rawBounds = message.bounds;
+    const isValidBounds =
+      rawBounds !== null &&
+      typeof rawBounds === 'object' &&
+      !Array.isArray(rawBounds) &&
+      typeof rawBounds.width === 'number' &&
+      Number.isFinite(rawBounds.width) &&
+      rawBounds.width > 0 &&
+      typeof rawBounds.height === 'number' &&
+      Number.isFinite(rawBounds.height) &&
+      rawBounds.height > 0 &&
+      typeof rawBounds.left === 'number' &&
+      Number.isFinite(rawBounds.left) &&
+      typeof rawBounds.top === 'number' &&
+      Number.isFinite(rawBounds.top);
+
+    if (!isValidUrl || !isValidBounds) {
+      sendResponse({ ok: false, error: 'invalid_payload' });
+      return false;
+    }
+
+    const url = message.url;
+    const width = Math.round(rawBounds.width);
+    const height = Math.round(rawBounds.height);
+    const left = Math.round(rawBounds.left);
+    const top = Math.round(rawBounds.top);
 
     const createData = {
       url,
@@ -92,10 +106,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage?.addListener) {
       state: 'normal',
       width,
       height,
+      left,
+      top,
       focused: true,
     };
-    if (left !== undefined) createData.left = left;
-    if (top !== undefined) createData.top = top;
 
     let settled = false;
     const finish = (response) => {

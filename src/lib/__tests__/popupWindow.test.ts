@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   OPEN_POPUP_MESSAGE_TYPE,
@@ -294,6 +296,88 @@ describe('openStandalonePopupWindow', () => {
 
     const badLastError = await openStandalonePopupWindow();
     expect(badLastError).toEqual({ ok: false, error: '无法创建独立窗口' });
+    expect(closeSpy).not.toHaveBeenCalled();
+  });
+
+  it('falls back to direct chrome.windows.create when background receiver is absent', async () => {
+    const closeSpy = vi.fn();
+    const createSpy = vi.fn().mockResolvedValue({ id: 55 });
+    const sendMessageSpy = vi
+      .fn()
+      .mockRejectedValue(new Error('Could not establish connection. Receiving end does not exist.'));
+
+    setGlobals({
+      window: {
+        screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
+        close: closeSpy,
+      },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+          sendMessage: sendMessageSpy,
+        },
+        windows: {
+          getCurrent: vi.fn().mockResolvedValue({ id: 21 }),
+          create: createSpy,
+        },
+      },
+    });
+
+    const result = await openStandalonePopupWindow();
+    expect(result).toEqual({ ok: true, windowId: 55 });
+    expect(sendMessageSpy).toHaveBeenCalledTimes(1);
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'chrome-extension://abc/index.html?window=popup&sourceWindowId=21',
+        type: 'popup',
+        state: 'normal',
+        focused: true,
+      }),
+      expect.any(Function)
+    );
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats bare { ok: true } without a valid numeric windowId as failure and never closes side panel', async () => {
+    const closeSpy = vi.fn();
+    setGlobals({
+      window: {
+        screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
+        close: closeSpy,
+      },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+          sendMessage: vi.fn().mockResolvedValue({ ok: true }),
+        },
+        windows: {
+          getCurrent: vi.fn().mockResolvedValue({ id: 10 }),
+        },
+      },
+    });
+
+    const bareOk = await openStandalonePopupWindow();
+    expect(bareOk).toEqual({ ok: false, error: '无法创建独立窗口' });
+    expect(closeSpy).not.toHaveBeenCalled();
+
+    setGlobals({
+      window: {
+        screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
+        close: closeSpy,
+      },
+      chrome: {
+        runtime: {
+          getURL: (path: string) => `chrome-extension://abc/${path}`,
+          sendMessage: vi.fn().mockResolvedValue({ ok: true, windowId: 'not-a-number' }),
+        },
+        windows: {
+          getCurrent: vi.fn().mockResolvedValue({ id: 10 }),
+        },
+      },
+    });
+
+    const badId = await openStandalonePopupWindow();
+    expect(badId).toEqual({ ok: false, error: '无法创建独立窗口' });
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
@@ -627,7 +711,32 @@ describe('dockBackToSidePanel', () => {
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
-  it('returns error and does NOT close popup when sidePanel.open rejects or throws', async () => {
+  it('prefers live cached normal window when URL sourceWindowId is stale (closed)', async () => {
+    const openSpy = vi.fn().mockResolvedValue(undefined);
+    const closeSpy = vi.fn();
+
+    setGlobals({
+      window: {
+        location: { search: '?window=popup&sourceWindowId=88' },
+        close: closeSpy,
+      },
+      chrome: {
+        sidePanel: { open: openSpy },
+        windows: {
+          getAll: vi.fn().mockResolvedValue([{ id: 99, type: 'normal', focused: false }]),
+          update: vi.fn().mockResolvedValue({}),
+        },
+      },
+    });
+
+    await expect(refreshDockTargetWindowId()).resolves.toBe(99);
+    const result = await dockBackToSidePanel();
+    expect(openSpy).toHaveBeenCalledWith({ windowId: 99 });
+    expect(result).toEqual({ ok: true, windowId: 99 });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns friendly localized error and does NOT close popup when sidePanel.open rejects or throws', async () => {
     const closeSpy = vi.fn();
     setGlobals({
       window: {
@@ -635,12 +744,14 @@ describe('dockBackToSidePanel', () => {
         close: closeSpy,
       },
       chrome: {
-        sidePanel: { open: vi.fn().mockRejectedValue(new Error('Panel denied')) },
+        sidePanel: { open: vi.fn().mockRejectedValue(new Error('Internal Chrome error 42')) },
       },
     });
 
     const rejected = await dockBackToSidePanel();
-    expect(rejected).toEqual({ ok: false, error: 'Panel denied' });
+    expect(rejected.ok).toBe(false);
+    expect(rejected.error).toContain('浏览器主窗口');
+    expect(rejected.error).not.toContain('Internal Chrome error 42');
     expect(closeSpy).not.toHaveBeenCalled();
 
     setGlobals({
@@ -651,14 +762,102 @@ describe('dockBackToSidePanel', () => {
       chrome: {
         sidePanel: {
           open: vi.fn(() => {
-            throw new Error('Sync failure');
+            throw new Error('Raw internal sync error');
           }),
         },
       },
     });
 
     const thrown = await dockBackToSidePanel();
-    expect(thrown).toEqual({ ok: false, error: 'Sync failure' });
+    expect(thrown.ok).toBe(false);
+    expect(thrown.error).toContain('浏览器主窗口');
+    expect(thrown.error).not.toContain('Raw internal sync error');
     expect(closeSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('public/background.js SIDEHOLDEM_OPEN_POPUP validation', () => {
+  function loadBackgroundListener() {
+    const source = fs.readFileSync(path.resolve('public/background.js'), 'utf8');
+    let listener:
+      | ((message: unknown, sender: unknown, sendResponse: (res: unknown) => void) => boolean)
+      | null = null;
+    const createSpy = vi.fn((_opts, cb?: (win: unknown) => void) => {
+      cb?.({ id: 321 });
+    });
+    const updateSpy = vi.fn();
+    const chromeMock = {
+      sidePanel: { setPanelBehavior: vi.fn().mockResolvedValue(undefined) },
+      runtime: {
+        getURL: (p: string) => `chrome-extension://ext-id/${p}`,
+        lastError: undefined,
+        onMessage: {
+          addListener: (fn: typeof listener) => {
+            listener = fn;
+          },
+        },
+      },
+      windows: {
+        create: createSpy,
+        update: updateSpy,
+      },
+    };
+    const fakeSetTimeout = vi.fn();
+    new Function('chrome', 'setTimeout', source)(chromeMock, fakeSetTimeout);
+    return { listener: listener!, createSpy, updateSpy, fakeSetTimeout };
+  }
+
+  it('rejects malformed URL or bounds with invalid_payload and does not call windows.create', () => {
+    const { listener, createSpy } = loadBackgroundListener();
+
+    const invalidCases = [
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'https://evil.example/popup', bounds: { left: 0, top: 0, width: 420, height: 760 } },
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: '', bounds: { left: 0, top: 0, width: 420, height: 760 } },
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: null },
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: { left: 0, top: 0, width: 0, height: 760 } },
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: { left: Number.NaN, top: 0, width: 420, height: 760 } },
+      { type: OPEN_POPUP_MESSAGE_TYPE, url: 'chrome-extension://ext-id/index.html?window=popup', bounds: [0, 0, 420, 760] },
+    ];
+
+    for (const msg of invalidCases) {
+      const sendResponse = vi.fn();
+      const keepOpen = listener(msg, {}, sendResponse);
+      expect(keepOpen).toBe(false);
+      expect(sendResponse).toHaveBeenCalledWith({ ok: false, error: 'invalid_payload' });
+    }
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it('creates a normal focused popup and schedules 120ms/280ms reinforcement for valid payload', () => {
+    const { listener, createSpy, fakeSetTimeout } = loadBackgroundListener();
+    const sendResponse = vi.fn();
+
+    const keepOpen = listener(
+      {
+        type: OPEN_POPUP_MESSAGE_TYPE,
+        url: 'chrome-extension://ext-id/index.html?window=popup&sourceWindowId=42',
+        bounds: { left: 750, top: 160, width: 420, height: 760 },
+      },
+      {},
+      sendResponse
+    );
+
+    expect(keepOpen).toBe(true);
+    expect(createSpy).toHaveBeenCalledWith(
+      {
+        url: 'chrome-extension://ext-id/index.html?window=popup&sourceWindowId=42',
+        type: 'popup',
+        state: 'normal',
+        width: 420,
+        height: 760,
+        left: 750,
+        top: 160,
+        focused: true,
+      },
+      expect.any(Function)
+    );
+    expect(sendResponse).toHaveBeenCalledWith({ ok: true, windowId: 321 });
+    expect(fakeSetTimeout).toHaveBeenCalledTimes(2);
+    expect(fakeSetTimeout.mock.calls.map((c) => c[1])).toEqual([120, 280]);
   });
 });

@@ -91,6 +91,7 @@ interface ChromeLike {
 }
 
 let cachedDockTargetWindowId: number | null = null;
+let cachedNormalWindowIds: Set<number> | null = null;
 
 function getChromeLike(): ChromeLike | null {
   const g = globalThis as unknown as { chrome?: ChromeLike };
@@ -119,6 +120,7 @@ function parseWindowId(value: unknown): number | null {
 
 export function resetDockTargetCache(): void {
   cachedDockTargetWindowId = null;
+  cachedNormalWindowIds = null;
 }
 
 export function setCachedDockTargetWindowId(windowId: number | null): void {
@@ -206,6 +208,12 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function isAbsentReceiverError(message: string): boolean {
+  return /receiving end does not exist|could not establish connection|message port closed/i.test(
+    message
+  );
+}
+
 function readLastErrorMessage(chrome: ChromeLike, fallback: string): string | null {
   // Treat unreadable or malformed runtime errors as failures.
   try {
@@ -279,6 +287,7 @@ export async function refreshDockTargetWindowId(): Promise<number | null> {
   );
 
   if (!Array.isArray(windows) || windows.length === 0) {
+    cachedNormalWindowIds = new Set();
     cachedDockTargetWindowId = null;
     return null;
   }
@@ -287,11 +296,15 @@ export async function refreshDockTargetWindowId(): Promise<number | null> {
     (w): w is ChromeWindowInfo & { id: number } => parseWindowId(w?.id) !== null
   );
   if (validWindows.length === 0) {
+    cachedNormalWindowIds = new Set();
     cachedDockTargetWindowId = null;
     return null;
   }
 
-  const preferred = validWindows.find((w) => w.focused) ?? validWindows[0];
+  cachedNormalWindowIds = new Set(validWindows.map((w) => w.id));
+  const sourceId = getSourceWindowId();
+  const liveSource = sourceId !== null ? validWindows.find((w) => w.id === sourceId) : undefined;
+  const preferred = liveSource ?? validWindows.find((w) => w.focused) ?? validWindows[0];
   cachedDockTargetWindowId = parseWindowId(preferred.id);
   return cachedDockTargetWindowId;
 }
@@ -301,7 +314,12 @@ function resolveDockTargetWindowIdSync(preferredWindowId?: number | null): numbe
   if (explicitId !== null) return explicitId;
 
   const queryId = getSourceWindowId();
-  if (queryId !== null) return queryId;
+  if (queryId !== null) {
+    if (cachedNormalWindowIds !== null && !cachedNormalWindowIds.has(queryId)) {
+      return cachedDockTargetWindowId;
+    }
+    return queryId;
+  }
 
   return cachedDockTargetWindowId;
 }
@@ -339,7 +357,11 @@ function sendOpenPopupMessage(
         return;
       }
       const windowId = parseWindowId(typed.windowId);
-      finish({ ok: true, ...(windowId !== null ? { windowId } : {}) });
+      if (windowId === null) {
+        finish(undefined, t('popup.createFailed'));
+        return;
+      }
+      finish({ ok: true, windowId });
     };
 
     try {
@@ -446,9 +468,21 @@ export async function openStandalonePopupWindow(): Promise<PopupWindowResult> {
       }
       const url = chrome!.runtime!.getURL!(`index.html?${query.toString()}`);
 
-      const result = canSendMessage
-        ? await sendOpenPopupMessage(chrome!, url, bounds)
-        : await createPopupWindowDirect(chrome!, url, bounds);
+      let result: PopupWindowResult;
+      if (canSendMessage) {
+        try {
+          result = await sendOpenPopupMessage(chrome!, url, bounds);
+        } catch (err) {
+          const message = getErrorMessage(err, t('popup.openFailed'));
+          if (canCreateDirect && isAbsentReceiverError(message)) {
+            result = await createPopupWindowDirect(chrome!, url, bounds);
+          } else {
+            throw err;
+          }
+        }
+      } else {
+        result = await createPopupWindowDirect(chrome!, url, bounds);
+      }
 
       if (typeof window !== 'undefined' && typeof window.close === 'function') {
         window.close();
@@ -503,10 +537,10 @@ export function dockBackToSidePanel(preferredWindowId?: number | null): Promise<
   try {
     // Must be called synchronously inside the click gesture for Chrome/Edge MV3.
     openResult = openSidePanel({ windowId: targetWindowId });
-  } catch (err) {
+  } catch {
     return Promise.resolve({
       ok: false,
-      error: getErrorMessage(err, t('popup.dockFailed')),
+      error: t('popup.dockFailed'),
     });
   }
 
@@ -534,9 +568,9 @@ export function dockBackToSidePanel(preferredWindowId?: number | null): Promise<
   if (openResult && typeof (openResult as Promise<unknown>).then === 'function') {
     return (openResult as Promise<void>).then(
       () => finishSuccess(),
-      (err: unknown) => ({
+      () => ({
         ok: false,
-        error: getErrorMessage(err, t('popup.dockFailed')),
+        error: t('popup.dockFailed'),
       })
     );
   }
