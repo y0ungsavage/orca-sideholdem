@@ -61,7 +61,7 @@ export const en: Record<TranslationKey, string> = {
   'settings.langEn': 'English',
 
   // Lobby & Setup
-  'lobby.subtitle': 'Side-Panel Hold\'em · Zero-Server',
+  'lobby.subtitle': 'Deal in. Anytime.',
   'lobby.startGame': 'Start Game',
   'lobby.playWithFriends': 'Play with Friends',
   'lobby.tutorial': 'Tutorial',

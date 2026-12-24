@@ -59,7 +59,7 @@ export const zh = {
   'settings.langEn': 'English',
 
   // Lobby & Setup
-  'lobby.subtitle': '侧边栏德州扑克 · 零服务器',
+  'lobby.subtitle': '随时开一局',
   'lobby.startGame': '开始游戏',
   'lobby.playWithFriends': '与其他玩家对战',
   'lobby.tutorial': '教程',
