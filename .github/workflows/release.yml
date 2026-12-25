@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.6.2). Defaults to latest tag if omitted.'
+        description: 'Release tag (e.g. v1.1.1). Defaults to latest tag if omitted.'
         required: false
         type: string
 
@@ -38,16 +38,38 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build extension
+      - name: Build plugin
         run: npm run build
+
+      - name: Verify plugin manifest and build output
+        run: |
+          test -f orca-plugin.json
+          test -f dist/index.html
+          test -d dist/assets
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            const manifest = JSON.parse(fs.readFileSync('orca-plugin.json', 'utf8'));
+            const entries = (manifest.contributes?.panels ?? []).map((p) => p.entry).filter(Boolean);
+            if (entries.length === 0) throw new Error('orca-plugin.json has no panel entries');
+            for (const entry of entries) {
+              if (!fs.existsSync(entry)) throw new Error('Missing built entry: ' + entry);
+            }
+            if (fs.readdirSync('dist/assets').length === 0) {
+              throw new Error('dist/assets is empty');
+            }
+          "
 
       - name: Resolve release tag
         id: resolve_tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
+          GITHUB_REF_NAME_VALUE: ${{ github.ref_name }}
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${{ github.ref_name }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF_VALUE" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME_VALUE"
           else
             TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
             if [ -z "$TAG" ]; then
@@ -57,21 +79,13 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: Package dist/ into zip
-        env:
-          TAG: ${{ steps.resolve_tag.outputs.tag }}
-        run: |
-          test -f dist/manifest.json
-          (cd dist && zip -r "../side-holdem-${TAG}.zip" .)
-
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.resolve_tag.outputs.tag }}
         run: |
-          ZIP_FILE="side-holdem-${TAG}.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_FILE" --clobber
+            echo "GitHub Release ${TAG} already exists; skipping creation."
           else
-            gh release create "$TAG" "$ZIP_FILE" --title "SideHoldem ${TAG}" --generate-notes
+            gh release create "$TAG" --title "SideHoldem ${TAG}" --generate-notes
           fi
