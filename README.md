@@ -18,7 +18,7 @@
 Install directly in Orca once published to the catalog (or from its Git repository):
 
 ```bash
-orca plugin install orca-sideholdem
+orca plugin install sideholdem
 ```
 
 For local development from a cloned checkout:
