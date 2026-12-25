@@ -33,8 +33,6 @@ describe('Manual next-hand & 3x AI animation sync', () => {
         presetId: '10-20',
         stackDepthBB: 250,
         squidGameEnabled: false,
-        fillBotsInHost: true,
-        runItTwiceEnabled: false,
         soundEnabled: true,
       },
     });
@@ -73,33 +71,22 @@ describe('Manual next-hand & 3x AI animation sync', () => {
     expect(useTableStore.getState().gameState?.phase).toBe('preflop');
   });
 
-  it('does NOT auto-advance after Run It Twice showdown in solo mode', () => {
+  it('runs all-in directly to single-board showdown without Run It Twice prompt and does NOT auto-advance', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     vi.mocked(chooseBotAction).mockImplementation((state, playerId) => ({
       type: playerId === state.players[1].id ? 'call' : 'fold',
-    }));
-    useTableStore.setState(({ settings }) => ({
-      settings: { ...settings, runItTwiceEnabled: true },
     }));
 
     useTableStore.getState().startSoloGame({ botDelayMs: 10 });
     vi.advanceTimersByTime(20);
     expect(useTableStore.getState().gameState?.activePlayerId).toBe('local-host');
     useTableStore.getState().performAction({ type: 'all_in' });
-    vi.advanceTimersByTime(20);
-    expect(useTableStore.getState().gameState?.runItTwicePrompt?.eligiblePlayerIds).toHaveLength(2);
-    expect(useTableStore.getState().runItTwiceDeadlineAt).toBeNull();
-    // Solo mode has NO timeout even after 20s
-    vi.advanceTimersByTime(20_000);
-    expect(useTableStore.getState().gameState?.phase).toBe('preflop');
-    useTableStore.getState().submitRunItTwiceVote(2);
-    vi.advanceTimersByTime(400);
+    vi.advanceTimersByTime(200);
 
+    expect(useTableStore.getState().gameState?.runItTwicePrompt).toBeNull();
+    expect(useTableStore.getState().gameState?.secondBoard).toBeNull();
     expect(useTableStore.getState().gameState?.phase).toBe('showdown');
-    expect(useTableStore.getState().gameState?.secondBoard).toHaveLength(5);
-    expect(
-      useTableStore.getState().notices.some((n) => n.message === '全员同意发 2 次！')
-    ).toBe(true);
+    expect(useTableStore.getState().gameState?.communityCards).toHaveLength(5);
 
     vi.advanceTimersByTime(20_000);
     expect(useTableStore.getState().gameState?.handNumber).toBe(1);

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'; // CHANGED
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { isSquidAlivePlayer } from '../engine/game';
 import type { PlayerState } from '../engine/types';
 import {
@@ -8,12 +8,11 @@ import {
 } from '../lib/handRankLabels';
 import { getPhaseLabel } from '../lib/phaseLabels';
 import { useLocale, type Locale } from '../i18n';
-import { useTableStore, type ActiveEmote } from '../store/useTableStore';
+import { useTableStore } from '../store/useTableStore';
 import { AllInTableVfxOverlay, useAllInTableVfx } from './AllInVfx';
 import { CardView, FlippableCard } from './CardView';
 import { AwardChipStack, ChipStack, TableRoleChip } from './ChipStack';
 import { getSharedPrefixCount } from './dealing';
-import { EMOTE_META_MAP, getEmoteLabel } from './emotes';
 import {
   computeShowdownHighlights,
   getCommunityCardVisualState,
@@ -21,13 +20,12 @@ import {
 } from './showdownHighlight';
 import { SquidToken } from './SquidToken';
 import {
-  getDisplayedSquidPlayers, // CHANGED
+  getDisplayedSquidPlayers,
   getDisplayStack,
   getPlayerPayout,
   isPlayerEliminated,
   useTableChoreography,
 } from './useTableChoreography';
-import { useTurnCountdown } from './useTurnCountdown';
 
 interface SeatPosition {
   left: number;
@@ -171,47 +169,12 @@ function WinnerBadge({
   );
 }
 
-function EmoteBubble({
-  playerId,
-  emote,
-  locale,
-}: {
-  playerId: string;
-  emote: ActiveEmote | undefined;
-  locale: Locale;
-}) {
-  if (!emote || emote.expiresAt <= Date.now()) return null;
-  const meta = EMOTE_META_MAP[emote.emoteId];
-  if (!meta) return null;
-  return (
-    <div
-      key={`${playerId}-${emote.expiresAt}`}
-      className="pointer-events-none absolute -top-7 left-1/2 z-40 animate-emote-pop-float whitespace-nowrap rounded-full border border-white/20 bg-slate-950/85 px-2 py-0.5 text-[10px] font-semibold text-white shadow-lg backdrop-blur-md"
-    >
-      <span className="mr-0.5">{meta.emoji}</span>
-      <span>{getEmoteLabel(meta.id, locale)}</span>
-    </div>
-  );
-}
-
-const readMonotonicTime = () => performance.now(); // CHANGED
-
 export function PlayerList() {
   const { locale, t } = useLocale();
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const mode = useTableStore((s) => s.mode);
-  const hostOffline = useTableStore((s) => s.hostOffline);
-  const connectionPhase = useTableStore((s) => s.connectionPhase);
-  const activeEmotes = useTableStore((s) => s.activeEmotes);
-  const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
-  const runItTwiceDeadlineAt = useTableStore((s) => s.runItTwiceDeadlineAt);
-  const submitRunItTwiceVote = useTableStore((s) => s.submitRunItTwiceVote);
-  const countdown = useTurnCountdown(turnDeadlineAt);
-  const ritCountdown = useTurnCountdown( // CHANGED
-    runItTwiceDeadlineAt, mode === 'guest' ? readMonotonicTime : Date.now, mode === 'guest'
-  );
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
   const { completeRiverFlip } = choreography; // CHANGED
@@ -338,33 +301,9 @@ export function PlayerList() {
   };
 
   if (!gameState) {
-    const statusMessage = hostOffline
-      ? t('table.hostOffline')
-      : mode === 'guest'
-        ? connectionPhase === 'waiting_for_host'
-          ? t('table.connectingSync')
-          : connectionPhase === 'error'
-            ? t('table.connectingFailed')
-            : t('table.connectingRelay')
-        : t('table.initializing');
-    const isConnecting = mode === 'guest' && !hostOffline && connectionPhase !== 'error';
-
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-slate-950 px-5 text-center">
-        {isConnecting && (
-          <div
-            aria-hidden="true"
-            className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-400/25 border-t-emerald-400"
-          />
-        )}
-        <p className="text-sm font-medium text-slate-200">{statusMessage}</p>
-        {isConnecting && (
-          <p className="text-[11px] text-slate-400">
-            {connectionPhase === 'waiting_for_host'
-              ? t('table.connectingHandshakeSub')
-              : t('table.connectingRelaySub')}
-          </p>
-        )}
+        <p className="text-sm font-medium text-slate-200">{t('table.initializing')}</p>
       </div>
     );
   }
@@ -443,14 +382,6 @@ export function PlayerList() {
   const secondWinnerBanner = isBoard2WinnerRevealed
     ? buildWinnerSummary(secondShowdown, gameState.players, locale)
     : null;
-
-  const ritPrompt = gameState.runItTwicePrompt;
-  const showRitModal = Boolean(
-    ritPrompt &&
-      ritPrompt.resolvedRuns === undefined &&
-      ritPrompt.eligiblePlayerIds.includes(localPlayerId) &&
-      ritPrompt.votes[localPlayerId] === undefined
-  );
 
   const heroIsTurn = Boolean(hero && gameState.activePlayerId === hero.id);
   const heroPayout = hero ? getPlayerPayout(gameState, hero.id) : 0;
@@ -756,8 +687,6 @@ export function PlayerList() {
               style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
               className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
             >
-              <EmoteBubble playerId={player.id} emote={activeEmotes[player.id]} locale={locale} />
-
               {/* Opponent Seat Pill */}
               <div
                 ref={registerSeatRef(player.id)}
@@ -915,23 +844,6 @@ export function PlayerList() {
                     {statusBadge.label}
                   </div>
                 ) : null}
-
-                {/* Active P2P Countdown Bar */}
-                {countdown && isActiveTurn && (
-                  <div
-                    role="progressbar"
-                    aria-label={t('table.countdownAria', { name: player.name })}
-                    aria-valuemin={0}
-                    aria-valuemax={25}
-                    aria-valuenow={countdown.remainingSec}
-                    className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-slate-800/90"
-                  >
-                    <div
-                      style={{ width: `${countdown.progressPct}%` }}
-                      className={`h-full transition-[width] duration-100 ease-linear ${countdown.barColorClass}`}
-                    />
-                  </div>
-                )}
               </div>
 
               {/* In-Table Bet Chip pushed inward */}
@@ -967,8 +879,6 @@ export function PlayerList() {
         {/* Hero Seat at 6 o'clock Rail Edge */}
         {hero && (
           <div className="absolute bottom-1 left-1/2 z-20 -translate-x-1/2">
-            <EmoteBubble playerId={hero.id} emote={activeEmotes[hero.id]} locale={locale} />
-
             {/* Hero's In-Table Bet Chip pushed onto lower felt */}
             {hero.currentBet > 0 && (
               <div className="pointer-events-none absolute -top-6 left-1/2 z-30 -translate-x-1/2">
@@ -1145,57 +1055,6 @@ export function PlayerList() {
           </div>
         )}
       </div>
-
-      {/* Run It Twice Consent Modal (Apple Minimalist Frosted Glass) */}
-      {showRitModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('rit.title')}
-          className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-[2px]"
-        >
-          <div className="w-full max-w-[272px] rounded-2xl border border-white/15 bg-slate-900/90 p-4 text-center shadow-[0_16px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl">
-            <h3 className="text-sm font-bold tracking-tight text-white">
-              {t('rit.title')}
-            </h3>
-            <p className="mt-1 text-[11px] leading-snug text-slate-300">
-              {t('rit.desc')}
-            </p>
-            {(mode === 'guest' || (mode === 'host' && ritCountdown)) && ( // CHANGED
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200 tabular-nums">
-                {mode === 'guest' && !ritCountdown?.remainingSec ? (
-                  <span role="status">{t('rit.waitingHost')}</span>
-                ) : ritCountdown && (
-                  <>
-                    <span>
-                      {mode === 'guest'
-                        ? t('rit.remainingGuest', { sec: ritCountdown.remainingSec })
-                        : t('rit.remainingHost', { sec: ritCountdown.remainingSec })}
-                    </span>
-                    <span className="text-amber-200/70">{t('rit.timeoutHint')}</span>
-                  </>
-                )}
-              </div>
-            )}
-            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => submitRunItTwiceVote(1)}
-                className="rounded-xl border border-white/15 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-100 transition hover:bg-slate-700 active:scale-[0.98]"
-              >
-                {t('rit.once')}
-              </button>
-              <button
-                type="button"
-                onClick={() => submitRunItTwiceVote(2)}
-                className="rounded-xl border border-amber-300/45 bg-gradient-to-b from-amber-400 to-amber-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-[0_4px_14px_rgba(251,191,36,0.35)] transition hover:brightness-105 active:scale-[0.98]"
-              >
-                {t('rit.twice')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Local Human Player Bust-Out Crimson Edge Vignette (pointer-events-none) */}
       {choreography.localEliminatedVignette && (

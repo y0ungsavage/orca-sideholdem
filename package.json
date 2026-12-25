@@ -1,8 +1,8 @@
 {
-  "name": "side-holdem",
+  "name": "orca-sideholdem",
   "private": true,
   "version": "0.6.6",
-  "description": "Zero-server, open-source P2P Texas Hold'em browser side-panel extension (MV3 + WebRTC)",
+  "description": "Zero-network minimalist solo Texas Hold'em sidebar plugin for Orca",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,10 +16,10 @@
     "lucide-react": "^0.475.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "trystero": "^0.21.0",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",

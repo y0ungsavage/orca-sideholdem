@@ -10,9 +10,9 @@ import {
   unlockAudio,
 } from './audio/soundEngine';
 import { ActionBar } from './components/ActionBar';
+import { AgentStatusBar } from './components/AgentStatusBar';
 import { ChampionOverlay } from './components/ChampionOverlay';
 import { Lobby } from './components/Lobby';
-import { NetworkErrorModal } from './components/NetworkErrorModal';
 import { PlayerList } from './components/PlayerList';
 import { TableHeader } from './components/TableHeader';
 import {
@@ -37,13 +37,11 @@ export function App() {
   const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const notices = useTableStore((s) => s.notices);
-  const connectionError = useTableStore((s) => s.connectionError);
-  const retryJoin = useTableStore((s) => s.retryJoin);
-  const dismissConnectionError = useTableStore((s) => s.dismissConnectionError);
   const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
   const initSettings = useTableStore((s) => s.initSettings);
+  const hydrateSession = useTableStore((s) => s.hydrateSession);
+  const suspendSession = useTableStore((s) => s.suspendSession);
   const dismissNotice = useTableStore((s) => s.dismissNotice);
-  const leaveTable = useTableStore((s) => s.leaveTable);
 
   const prevActionKeyRef = useRef<string | null>(null);
   const prevActivePlayerRef = useRef<string | null>(null);
@@ -52,10 +50,11 @@ export function App() {
   useEffect(() => {
     void hydrateLocale();
     void initSettings();
+    void hydrateSession();
     return () => {
-      leaveTable();
+      suspendSession();
     };
-  }, [initSettings, leaveTable]);
+  }, [initSettings, hydrateSession, suspendSession]);
 
   useEffect(() => {
     setSoundEnabled(soundEnabled);
@@ -124,10 +123,10 @@ export function App() {
       choreography.settlementRevealed
   );
 
-  // CHANGED: Leave the notice queued and dismissible once this hand's result is revealed.
-  const visibleNotices = gameState && !choreography.settlementRevealed
-    ? notices.filter((notice) => notice.squidSettlementHandNumber !== gameState.handNumber)
-    : notices;
+  const visibleNotices =
+    gameState && !choreography.settlementRevealed
+      ? notices.filter((notice) => notice.squidSettlementHandNumber !== gameState.handNumber)
+      : notices;
 
   const noticeTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -165,8 +164,10 @@ export function App() {
 
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
+      <AgentStatusBar />
+
       {/* Dismissible Toast Notices */}
-      {visibleNotices.length > 0 && ( // CHANGED
+      {visibleNotices.length > 0 && (
         <div
           aria-live="polite"
           data-testid="toast-container"
@@ -174,7 +175,7 @@ export function App() {
             mode === 'lobby' ? 'top-2' : 'top-[58px]'
           }`}
         >
-          {visibleNotices.map((notice) => ( // CHANGED
+          {visibleNotices.map((notice) => (
             <div
               key={notice.id}
               className={`pointer-events-auto flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur ${NOTICE_STYLES[notice.level]}`}
@@ -194,25 +195,18 @@ export function App() {
       )}
 
       {mode === 'lobby' ? (
-        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           <Lobby />
         </main>
       ) : (
         <TableChoreographyContext.Provider value={choreography}>
-          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TableHeader />
             <PlayerList />
             <ActionBar />
             {showChampionOverlay && <ChampionOverlay />}
           </div>
         </TableChoreographyContext.Provider>
-      )}
-      {connectionError && (
-        <NetworkErrorModal
-          error={connectionError}
-          onRetry={retryJoin}
-          onBackToLobby={dismissConnectionError}
-        />
       )}
     </div>
   );

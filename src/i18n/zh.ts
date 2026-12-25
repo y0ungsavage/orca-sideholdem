@@ -450,6 +450,17 @@ export const zh = {
   'lesson.3.wrongRiverFold': '已经是全场最大坚果同花啦！快点【All-in】收光底池！',
   'lesson.3.wrongRiverOther': '坚果同花只跟注太亏啦，直接点【All-in】打满价值！',
   'lesson.3.wrongDefault': '试试点击带有金色提示框的推荐动作吧！',
+
+  // Orca Agent Status Bar
+  'agentBar.aria': 'Agent 状态栏',
+  'agentBar.working': 'Agent 运行中…',
+  'agentBar.workingMany': '{count} 个 Agent 运行中…',
+  'agentBar.done': '{name} 已完成',
+  'agentBar.waiting': '{name} 等待审批',
+  'agentBar.blocked': '{name} 需要处理',
+  'agentBar.moreCount': '+{count}',
+  'agentBar.dismissAria': '收起 Agent 状态提示',
+  'agentBar.defaultName': 'Agent',
 } as const;
 
 export type TranslationKey = keyof typeof zh;

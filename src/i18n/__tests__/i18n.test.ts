@@ -5,10 +5,8 @@ import type { Card, PlayerState, SanitizedGameState, ShowdownResult } from '../.
 import { buildWinnerSummary, translateHandName } from '../../lib/handRankLabels';
 import { localizeCoachAdvice } from '../../lib/coachAdviceLabels';
 import { getPhaseLabel } from '../../lib/phaseLabels';
-import { buildNetworkError } from '../../network';
 import * as tableStore from '../../store/useTableStore';
 import { Lobby } from '../../components/Lobby';
-import { NetworkErrorModal } from '../../components/NetworkErrorModal';
 import { PlayerList } from '../../components/PlayerList';
 import { SettingsModal } from '../../components/SettingsModal';
 import {
@@ -140,7 +138,7 @@ function makeState(overrides: Partial<SanitizedGameState> = {}): SanitizedGameSt
   };
 }
 
-const originalChromeDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
+const originalOrcaDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'orca');
 const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(
   globalThis,
   'localStorage'
@@ -153,10 +151,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   setLocale(DEFAULT_LOCALE, { persist: false });
-  if (originalChromeDescriptor) {
-    Object.defineProperty(globalThis, 'chrome', originalChromeDescriptor);
+  if (originalOrcaDescriptor) {
+    Object.defineProperty(globalThis, 'orca', originalOrcaDescriptor);
   } else {
-    Reflect.deleteProperty(globalThis, 'chrome');
+    Reflect.deleteProperty(globalThis, 'orca');
   }
   if (originalLocalStorageDescriptor) {
     Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
@@ -207,18 +205,17 @@ describe('i18n locale persistence & hydration', () => {
     expect(normalizeLocale('en')).toBe('en');
   });
 
-  it('persists locale to chrome.storage.local and restores via hydrateLocale', async () => {
+  it('persists locale to window.orca.storage and restores via hydrateLocale', async () => {
     const store = new Map<string, unknown>();
-    Object.defineProperty(globalThis, 'chrome', {
+    Object.defineProperty(globalThis, 'orca', {
       value: {
         storage: {
-          local: {
-            get: async (key: string) => ({ [key]: store.get(key) }),
-            set: async (items: Record<string, unknown>) => {
-              for (const [k, v] of Object.entries(items)) {
-                store.set(k, v);
-              }
-            },
+          get: async (key: string) => (store.has(key) ? store.get(key) : null),
+          set: async (key: string, value: unknown) => {
+            store.set(key, value);
+          },
+          delete: async (key: string) => {
+            store.delete(key);
           },
         },
       },
@@ -240,9 +237,9 @@ describe('i18n locale persistence & hydration', () => {
     expect(getLocale()).toBe('en');
   });
 
-  it('falls back to localStorage when chrome.storage.local is unavailable', async () => {
+  it('falls back to localStorage when window.orca.storage is unavailable', async () => {
     const lsMap = new Map<string, string>();
-    Reflect.deleteProperty(globalThis, 'chrome');
+    Reflect.deleteProperty(globalThis, 'orca');
     Object.defineProperty(globalThis, 'localStorage', {
       value: {
         getItem: (k: string) => lsMap.get(k) ?? null,
@@ -275,7 +272,7 @@ describe('UI locale switching (zero leftover Chinese in English mode)', () => {
     const enHtml = renderToStaticMarkup(React.createElement(Lobby));
     expect(enHtml).toContain('data-testid="settings-button"');
     expect(enHtml).toContain('Start Game');
-    expect(enHtml).toContain('Play with Friends');
+    expect(enHtml).not.toContain('Play with Friends');
     expect(enHtml).toContain('Tutorial');
     expect(enHtml).toContain('Settings');
     expect(CJK_RE.test(enHtml)).toBe(false);
@@ -292,32 +289,6 @@ describe('UI locale switching (zero leftover Chinese in English mode)', () => {
     expect(html).toContain('English');
     // Only the intentional native label 简体中文 should contain CJK
     expect(CJK_RE.test(html.replace('简体中文', ''))).toBe(false);
-  });
-
-  it('renders all 5 NetworkErrorModal errors in English with zero CJK', () => {
-    setLocale('en', { persist: false });
-    const codes = [
-      'relay_unreachable',
-      'join_timeout',
-      'handshake_timeout',
-      'ice_failed',
-      'host_disconnected',
-    ] as const;
-
-    for (const code of codes) {
-      const error = buildNetworkError(code, 'AB34');
-      const html = renderToStaticMarkup(
-        React.createElement(NetworkErrorModal, {
-          error,
-          onRetry: vi.fn(),
-          onBackToLobby: vi.fn(),
-        })
-      );
-      expect(html).toContain('Retry');
-      expect(html).toContain('Back to Lobby');
-      expect(html).toContain('Room: AB34');
-      expect(CJK_RE.test(html)).toBe(false);
-    }
   });
 
   it('translates handRankLabels, buildWinnerSummary, and phaseLabels in English', () => {

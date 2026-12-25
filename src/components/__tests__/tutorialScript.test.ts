@@ -286,15 +286,16 @@ describe('Tutorial Academy: Progress Persistence (tutorialProgress)', () => {
     });
   });
 
-  it('saves and loads via chrome.storage.local when available', async () => {
-    const mem: Record<string, unknown> = {};
-    (globalThis as Record<string, unknown>).chrome = {
+  it('saves and loads via window.orca.storage when available', async () => {
+    const mem = new Map<string, unknown>();
+    (globalThis as Record<string, unknown>).orca = {
       storage: {
-        local: {
-          get: async (key: string) => ({ [key]: mem[key] }),
-          set: async (items: Record<string, unknown>) => {
-            Object.assign(mem, items);
-          },
+        get: async (key: string) => (mem.has(key) ? mem.get(key) : null),
+        set: async (key: string, value: unknown) => {
+          mem.set(key, value);
+        },
+        delete: async (key: string) => {
+          mem.delete(key);
         },
       },
     };
@@ -311,10 +312,11 @@ describe('Tutorial Academy: Progress Persistence (tutorialProgress)', () => {
       quizCompleted: true,
       completedLessons: [1, 2],
     });
+    delete (globalThis as Record<string, unknown>).orca;
   });
 
-  it('falls back to localStorage when chrome.storage.local is unavailable', async () => {
-    delete (globalThis as Record<string, unknown>).chrome;
+  it('falls back to localStorage when window.orca.storage is unavailable', async () => {
+    delete (globalThis as Record<string, unknown>).orca;
     const store = new Map<string, string>();
     (globalThis as Record<string, unknown>).localStorage = {
       getItem: (k: string) => store.get(k) ?? null,

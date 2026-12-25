@@ -1,24 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  ExternalLink,
-  PanelRightOpen,
   Play,
   Settings,
   ShieldCheck,
   Sparkles,
-  Users,
 } from 'lucide-react';
 import type { GameVariant } from '../engine/types';
 import { useLocale } from '../i18n';
-import {
-  dockBackToSidePanel,
-  isStandalonePopupWindow,
-  openStandalonePopupWindow,
-  refreshDockTargetWindowId,
-} from '../lib/popupWindow';
-import { ROOM_CODE_LENGTH, isValidRoomCode, normalizeRoomCode } from '../network';
 import {
   STACK_DEPTH_OPTIONS,
   TABLE_PRESETS,
@@ -29,8 +19,7 @@ import { PixelCardRain } from './PixelCardRain';
 import { SettingsModal } from './SettingsModal';
 import { TutorialView } from './TutorialView';
 
-type LobbySubview = 'menu' | 'solo_setup' | 'p2p' | 'tutorial';
-type P2PTab = 'create' | 'join';
+type LobbySubview = 'menu' | 'solo_setup' | 'tutorial';
 
 const STANDARD_SEATS = [5, 6, 7, 8, 9] as const;
 const SHORT_DECK_SEATS = [3, 4, 5, 6, 7, 8, 9] as const;
@@ -345,78 +334,10 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
 
 export function Lobby() {
   const { t } = useLocale();
-  const settings = useTableStore((s) => s.settings);
-  const updateSettings = useTableStore((s) => s.updateSettings);
   const startSoloGame = useTableStore((s) => s.startSoloGame);
-  const createHostRoom = useTableStore((s) => s.createHostRoom);
-  const joinGuestRoom = useTableStore((s) => s.joinGuestRoom);
 
   const [subview, setSubview] = useState<LobbySubview>('menu');
-  const [p2pTab, setP2PTab] = useState<P2PTab>('create');
-  const [joinCode, setJoinCode] = useState('');
-  const [joinError, setJoinError] = useState<string | null>(null);
-  const [popupBusy, setPopupBusy] = useState(false);
-  const [popupError, setPopupError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const isPopupWindow = isStandalonePopupWindow();
-
-  useEffect(() => {
-    if (!isPopupWindow) return;
-    try {
-      window.focus?.();
-    } catch {
-      // Ignore focus errors in restricted window contexts.
-    }
-    void refreshDockTargetWindowId();
-    const handleWindowFocus = () => {
-      void refreshDockTargetWindowId();
-    };
-    window.addEventListener?.('focus', handleWindowFocus);
-    return () => {
-      window.removeEventListener?.('focus', handleWindowFocus);
-    };
-  }, [isPopupWindow]);
-
-  const handlePopOut = async () => {
-    if (popupBusy) return;
-    setPopupBusy(true);
-    setPopupError(null);
-    try {
-      const result = await openStandalonePopupWindow();
-      if (!result.ok) {
-        setPopupError(result.error ?? t('lobby.popOutError'));
-      }
-    } finally {
-      setPopupBusy(false);
-    }
-  };
-
-  const handleDockBack = () => {
-    if (popupBusy) return;
-    setPopupBusy(true);
-    setPopupError(null);
-    // Keep dockBackToSidePanel() synchronous in the click handler to preserve the MV3 user gesture.
-    void dockBackToSidePanel()
-      .then((result) => {
-        if (!result.ok) {
-          setPopupError(result.error ?? t('lobby.dockBackError'));
-        }
-      })
-      .finally(() => {
-        setPopupBusy(false);
-      });
-  };
-
-  const handleJoinSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const normalized = normalizeRoomCode(joinCode);
-    if (!isValidRoomCode(normalized)) {
-      setJoinError(t('lobby.roomCodeInvalid', { length: ROOM_CODE_LENGTH }));
-      return;
-    }
-    setJoinError(null);
-    joinGuestRoom(normalized);
-  };
 
   if (subview === 'tutorial') {
     return (
@@ -461,118 +382,6 @@ export function Lobby() {
     );
   }
 
-  if (subview === 'p2p') {
-    return (
-      <div className="relative flex min-h-full w-full flex-col bg-gradient-to-b from-emerald-950/60 via-slate-950 to-slate-950 px-3 py-3 text-slate-100">
-        <header className="flex items-center justify-between gap-2 pb-3">
-          <button
-            type="button"
-            onClick={() => setSubview('menu')}
-            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100 backdrop-blur-md transition hover:bg-white/15 active:scale-[0.98]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t('common.back')}</span>
-          </button>
-          <h1 className="text-sm font-bold tracking-tight text-white">{t('lobby.p2pTitle')}</h1>
-          <span className="w-12" />
-        </header>
-
-        {/* Segmented Control */}
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-white/5 p-1 backdrop-blur-md">
-          <button
-            type="button"
-            onClick={() => setP2PTab('create')}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-              p2pTab === 'create'
-                ? 'bg-white/15 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {t('lobby.createRoom')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setP2PTab('join')}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-              p2pTab === 'join'
-                ? 'bg-white/15 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {t('lobby.joinRoom')}
-          </button>
-        </div>
-
-        {p2pTab === 'create' ? (
-          <>
-            <section className="flex-1 rounded-2xl border border-white/15 bg-white/[0.06] p-3.5 shadow-xl backdrop-blur-md">
-              <GameConfigFields idPrefix="p2p-create" />
-
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2">
-                <span className="text-xs font-medium text-slate-200">{t('lobby.fillBots')}</span>
-                <PillSwitch
-                  checked={settings.fillBotsInHost}
-                  ariaLabel={t('lobby.fillBots')}
-                  onToggle={() => updateSettings({ fillBotsInHost: !settings.fillBotsInHost })}
-                />
-              </div>
-            </section>
-
-            <div className="mt-3">
-              <button
-                type="button"
-                onClick={() => createHostRoom()}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
-              >
-                <span>{t('lobby.createRoom')}</span>
-              </button>
-            </div>
-          </>
-        ) : (
-          <section className="rounded-2xl border border-white/15 bg-white/[0.06] p-4 shadow-xl backdrop-blur-md">
-            <form onSubmit={handleJoinSubmit} className="space-y-3">
-              <NicknameField
-                id="p2p-join-nickname"
-                value={settings.nickname}
-                onChange={(nickname) => updateSettings({ nickname })}
-              />
-
-              <div>
-                <label
-                  htmlFor="p2p-room-code"
-                  className="mb-1 block text-xs font-medium text-slate-200"
-                >
-                  {t('lobby.roomCodeLabel', { length: ROOM_CODE_LENGTH })}
-                </label>
-                <input
-                  id="p2p-room-code"
-                  type="text"
-                  maxLength={ROOM_CODE_LENGTH}
-                  value={joinCode}
-                  onChange={(e) => {
-                    setJoinCode(e.target.value.toUpperCase());
-                    if (joinError) setJoinError(null);
-                  }}
-                  placeholder={t('lobby.roomCodePlaceholder', { length: ROOM_CODE_LENGTH })}
-                  aria-label={t('lobby.roomCodeAria')}
-                  className="w-full rounded-xl border border-white/15 bg-slate-950/75 px-3 py-2.5 text-center font-mono text-base font-bold uppercase tracking-[0.25em] text-white placeholder-slate-500 outline-none focus:border-amber-400/70"
-                />
-                {joinError && <p className="mt-1.5 text-[11px] text-rose-400">{joinError}</p>}
-              </div>
-
-              <button
-                type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-400/25 transition hover:bg-amber-300 active:scale-[0.99]"
-              >
-                <span>{t('lobby.joinRoom')}</span>
-              </button>
-            </form>
-          </section>
-        )}
-      </div>
-    );
-  }
-
   // Default Main Menu ('menu')
   return (
     <div className="relative flex min-h-full w-full flex-col justify-between overflow-hidden px-5 py-7 text-slate-100">
@@ -609,15 +418,6 @@ export function Lobby() {
 
           <button
             type="button"
-            onClick={() => setSubview('p2p')}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/15 active:scale-[0.99]"
-          >
-            <Users className="h-4 w-4 text-emerald-300" />
-            <span>{t('lobby.playWithFriends')}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setSubview('tutorial')}
             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-5 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/15 active:scale-[0.99]"
           >
@@ -626,32 +426,9 @@ export function Lobby() {
           </button>
         </div>
 
-        {/* Utility Pills: Pop Out Window (side panel) / Dock to Side Panel (popup) + Settings */}
+        {/* Utility Pill: Settings */}
         <div className="mt-4 flex flex-col items-center gap-1.5">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {isPopupWindow ? (
-              <button
-                type="button"
-                onClick={handleDockBack}
-                disabled={popupBusy}
-                data-testid="dock-back-button"
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98] disabled:opacity-60"
-              >
-                <PanelRightOpen className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                <span>{t('lobby.dockBack')}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handlePopOut()}
-                disabled={popupBusy}
-                data-testid="popup-window-button"
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98] disabled:opacity-60"
-              >
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                <span>{t('lobby.popOut')}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -663,14 +440,6 @@ export function Lobby() {
               <span>{t('settings.button')}</span>
             </button>
           </div>
-          {popupError && (
-            <p
-              role="alert"
-              className="max-w-[280px] rounded-lg border border-rose-400/30 bg-rose-950/75 px-2.5 py-1 text-center text-[11px] leading-snug text-rose-200"
-            >
-              {popupError}
-            </p>
-          )}
         </div>
       </div>
 

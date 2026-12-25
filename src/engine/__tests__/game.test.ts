@@ -24,7 +24,7 @@ import {
   submitRunItTwiceVote,
 } from '../index';
 import type { Card, GameState, PlayerState, Rng } from '../types';
-import { isProtocolMessage, sanitizeStateForPlayer } from '../../network/protocol';
+import { sanitizeStateForPlayer } from '../../lib/sanitizeState';
 
 function createSeededRng(seed: number): Rng {
   let s = seed >>> 0;
@@ -724,6 +724,7 @@ describe('Texas Holdem Core Engine', () => {
       /\bwindow\b/,
       /\bdocument\b/,
       /\bchrome\./,
+      /\borca\./,
     ];
 
     for (const file of files) {
@@ -1055,19 +1056,13 @@ describe('Texas Holdem Core Engine', () => {
       expect(lv4State.config.bigBlind).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
 
       const snapshot = sanitizeStateForPlayer(lv4State, lv4State.players[0].id);
-      expect(
-        isProtocolMessage({
-          type: 'STATE_SNAPSHOT',
-          viewerPlayerId: lv4State.players[0].id,
-          state: snapshot,
-          sentAt: 100,
-        })
-      ).toBe(true);
+      expect(snapshot.blindLevel).toBe(4);
+      expect(snapshot.config.bigBlind).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
     });
 
-    it('maintains play-money compliance with zero currency symbols in engine, network, and store', () => {
+    it('maintains play-money compliance with zero currency symbols in engine and store', () => {
       const srcRoot = path.resolve(__dirname, '../..');
-      for (const dir of ['engine', 'network', 'store']) {
+      for (const dir of ['engine', 'store']) {
         const dirPath = path.join(srcRoot, dir);
         const files = fs
           .readdirSync(dirPath)

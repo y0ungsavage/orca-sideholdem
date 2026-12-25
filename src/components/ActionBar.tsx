@@ -1,44 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Eye, Home, Play, RotateCcw } from 'lucide-react';
-import type { SanitizedGameState } from '../engine';
+import { Home, Play, RotateCcw } from 'lucide-react';
 import { useLocale } from '../i18n';
-import { useTableStore, type GameMode } from '../store/useTableStore';
+import { useTableStore } from '../store/useTableStore';
 import { AllInHoverSparks } from './AllInVfx';
 import { CardView } from './CardView';
-import { prefersReducedMotion } from './dealing'; // CHANGED
-import { EMOTE_LIST, getEmoteLabel } from './emotes';
+import { prefersReducedMotion } from './dealing';
 import { computeShowdownHighlights, getHoleCardVisualState } from './showdownHighlight';
 import { SquidToken } from './SquidToken';
-import { getDisplayedSquidPlayers, getDisplayStack, useTableChoreography } from './useTableChoreography'; // CHANGED
-import { useTurnCountdown } from './useTurnCountdown';
-
-export function canShowCardsForPlayer(params: {
-  mode: GameMode;
-  gameState: SanitizedGameState;
-  localPlayerId: string;
-  hostOffline: boolean;
-}): boolean {
-  const { mode, gameState, localPlayerId, hostOffline } = params;
-  const endedByFold =
-    gameState.phase === 'showdown' && gameState.showdownResult?.endedByFold === true;
-  return Boolean(
-    mode !== 'solo' &&
-      endedByFold &&
-      !hostOffline &&
-      (gameState.showdownResult?.totalPayouts[localPlayerId] ?? 0) > 0 &&
-      !gameState.revealedPlayerIds.includes(localPlayerId)
-  );
-}
+import { getDisplayedSquidPlayers, getDisplayStack, useTableChoreography } from './useTableChoreography';
 
 export function ActionBar() {
-  const { locale, t } = useLocale();
+  const { t } = useLocale();
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
-  const hostOffline = useTableStore((s) => s.hostOffline);
   const preAction = useTableStore((s) => s.preAction);
-  const turnDeadlineAt = useTableStore((s) => s.turnDeadlineAt);
   const performAction = useTableStore((s) => s.performAction);
   const startNextHand = useTableStore((s) => s.startNextHand);
   const requestRebuy = useTableStore((s) => s.requestRebuy);
@@ -46,8 +23,6 @@ export function ActionBar() {
   const getMyLegalActions = useTableStore((s) => s.getMyLegalActions);
   const leaveTable = useTableStore((s) => s.leaveTable);
   const setPreAction = useTableStore((s) => s.setPreAction);
-  const sendEmote = useTableStore((s) => s.sendEmote);
-  const requestShowCards = useTableStore((s) => s.requestShowCards);
   const requestRabbitHunt = useTableStore((s) => s.requestRabbitHunt);
 
   const legal = getMyLegalActions();
@@ -60,15 +35,7 @@ export function ActionBar() {
 
   const [betTarget, setBetTarget] = useState<number>(minSlider);
   const [allInHovered, setAllInHovered] = useState(false);
-  const [emoteOpen, setEmoteOpen] = useState(false);
 
-  const isHeroTurnDeadline = Boolean(
-    gameState &&
-      turnDeadlineAt !== null &&
-      gameState.activePlayerId === localPlayerId &&
-      !hostOffline
-  );
-  const countdown = useTurnCountdown(isHeroTurnDeadline ? turnDeadlineAt : null);
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
 
   useEffect(() => {
@@ -76,24 +43,8 @@ export function ActionBar() {
     setAllInHovered(false);
   }, [minSlider, gameState?.handNumber, gameState?.phase, gameState?.activePlayerId]);
 
-  useEffect(() => {
-    if (mode === 'solo') {
-      setEmoteOpen(false);
-    }
-  }, [mode]);
-
   if (!gameState) {
-    return hostOffline ? (
-      <footer className="shrink-0 border-t border-slate-800 bg-slate-950/95 px-3 py-3 backdrop-blur">
-        <button
-          type="button"
-          onClick={leaveTable}
-          className="w-full rounded-lg bg-slate-800 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-        >
-          {t('common.backToLobby')}
-        </button>
-      </footer>
-    ) : null;
+    return null;
   }
 
   const isBetweenHands = gameState.phase === 'waiting' || gameState.phase === 'showdown';
@@ -122,30 +73,19 @@ export function ActionBar() {
     isBetweenHands &&
     !isSettlementHidden &&
     eligibleCount >= 2 &&
-    !hostOffline &&
     !isTournamentEliminated;
 
   const showPreActionBar = Boolean(
     !isBetweenHands &&
       me?.status === 'active' &&
-      gameState.activePlayerId !== localPlayerId &&
-      !hostOffline
+      gameState.activePlayerId !== localPlayerId
   );
 
   const endedByFold =
     gameState.phase === 'showdown' && gameState.showdownResult?.endedByFold === true;
-  const canShowCards =
-    !isSettlementHidden &&
-    canShowCardsForPlayer({
-      mode,
-      gameState,
-      localPlayerId,
-      hostOffline,
-    });
   const canRabbitHunt = Boolean(
     !isSettlementHidden &&
       endedByFold &&
-      !hostOffline &&
       gameState.communityCards.length < 5 &&
       gameState.rabbitCards.length === 0
   );
@@ -180,9 +120,8 @@ export function ActionBar() {
   };
 
   const activePlayer = gameState.players.find((p) => p.id === gameState.activePlayerId);
-  const statusText = hostOffline
-    ? t('table.hostOffline')
-    : gameState.phase === 'waiting'
+  const statusText =
+    gameState.phase === 'waiting'
       ? eligibleCount < 2
         ? t('action.statusWaitingSeats')
         : t('action.statusReady')
@@ -220,18 +159,8 @@ export function ActionBar() {
 
   return (
     <footer className="relative shrink-0 border-t border-emerald-900/40 bg-slate-950/95 backdrop-blur-md">
-      {/* Hero P2P Countdown Bar */}
-      {countdown && (
-        <div className="h-1 w-full overflow-hidden bg-slate-800/80">
-          <div
-            style={{ width: `${countdown.progressPct}%` }}
-            className={`h-full transition-[width] duration-100 ease-linear ${countdown.barColorClass}`}
-          />
-        </div>
-      )}
-
       <div className="px-3 pb-2 pt-2.5">
-        {/* Top Strip: Own Hole Cards + Status + Emote Trigger + Between-hand Actions */}
+        {/* Top Strip: Own Hole Cards + Status + Between-hand Actions */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex shrink-0 items-center gap-1">
@@ -277,13 +206,6 @@ export function ActionBar() {
                 >
                   {statusText}
                 </p>
-                {countdown && (
-                  <span
-                    className={`shrink-0 rounded bg-slate-900 px-1 py-0.5 font-mono text-[10px] font-bold tabular-nums ${countdown.textColorClass}`}
-                  >
-                    {countdown.remainingSec}s
-                  </span>
-                )}
               </div>
               {me && (
                 <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-400">
@@ -316,62 +238,6 @@ export function ActionBar() {
 
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <div className="flex items-center gap-1">
-              {/* Quick Emote Picker Trigger & Popover (P2P multiplayer only) */}
-              {mode !== 'solo' && !hostOffline && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setEmoteOpen((v) => !v)}
-                    aria-expanded={emoteOpen}
-                    aria-label={t('action.emoteAria')}
-                    title={t('action.emoteTitle')}
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg border text-sm transition active:scale-95 ${
-                      emoteOpen
-                        ? 'border-amber-400/60 bg-amber-500/20'
-                        : 'border-white/15 bg-white/5 hover:bg-white/10'
-                    }`}
-                  >
-                    <span aria-hidden="true">😊</span>
-                  </button>
-
-                  {emoteOpen && (
-                    <div
-                      role="dialog"
-                      aria-label={t('action.emoteDialogAria')}
-                      className="absolute bottom-9 right-0 z-50 grid w-[228px] grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-slate-950/90 p-1.5 shadow-2xl backdrop-blur-md"
-                    >
-                      {EMOTE_LIST.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            sendEmote(item.id);
-                            setEmoteOpen(false);
-                          }}
-                          className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] px-1 py-1.5 text-[10px] font-medium text-slate-100 transition hover:border-amber-400/40 hover:bg-white/10 active:scale-95"
-                        >
-                          <span className="text-sm leading-none">{item.emoji}</span>
-                          <span className="truncate text-[9px] text-slate-300">
-                            {getEmoteLabel(item.id, locale)}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {canShowCards && (
-                <button
-                  type="button"
-                  onClick={requestShowCards}
-                  className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 active:scale-[0.98]"
-                >
-                  <Eye className="h-3 w-3" />
-                  <span>{t('action.showCards')}</span>
-                </button>
-              )}
-
               {canRabbitHunt && (
                 <button
                   type="button"
@@ -382,7 +248,7 @@ export function ActionBar() {
                 </button>
               )}
 
-              {canStartHand && (mode !== 'guest' || gameState.phase === 'waiting') && (
+              {canStartHand && (
                 <button
                   type="button"
                   onClick={startNextHand}
@@ -400,16 +266,14 @@ export function ActionBar() {
                   {t('action.eliminatedRank', { rank: eliminationRank })}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  {mode !== 'guest' && (
-                    <button
-                      type="button"
-                      onClick={handlePlayAgain}
-                      className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>{t('common.playAgain')}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handlePlayAgain}
+                    className="flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{t('common.playAgain')}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={leaveTable}
@@ -432,16 +296,6 @@ export function ActionBar() {
                   <span>{t('action.rebuy')}</span>
                 </button>
               )
-            )}
-
-            {hostOffline && (
-              <button
-                type="button"
-                onClick={leaveTable}
-                className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-600"
-              >
-                {t('common.backToLobby')}
-              </button>
             )}
           </div>
         </div>
@@ -479,7 +333,7 @@ export function ActionBar() {
         )}
 
         {/* Turn Action Controls */}
-        {legal && !hostOffline && (
+        {legal && (
           <div className="mt-2 space-y-1.5 border-t border-slate-800/90 pt-2">
             {/* Primary Row: Fold / Check or Call / Submit Bet-Raise */}
             <div className="grid grid-cols-3 gap-1.5">

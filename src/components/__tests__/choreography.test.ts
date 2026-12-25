@@ -341,7 +341,7 @@ describe('createChoreographyController monotonic queue', () => {
 
       const initialStore = tableStore.useTableStore.getState(); // CHANGED
       const storeSpy = vi.spyOn(tableStore, 'useTableStore').mockImplementation((select) =>
-        select({ ...initialStore, mode: 'guest', localPlayerId: 'p0', gameState })
+        select({ ...initialStore, mode: 'solo', localPlayerId: 'p0', gameState })
       );
       const expectCardsWithoutFade = () => {
         const html = renderToStaticMarkup(
@@ -358,7 +358,7 @@ describe('createChoreographyController monotonic queue', () => {
 
       try {
         expectCardsWithoutFade(); // CHANGED: Initial render before the controller update effect.
-        controller.update(gameState, 'guest');
+        controller.update(gameState, 'solo');
         expect(controller.getState().isDealingHoleCards).toBe(false);
         expect(controller.getState().dealtHoleKeys.has('p0:0')).toBe(true);
         expect(controller.getState().dealtHoleKeys.has('p0:1')).toBe(true);

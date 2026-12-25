@@ -44,7 +44,6 @@ const DOLLAR_BILLS: DollarBillSpec[] = [
 
 export function ChampionOverlay() {
   const { t } = useLocale();
-  const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const restartTable = useTableStore((s) => s.restartTable);
@@ -119,7 +118,7 @@ export function ChampionOverlay() {
                   fontWeight="900"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
-                  $
+                  ♠
                 </text>
               </svg>
             </div>
@@ -297,21 +296,15 @@ export function ChampionOverlay() {
         </div>
 
         {/* Actions */}
-        <div
-          className={`mt-3.5 grid w-full gap-2 ${
-            mode === 'guest' ? 'grid-cols-1' : 'grid-cols-2'
-          }`}
-        >
-          {mode !== 'guest' && (
-            <button
-              type="button"
-              onClick={handlePlayAgain}
-              className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-500 active:scale-[0.98]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>{t('common.playAgain')}</span>
-            </button>
-          )}
+        <div className="mt-3.5 grid w-full grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={handlePlayAgain}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-500 active:scale-[0.98]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{t('common.playAgain')}</span>
+          </button>
           <button
             type="button"
             onClick={leaveTable}

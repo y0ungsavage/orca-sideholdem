@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 2,
+  "id": "orca-sideholdem",
+  "name": "SideHoldem",
+  "version": "0.6.6",
+  "description": "Zero-network minimalist solo Texas Hold'em sidebar panel for Orca with a live Agent status bar.",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "sandboxed-ui",
+  "pluginApi": 1,
+  "contributes": {
+    "panels": [
+      {
+        "id": "orca-sideholdem",
+        "title": "SideHoldem",
+        "icon": "puzzle",
+        "entry": "dist/index.html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    }
+  ]
+}

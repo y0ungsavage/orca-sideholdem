@@ -452,4 +452,15 @@ export const en: Record<TranslationKey, string> = {
   'lesson.3.wrongRiverFold': 'You hold the unbeatable Nut Flush! Tap [All-in] to win it all!',
   'lesson.3.wrongRiverOther': 'Calling leaves value behind with the Nut Flush. Tap [All-in]!',
   'lesson.3.wrongDefault': 'Try tapping the highlighted recommended action!',
+
+  // Orca Agent Status Bar
+  'agentBar.aria': 'Agent status bar',
+  'agentBar.working': 'Agent working…',
+  'agentBar.workingMany': '{count} agents working…',
+  'agentBar.done': '{name} done',
+  'agentBar.waiting': '{name} waiting',
+  'agentBar.blocked': '{name} blocked',
+  'agentBar.moreCount': '+{count}',
+  'agentBar.dismissAria': 'Dismiss agent status',
+  'agentBar.defaultName': 'Agent',
 };
