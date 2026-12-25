@@ -2,9 +2,10 @@
   "manifestVersion": 2,
   "id": "sideholdem",
   "name": "SideHoldem",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "license": "MIT",
   "repository": "https://github.com/y0ungsavage/orca-sideholdem",
+  "icon": "images/icon.png",
   "description": "Zero-token solo Texas Hold'em in Orca's sidebar while waiting for AI agents — with a 4-color Dynamic Island agent status capsule, adaptive Shark AI, and offline auto-save.",
   "cover": {
     "path": "images/cover.jpg",
