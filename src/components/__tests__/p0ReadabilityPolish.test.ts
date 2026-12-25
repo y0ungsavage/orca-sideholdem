@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DEFAULT_LOCALE, setLocale } from '../../i18n';
 import type { Card, PlayerState, SanitizedGameState, ShowdownResult } from '../../engine/types';
 import * as tableStore from '../../store/useTableStore';
 import { App, NOTICE_AUTO_DISMISS_MS } from '../../App';
@@ -148,7 +149,12 @@ function renderPlayerList(gameState: SanitizedGameState, choreo: TableChoreograp
 }
 
 describe('P0 table readability & polish', () => {
+  beforeEach(() => {
+    setLocale('zh-CN', { persist: false });
+  });
+
   afterEach(() => {
+    setLocale(DEFAULT_LOCALE, { persist: false });
     vi.restoreAllMocks();
   });
 

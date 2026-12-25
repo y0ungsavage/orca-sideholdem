@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LOCALE, setLocale } from '../../i18n';
 import { evaluateBestHand } from '../../engine/evaluator';
 import type { Card, PlayerState, SanitizedGameState, ShowdownResult } from '../../engine/types';
 import {
@@ -149,7 +150,12 @@ function renderPlayerList(
   );
 }
 
+beforeEach(() => {
+  setLocale('zh-CN', { persist: false });
+});
+
 afterEach(() => {
+  setLocale(DEFAULT_LOCALE, { persist: false });
   vi.restoreAllMocks();
 });
 

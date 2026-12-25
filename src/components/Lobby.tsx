@@ -73,11 +73,16 @@ interface NicknameFieldProps {
 }
 
 const DEFAULT_NICKNAME_ZH = '玩家';
+const DEFAULT_NICKNAME_EN = 'Player';
 
 function NicknameField({ id, value, onChange }: NicknameFieldProps) {
   const { locale, t } = useLocale();
+  const trimmed = value.trim();
   const displayValue =
-    locale === 'en' && value.trim() === DEFAULT_NICKNAME_ZH ? t('common.player') : value;
+    (locale === 'en' && trimmed === DEFAULT_NICKNAME_ZH) ||
+    (locale === 'zh-CN' && trimmed === DEFAULT_NICKNAME_EN)
+      ? t('common.player')
+      : value;
   return (
     <div>
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-200">

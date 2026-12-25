@@ -198,10 +198,11 @@ describe('i18n dictionary parity', () => {
 });
 
 describe('i18n locale persistence & hydration', () => {
-  it('defaults to zh-CN and rejects invalid values', () => {
-    expect(getLocale()).toBe('zh-CN');
-    expect(normalizeLocale(undefined)).toBe('zh-CN');
-    expect(normalizeLocale('fr')).toBe('zh-CN');
+  it('defaults to en and rejects invalid values', () => {
+    expect(getLocale()).toBe('en');
+    expect(normalizeLocale(undefined)).toBe('en');
+    expect(normalizeLocale('fr')).toBe('en');
+    expect(normalizeLocale('zh-CN')).toBe('zh-CN');
     expect(normalizeLocale('en')).toBe('en');
   });
 
@@ -223,18 +224,18 @@ describe('i18n locale persistence & hydration', () => {
       writable: true,
     });
 
-    setLocale('en');
+    setLocale('zh-CN');
     await Promise.resolve();
-    expect(store.get(LOCALE_STORAGE_KEY)).toBe('en');
-    expect(getLocale()).toBe('en');
-
-    // Simulate cold restart
-    setLocale('zh-CN', { persist: false });
+    expect(store.get(LOCALE_STORAGE_KEY)).toBe('zh-CN');
     expect(getLocale()).toBe('zh-CN');
 
-    const restored = await hydrateLocale();
-    expect(restored).toBe('en');
+    // Simulate cold restart
+    setLocale('en', { persist: false });
     expect(getLocale()).toBe('en');
+
+    const restored = await hydrateLocale();
+    expect(restored).toBe('zh-CN');
+    expect(getLocale()).toBe('zh-CN');
   });
 
   it('falls back to localStorage when window.orca.storage is unavailable', async () => {
@@ -251,12 +252,12 @@ describe('i18n locale persistence & hydration', () => {
       writable: true,
     });
 
-    setLocale('en');
+    setLocale('zh-CN');
     await Promise.resolve();
-    expect(lsMap.get(LOCALE_STORAGE_KEY)).toBe('"en"');
+    expect(lsMap.get(LOCALE_STORAGE_KEY)).toBe('"zh-CN"');
 
-    setLocale('zh-CN', { persist: false });
-    expect(await hydrateLocale()).toBe('en');
+    setLocale('en', { persist: false });
+    expect(await hydrateLocale()).toBe('zh-CN');
   });
 });
 

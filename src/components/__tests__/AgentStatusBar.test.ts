@@ -89,18 +89,20 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
       },
     ];
 
-    const zhDone = renderToStaticMarkup(
-      React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
-    );
-    expect(zhDone).toContain('data-tone="done"');
-    expect(zhDone).toContain('Codex 已完成');
-    expect(zhDone).not.toContain('data-testid="agent-shimmer-line"');
-
-    setLocale('en', { persist: false });
     const enDone = renderToStaticMarkup(
       React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
     );
+    expect(enDone).toContain('data-tone="done"');
     expect(enDone).toContain('Codex done');
+    expect(enDone).not.toContain('data-testid="agent-shimmer-line"');
+
+    setLocale('zh-CN', { persist: false });
+    const zhDone = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
+    );
+    expect(zhDone).toContain('Codex 已完成');
+
+    setLocale('en', { persist: false });
 
     const waitingAgents: OrcaAgentEntry[] = [
       {
@@ -203,8 +205,8 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
     expect(expandedHtml.match(/data-testid="agent-popover-row"/g)).toHaveLength(2);
     expect(expandedHtml).toContain('Review PR #42');
     expect(expandedHtml).toContain('Run unit tests');
-    expect(expandedHtml).toContain('等待审批');
-    expect(expandedHtml).toContain('运行中');
+    expect(expandedHtml).toContain('Waiting');
+    expect(expandedHtml).toContain('Working');
     expect(expandedHtml).toContain('01:30');
     expect(expandedHtml).toContain('01:00');
   });

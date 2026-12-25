@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DEFAULT_LOCALE, setLocale } from '../../i18n';
 import { App } from '../../App'; // CHANGED
 import * as soundEngine from '../../audio/soundEngine';
 import type { Card, PlayerState, SanitizedGameState } from '../../engine/types';
@@ -128,10 +129,12 @@ function renderRunoutApp(controller: ReturnType<typeof createChoreographyControl
 
 describe('Zero-spoiler all-in runout & pot-to-winner award choreography', () => {
   beforeEach(() => {
+    setLocale('zh-CN', { persist: false });
     vi.useFakeTimers();
   });
 
   afterEach(() => {
+    setLocale(DEFAULT_LOCALE, { persist: false });
     vi.useRealTimers();
     vi.restoreAllMocks();
   });

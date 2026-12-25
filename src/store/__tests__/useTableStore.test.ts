@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLocale } from '../../i18n';
+import { DEFAULT_LOCALE, setLocale } from '../../i18n';
 import {
   ACTIVE_TABLE_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
@@ -34,7 +34,7 @@ describe('useTableStore (Solo Orca Edition)', () => {
 
   afterEach(() => {
     useTableStore.getState().leaveTable();
-    setLocale('zh-CN', { persist: false });
+    setLocale(DEFAULT_LOCALE, { persist: false });
     Reflect.deleteProperty(globalThis, 'orca');
     Reflect.deleteProperty(globalThis, 'localStorage');
     vi.useRealTimers();
@@ -131,7 +131,7 @@ describe('useTableStore (Solo Orca Edition)', () => {
       rebuyAmount: 10000,
     });
 
-    expect(formatLedgerSummary([])).toBe('暂无战绩记录');
+    expect(formatLedgerSummary([])).toBe('No ledger records yet');
     const summary = formatLedgerSummary([
       {
         playerId: 'p0',

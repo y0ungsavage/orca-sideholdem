@@ -128,7 +128,7 @@ export const SETTINGS_STORAGE_KEY = 'side_holdem_settings_v1';
 export const ACTIVE_TABLE_STORAGE_KEY = 'side_holdem_active_table_v1';
 
 const DEFAULT_SETTINGS: LobbySettings = {
-  nickname: '玩家',
+  nickname: 'Player',
   variant: 'standard',
   mode: 'tournament',
   aiDifficulty: 'shark',
@@ -405,7 +405,11 @@ function reconcileLedger(
 
 function resolveEffectiveNickname(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed || (trimmed === DEFAULT_SETTINGS.nickname && getLocale() === 'en')) {
+  if (
+    !trimmed ||
+    (trimmed === '玩家' && getLocale() === 'en') ||
+    (trimmed === 'Player' && getLocale() === 'zh-CN')
+  ) {
     return t('common.player');
   }
   return trimmed;

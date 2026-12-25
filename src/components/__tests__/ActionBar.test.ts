@@ -45,10 +45,10 @@ describe('ActionBar solo mode controls', () => {
 
     try {
       const html = renderToStaticMarkup(React.createElement(ActionBar));
-      expect(html).not.toContain('亮牌');
-      expect(html).not.toContain('发送快捷表情');
-      expect(html).toContain('猎兔');
-      expect(html).toContain('下一手');
+      expect(html).not.toContain('Show');
+      expect(html).not.toContain('Send quick emote');
+      expect(html).toContain('Rabbit');
+      expect(html).toContain('Next Hand');
     } finally {
       storeSpy.mockRestore();
     }

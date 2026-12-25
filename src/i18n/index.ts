@@ -6,12 +6,12 @@ import { zh, type TranslationKey } from './zh';
 export type Locale = 'zh-CN' | 'en';
 export type { TranslationKey };
 
-export const DEFAULT_LOCALE: Locale = 'zh-CN';
+export const DEFAULT_LOCALE: Locale = 'en';
 export const LOCALE_STORAGE_KEY = 'side_holdem_locale_v1';
 
 export const SUPPORTED_LOCALES: ReadonlyArray<{ id: Locale; nativeLabel: string }> = [
-  { id: 'zh-CN', nativeLabel: '简体中文' },
   { id: 'en', nativeLabel: 'English' },
+  { id: 'zh-CN', nativeLabel: '简体中文' },
 ] as const;
 
 const DICTIONARIES: Record<Locale, Record<TranslationKey, string>> = {
@@ -31,7 +31,7 @@ const listeners = new Set<() => void>();
 syncDocumentLang(currentLocale);
 
 export function normalizeLocale(value: unknown): Locale {
-  return value === 'en' ? 'en' : 'zh-CN';
+  return value === 'zh-CN' ? 'zh-CN' : 'en';
 }
 
 function notifyListeners(): void {

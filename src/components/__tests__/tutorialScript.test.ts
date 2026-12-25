@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_LOCALE, setLocale } from '../../i18n';
 import { applyAction, decideBotAction, evaluateBestHand, getCoachAdvice, getLegalActions, submitRunItTwiceVote } from '../../engine';
 import {
   cardKey,
@@ -73,6 +74,12 @@ describe('Tutorial Academy: 4-Scenario Lightning Quiz (QUIZ_QUESTIONS)', () => {
 });
 
 describe('Tutorial Academy: 3-Lesson Progressive Bootcamp (PRACTICE_LESSONS)', () => {
+  beforeEach(() => {
+    setLocale('zh-CN', { persist: false });
+  });
+  afterEach(() => {
+    setLocale(DEFAULT_LOCALE, { persist: false });
+  });
   it('Lesson 1 (blinds_check_call): teaches D/SB/BB blinds, free check with gentle fold correction, and Two Pair call victory', () => {
     const lesson1 = getLessonConfig(1);
     expect(lesson1.slug).toBe('blinds_check_call');
