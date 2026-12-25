@@ -13,6 +13,8 @@ import {
   type OrcaAgentEntry,
 } from '../AgentStatusBar';
 import { CardView } from '../CardView';
+import { Lobby } from '../Lobby';
+import { TableHeader } from '../TableHeader';
 
 const originalOrcaDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'orca');
 
@@ -252,5 +254,25 @@ describe('CardView refined suit proportions', () => {
     expect(lgHtml).toContain('text-xs');
     expect(lgHtml).toContain('text-[13px]');
     expect(lgHtml).toContain('text-[22.5px]');
+  });
+});
+
+describe('Dynamic Island top clearance', () => {
+  it('adds top clearance to Lobby and TableHeader when capsule is visible and omits it when hidden', () => {
+    const lobbyDefault = renderToStaticMarkup(React.createElement(Lobby));
+    expect(lobbyDefault).toContain('pt-7');
+    expect(lobbyDefault).not.toContain('pt-[42px]');
+
+    const lobbyClear = renderToStaticMarkup(React.createElement(Lobby, { topClearance: true }));
+    expect(lobbyClear).toContain('pt-[42px]');
+
+    const headerDefault = renderToStaticMarkup(React.createElement(TableHeader));
+    expect(headerDefault).toContain('pt-1.5');
+    expect(headerDefault).not.toContain('pt-[40px]');
+
+    const headerClear = renderToStaticMarkup(
+      React.createElement(TableHeader, { topClearance: true })
+    );
+    expect(headerClear).toContain('pt-[40px]');
   });
 });

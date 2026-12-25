@@ -332,7 +332,11 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
   );
 }
 
-export function Lobby() {
+export interface LobbyProps {
+  topClearance?: boolean;
+}
+
+export function Lobby({ topClearance = false }: LobbyProps) {
   const { t } = useLocale();
   const startSoloGame = useTableStore((s) => s.startSoloGame);
 
@@ -341,16 +345,22 @@ export function Lobby() {
 
   if (subview === 'tutorial') {
     return (
-      <TutorialView
-        onBack={() => setSubview('menu')}
-        onStartGame={() => startSoloGame()}
-      />
+      <div className={topClearance ? 'flex min-h-full flex-col bg-slate-950 pt-[36px]' : 'contents'}>
+        <TutorialView
+          onBack={() => setSubview('menu')}
+          onStartGame={() => startSoloGame()}
+        />
+      </div>
     );
   }
 
   if (subview === 'solo_setup') {
     return (
-      <div className="relative flex min-h-full w-full flex-col bg-gradient-to-b from-emerald-950/60 via-slate-950 to-slate-950 px-3 py-3 text-slate-100">
+      <div
+        className={`relative flex min-h-full w-full flex-col bg-gradient-to-b from-emerald-950/60 via-slate-950 to-slate-950 px-3 pb-3 text-slate-100 ${
+          topClearance ? 'pt-[40px]' : 'pt-3'
+        }`}
+      >
         <header className="flex items-center justify-between gap-2 pb-3">
           <button
             type="button"
@@ -384,7 +394,11 @@ export function Lobby() {
 
   // Default Main Menu ('menu')
   return (
-    <div className="relative flex min-h-full w-full flex-col justify-between overflow-hidden px-5 py-7 text-slate-100">
+    <div
+      className={`relative flex min-h-full w-full flex-col justify-between overflow-hidden px-5 pb-7 text-slate-100 ${
+        topClearance ? 'pt-[42px]' : 'pt-7'
+      }`}
+    >
       <PixelCardRain />
 
       {/* Top Spacer / Compliance Pill */}

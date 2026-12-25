@@ -9,7 +9,11 @@ import { LogLedgerDrawer } from './LogLedgerDrawer';
 import { SquidToken } from './SquidToken';
 import { getDisplayedSquidPlayers, useTableChoreography } from './useTableChoreography'; // CHANGED
 
-export function TableHeader() {
+export interface TableHeaderProps {
+  topClearance?: boolean;
+}
+
+export function TableHeader({ topClearance = false }: TableHeaderProps) {
   const { t } = useLocale();
   const mode = useTableStore((s) => s.mode);
   const gameState = useTableStore((s) => s.gameState);
@@ -32,7 +36,11 @@ export function TableHeader() {
   const zeroSquidCount = squidPlayers.filter((p) => isSquidAlivePlayer(p) && p.squidCount === 0).length; // CHANGED
 
   return (
-    <header className="relative z-40 shrink-0 border-b border-slate-800/90 bg-slate-950/95 px-2 py-1.5 backdrop-blur">
+    <header
+      className={`relative z-40 shrink-0 border-b border-slate-800/90 bg-slate-950/95 px-2 pb-1.5 backdrop-blur ${
+        topClearance ? 'pt-[40px]' : 'pt-1.5'
+      }`}
+    >
       <div className="flex items-center justify-between gap-1">
         {/* Left: Hand Rankings Peek */}
         <div className="flex min-w-0 shrink-0 items-center gap-1">
@@ -57,7 +65,11 @@ export function TableHeader() {
             </button>
 
             {peekOpen && (
-              <div className="fixed left-1 right-1 top-7 z-40 mx-auto max-w-[352px] pt-3">
+              <div
+                className={`fixed left-1 right-1 z-40 mx-auto max-w-[352px] pt-3 ${
+                  topClearance ? 'top-[66px]' : 'top-7'
+                }`}
+              >
                 <div
                   role="dialog"
                   aria-label={t('header.handRankingsDialogAria')}

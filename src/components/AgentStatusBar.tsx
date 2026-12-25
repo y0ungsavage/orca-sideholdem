@@ -259,14 +259,14 @@ export interface AgentStatusBarProps {
   initialAgents?: readonly OrcaAgentEntry[];
   initialExpanded?: boolean;
   nowMs?: number;
-  placement?: 'lobby' | 'table';
+  onVisibilityChange?: (visible: boolean) => void;
 }
 
 export function AgentStatusBar({
   initialAgents,
   initialExpanded = false,
   nowMs,
-  placement = 'table',
+  onVisibilityChange,
 }: AgentStatusBarProps) {
   const { t } = useLocale();
   const bridge = getOrcaBridge();
@@ -377,38 +377,48 @@ export function AgentStatusBar({
     };
   }, [expanded]);
 
-  // Degrade gracefully when window.orca is absent and no test agents were injected
-  if (!bridge && !initialAgents) {
-    return null;
-  }
-
-  const summary = deriveAgentBarSummary(agents);
-  if (!summary) {
-    return null;
-  }
-
   const effectiveNow = nowMs ?? tickNow;
-  const isDismissed = dismissedSignature === summary.signature;
+  const summary = bridge || initialAgents ? deriveAgentBarSummary(agents) : null;
+  const isDismissed = summary !== null && dismissedSignature === summary.signature;
 
-  // If user dismissed the current state, collapse completely unless another working state should remain quiet
-  let displayTone = summary.tone;
-  let displayPrimary = summary.primary;
-  let displayOthers = summary.otherAgents;
-  let activeSignature = summary.signature;
+  // Compute active display state (null means capsule is hidden/collapsed)
+  let displayTone: AgentBarSummary['tone'] | null = summary ? summary.tone : null;
+  let displayPrimary: OrcaAgentEntry | null = summary ? summary.primary : null;
+  let displayOthers: readonly OrcaAgentEntry[] = summary ? summary.otherAgents : [];
+  let activeSignature: string | null = summary ? summary.signature : null;
 
-  if (isDismissed) {
+  if (summary && isDismissed) {
     if (summary.tone !== 'working' && summary.workingCount > 0) {
-      const workingPrimary = summary.sortedAgents.find((a) => a.state === 'working');
-      if (!workingPrimary) return null;
-      const workingSig = `working:${agentIdentity(workingPrimary)}:${summary.workingCount}`;
-      if (dismissedSignature === workingSig) return null;
-      displayTone = 'working';
-      displayPrimary = workingPrimary;
-      displayOthers = summary.sortedAgents.filter((a) => a !== workingPrimary);
-      activeSignature = workingSig;
+      const workingPrimary = summary.sortedAgents.find((a) => a.state === 'working') ?? null;
+      const workingSig = workingPrimary
+        ? `working:${agentIdentity(workingPrimary)}:${summary.workingCount}`
+        : null;
+      if (workingPrimary && workingSig && dismissedSignature !== workingSig) {
+        displayTone = 'working';
+        displayPrimary = workingPrimary;
+        displayOthers = summary.sortedAgents.filter((a) => a !== workingPrimary);
+        activeSignature = workingSig;
+      } else {
+        displayTone = null;
+        displayPrimary = null;
+      }
     } else {
-      return null;
+      displayTone = null;
+      displayPrimary = null;
     }
+  }
+
+  const isVisible = Boolean(summary && displayTone && displayPrimary && activeSignature);
+
+  useEffect(() => {
+    onVisibilityChange?.(isVisible);
+    return () => {
+      onVisibilityChange?.(false);
+    };
+  }, [isVisible, onVisibilityChange]);
+
+  if (!isVisible || !summary || !displayTone || !displayPrimary || !activeSignature) {
+    return null;
   }
 
   const primaryName = formatAgentDisplayName(displayPrimary, t('agentBar.defaultName'));
@@ -431,8 +441,6 @@ export function AgentStatusBar({
     : isDone
       ? 'border-emerald-400/45 bg-emerald-950/75 text-emerald-100 shadow-[0_6px_22px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.08)]'
       : 'border-white/15 bg-slate-950/70 text-slate-100 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]';
-
-  const topOffsetClass = placement === 'lobby' ? 'top-2' : 'top-[48px]';
 
   const getBadgeMeta = (state: OrcaAgentState) => {
     switch (state) {
@@ -462,7 +470,7 @@ export function AgentStatusBar({
   return (
     <div
       ref={containerRef}
-      className={`pointer-events-none absolute inset-x-0 ${topOffsetClass} z-50 flex flex-col items-center px-3`}
+      className="pointer-events-none absolute inset-x-0 top-1.5 z-50 flex flex-col items-center px-3"
     >
       {/* Floating Dynamic Island Frosted-Glass Capsule */}
       <div

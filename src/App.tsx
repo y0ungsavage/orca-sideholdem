@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   playAllIn,
@@ -42,6 +42,8 @@ export function App() {
   const hydrateSession = useTableStore((s) => s.hydrateSession);
   const suspendSession = useTableStore((s) => s.suspendSession);
   const dismissNotice = useTableStore((s) => s.dismissNotice);
+
+  const [agentIslandVisible, setAgentIslandVisible] = useState(false);
 
   const prevActionKeyRef = useRef<string | null>(null);
   const prevActivePlayerRef = useRef<string | null>(null);
@@ -164,7 +166,7 @@ export function App() {
 
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
-      <AgentStatusBar placement={mode === 'lobby' ? 'lobby' : 'table'} />
+      <AgentStatusBar onVisibilityChange={setAgentIslandVisible} />
 
       {/* Dismissible Toast Notices */}
       {visibleNotices.length > 0 && (
@@ -172,7 +174,13 @@ export function App() {
           aria-live="polite"
           data-testid="toast-container"
           className={`pointer-events-none fixed inset-x-0 z-50 mx-auto flex w-full max-w-[400px] flex-col gap-1.5 px-3 ${
-            mode === 'lobby' ? 'top-2' : 'top-[58px]'
+            mode === 'lobby'
+              ? agentIslandVisible
+                ? 'top-[42px]'
+                : 'top-2'
+              : agentIslandVisible
+                ? 'top-[92px]'
+                : 'top-[58px]'
           }`}
         >
           {visibleNotices.map((notice) => (
@@ -196,12 +204,12 @@ export function App() {
 
       {mode === 'lobby' ? (
         <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <Lobby />
+          <Lobby topClearance={agentIslandVisible} />
         </main>
       ) : (
         <TableChoreographyContext.Provider value={choreography}>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <TableHeader />
+            <TableHeader topClearance={agentIslandVisible} />
             <PlayerList />
             <ActionBar />
             {showChampionOverlay && <ChampionOverlay />}
