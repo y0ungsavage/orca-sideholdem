@@ -5,7 +5,6 @@ import {
   createTable,
   getBotThinkingDelayMs,
   getLegalActions,
-  normalizeAiDifficulty,
   rabbitHunt,
   rebuyPlayer,
   startHand,
@@ -132,7 +131,7 @@ const DEFAULT_SETTINGS: LobbySettings = {
   nickname: '玩家',
   variant: 'standard',
   mode: 'tournament',
-  aiDifficulty: 'regular',
+  aiDifficulty: 'shark',
   maxPlayers: 6,
   presetId: TABLE_PRESETS[0].id,
   stackDepthBB: 250,
@@ -325,7 +324,7 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
     blindIntervalHands: mode === 'tournament' ? 10 : 0,
     squidGameEnabled: Boolean(settings.squidGameEnabled),
     runItTwiceEnabled: false,
-    aiDifficulty: normalizeAiDifficulty(settings.aiDifficulty),
+    aiDifficulty: 'shark',
   };
 }
 
@@ -787,7 +786,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
               : DEFAULT_SETTINGS.nickname,
           variant,
           mode,
-          aiDifficulty: normalizeAiDifficulty(loaded.aiDifficulty),
+          aiDifficulty: 'shark',
           maxPlayers: clampSeats(loaded.maxPlayers ?? DEFAULT_SETTINGS.maxPlayers, variant),
           presetId:
             typeof loaded.presetId === 'string' && TABLE_PRESETS.some((p) => p.id === loaded.presetId)
@@ -823,6 +822,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         config: {
           ...saved.authoritativeState.config,
           runItTwiceEnabled: false,
+          aiDifficulty: 'shark',
         },
       });
       runtime.authoritativeState = restoredAuth;
@@ -858,7 +858,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           ...patch,
           variant: nextVariant,
           mode: nextMode,
-          aiDifficulty: normalizeAiDifficulty(patch.aiDifficulty ?? state.settings.aiDifficulty),
+          aiDifficulty: 'shark',
           maxPlayers: clampSeats(patch.maxPlayers ?? state.settings.maxPlayers, nextVariant),
           stackDepthBB: normalizeStackDepthBB(patch.stackDepthBB ?? state.settings.stackDepthBB),
           squidGameEnabled:

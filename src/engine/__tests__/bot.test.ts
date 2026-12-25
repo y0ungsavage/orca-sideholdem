@@ -3,6 +3,7 @@ import {
   applyAction,
   chooseBotAction,
   chooseBotRunItTwiceVote,
+  computeOpponentModel,
   createTable,
   decideBotAction,
   getBotThinkingDelayMs,
@@ -794,6 +795,276 @@ describe('Bot AI Engine', () => {
 
       expect(decideBotAction(nitState, 'btn', createSeededRng(5)).type).toBe('fold');
       expect(decideBotAction(lagState, 'btn', createSeededRng(5)).type).toBe('raise');
+    });
+
+    it('Anti-Shove-Spam Simulation: detects human shoving every hand across 18 hands and actively calls down instead of folding 100%', () => {
+      const rng = createSeededRng(202604);
+      let state = createTable({
+        config: {
+          variant: 'standard',
+          mode: 'cash',
+          aiDifficulty: 'shark',
+          maxPlayers: 6,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 2000,
+          rebuyAmount: 2000,
+        },
+        players: [{ id: 'human', name: 'ShoveSpammer', seatIndex: 0, isBot: false }],
+        fillBots: true,
+      });
+
+      let handsHumanShoved = 0;
+      let handsCalledByBot = 0;
+
+      for (let hand = 0; hand < 18; hand++) {
+        for (const p of state.players) {
+          if (p.stack === 0) {
+            state = rebuyPlayer(state, p.id);
+          }
+        }
+        state = startHand(state, rng);
+        let humanShovedThisHand = false;
+        let botCalledShove = false;
+
+        let steps = 0;
+        while (state.phase !== 'showdown') {
+          steps++;
+          expect(steps).toBeLessThan(150);
+          const ritPrompt = state.runItTwicePrompt;
+          if (ritPrompt && ritPrompt.resolvedRuns === undefined) {
+            for (const id of ritPrompt.eligiblePlayerIds) {
+              if (ritPrompt.votes[id] === undefined) {
+                state = submitRunItTwiceVote(state, id, 1);
+              }
+            }
+            continue;
+          }
+          if (!state.activePlayerId) break;
+
+          const actorId = state.activePlayerId;
+          const legal = getLegalActions(state, actorId);
+          if (actorId === 'human') {
+            const action = legal.canAllIn
+              ? { type: 'all_in' as const }
+              : legal.canCall
+                ? { type: 'call' as const }
+                : { type: 'check' as const };
+            if (action.type === 'all_in' && state.phase === 'preflop') {
+              humanShovedThisHand = true;
+            }
+            state = applyAction(state, actorId, action);
+          } else {
+            const action = decideBotAction(state, actorId, rng);
+            if (
+              humanShovedThisHand &&
+              state.phase === 'preflop' &&
+              (action.type === 'call' || action.type === 'all_in')
+            ) {
+              botCalledShove = true;
+            }
+            state = applyAction(state, actorId, action);
+          }
+        }
+
+        if (humanShovedThisHand) handsHumanShoved++;
+        if (botCalledShove) handsCalledByBot++;
+      }
+
+      const model = computeOpponentModel(state, 'human');
+      expect(model.handsObserved).toBe(18);
+      expect(model.preflopShoveCount).toBeGreaterThanOrEqual(10);
+      expect(model.maniacScore).toBeGreaterThanOrEqual(0.75);
+      // Bots must actively call down the shove-spammer rather than letting them steal 100% of blinds
+      expect(handsHumanShoved).toBeGreaterThanOrEqual(10);
+      expect(handsCalledByBot).toBeGreaterThanOrEqual(3);
+    });
+
+    it('respects a tight player big all-in while snapping off a known preflop maniac with the exact same hand, and decays suspicion when villain tightens up', () => {
+      let base = createTable({
+        config: {
+          variant: 'standard',
+          mode: 'cash',
+          aiDifficulty: 'shark',
+          maxPlayers: 5,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 2000,
+        },
+        players: [
+          { id: 'villain', name: 'Villain', seatIndex: 0, isBot: false, stack: 2000 },
+          { id: 'sb', name: 'SB', seatIndex: 1, isBot: true, botStyle: 'balanced', stack: 2000 },
+          { id: 'bb', name: 'BB', seatIndex: 2, isBot: true, botStyle: 'balanced', stack: 2000 },
+          { id: 'utg', name: 'UTG', seatIndex: 3, isBot: true, botStyle: 'balanced', stack: 2000 },
+          { id: 'co', name: 'CO', seatIndex: 4, isBot: true, botStyle: 'balanced', stack: 2000 },
+        ],
+      });
+      base = startHand(base, createSeededRng(33));
+      base = applyAction(base, 'utg', { type: 'fold' });
+      base = applyAction(base, 'co', { type: 'fold' });
+      // Villain shoves 100 BB from BTN
+      base = applyAction(base, 'villain', { type: 'all_in' });
+      base = applyAction(base, 'sb', { type: 'fold' });
+      expect(base.activePlayerId).toBe('bb');
+
+      // BB holds A-To (strength ~0.66): should fold vs proven tight player's 100BB shove,
+      // but snap-call against a proven preflop shove-spammer!
+      const bbHand: [Card, Card] = [c('A', 'spades'), c('T', 'hearts')];
+      const tightHistory = Array.from({ length: 10 }, (_, idx) => ({
+        handNumber: idx + 1,
+        vpip: idx < 2,
+        pfr: idx < 1,
+        preflopShove: false,
+        postflopShove: false,
+        overbet: false,
+        aggressionActions: idx < 1 ? 1 : 0,
+        passiveActions: 2,
+      }));
+      const maniacHistory = Array.from({ length: 6 }, (_, idx) => ({
+        handNumber: idx + 1,
+        vpip: true,
+        pfr: true,
+        preflopShove: true,
+        postflopShove: false,
+        overbet: true,
+        aggressionActions: 2,
+        passiveActions: 0,
+      }));
+
+      const tightState = {
+        ...base,
+        players: base.players.map((p) => (p.id === 'bb' ? { ...p, holeCards: bbHand } : p)),
+        playerHistory: { villain: tightHistory },
+      };
+      const maniacState = {
+        ...base,
+        players: base.players.map((p) => (p.id === 'bb' ? { ...p, holeCards: bbHand } : p)),
+        playerHistory: { villain: maniacHistory },
+      };
+
+      expect(computeOpponentModel(tightState, 'villain').isTightPlayer).toBe(true);
+      expect(computeOpponentModel(maniacState, 'villain').maniacScore).toBeGreaterThan(0.7);
+
+      expect(decideBotAction(tightState, 'bb', createSeededRng(7)).type).toBe('fold');
+      expect(['call', 'all_in']).toContain(
+        decideBotAction(maniacState, 'bb', createSeededRng(7)).type
+      );
+
+      // Decay check: after villain tightens up for 18 quiet hands, rolling window drops old shoves
+      const decayedHistory = [
+        ...maniacHistory.slice(-2),
+        ...Array.from({ length: 18 }, (_, idx) => ({
+          handNumber: 10 + idx,
+          vpip: idx % 5 === 0,
+          pfr: idx % 8 === 0,
+          preflopShove: false,
+          postflopShove: false,
+          overbet: false,
+          aggressionActions: 0,
+          passiveActions: 1,
+        })),
+      ];
+      const decayedModel = computeOpponentModel(
+        { ...tightState, playerHistory: { villain: decayedHistory } },
+        'villain'
+      );
+      expect(decayedModel.maniacScore).toBeLessThan(0.25);
+    });
+
+    it('In-hand line reading: bluff-catches inconsistent passive-then-overbet dry river shove more readily than coherent wet-board barreling', () => {
+      let state = createTable({
+        config: {
+          variant: 'standard',
+          mode: 'cash',
+          aiDifficulty: 'shark',
+          maxPlayers: 5,
+          smallBlind: 10,
+          bigBlind: 20,
+          startingStack: 2000,
+        },
+        players: [
+          { id: 'villain', name: 'Villain', seatIndex: 0, isBot: false, stack: 2000 },
+          { id: 'bot', name: 'Shark', seatIndex: 1, isBot: true, botStyle: 'balanced', stack: 2000 },
+          { id: 'p2', name: 'P2', seatIndex: 2, isBot: true, stack: 2000 },
+          { id: 'p3', name: 'P3', seatIndex: 3, isBot: true, stack: 2000 },
+          { id: 'p4', name: 'P4', seatIndex: 4, isBot: true, stack: 2000 },
+        ],
+      });
+      state = startHand(state, createSeededRng(12));
+      state.phase = 'river';
+      state.players[2].status = 'folded';
+      state.players[3].status = 'folded';
+      state.players[4].status = 'folded';
+      state.players[0].hasActedThisRound = true;
+      state.players[1].hasActedThisRound = false;
+      state.lastAggressorId = 'villain';
+      state.activePlayerId = 'bot';
+
+      // Scenario A: Dry K-8-3-3-2 board; villain limped/checked earlier then suddenly jammed 1.8x pot on river.
+      // Bot holds K-Q (top pair good kicker) -> bluff-catches!
+      const inconsistentDryState = {
+        ...state,
+        communityCards: [
+          c('K', 'clubs'),
+          c('8', 'diamonds'),
+          c('3', 'hearts'),
+          c('3', 'spades'),
+          c('2', 'clubs'),
+        ],
+        players: state.players.map((p, idx) =>
+          idx === 1
+            ? { ...p, holeCards: [c('K', 'spades'), c('Q', 'hearts')] as [Card, Card], currentBet: 0, stack: 1500 }
+            : idx === 0
+              ? { ...p, currentBet: 540, stack: 960 }
+              : p
+        ),
+        currentHighestBet: 540,
+        minRaiseIncrement: 540,
+        lastFullBet: 540,
+        pots: [{ id: 'main', amount: 840, eligiblePlayerIds: ['villain', 'bot'], isMain: true }],
+        handActions: [
+          { playerId: 'villain', street: 'preflop' as const, type: 'call' as const, amount: 20, potBefore: 30, wasOverbet: false, wasShove: false },
+          { playerId: 'villain', street: 'flop' as const, type: 'check' as const, amount: 0, potBefore: 300, wasOverbet: false, wasShove: false },
+          { playerId: 'villain', street: 'turn' as const, type: 'check' as const, amount: 0, potBefore: 300, wasOverbet: false, wasShove: false },
+          { playerId: 'villain', street: 'river' as const, type: 'bet' as const, amount: 540, potBefore: 300, wasOverbet: true, wasShove: false },
+        ],
+      };
+
+      // Scenario B: Scary 4-flush + 4-straight wet board; villain raised preflop and barreled flop, turn, and river coherently.
+      // Bot holds K-Q (single top pair with no flush card) -> respects coherent barreling and folds!
+      const coherentWetState = {
+        ...state,
+        communityCards: [
+          c('K', 'hearts'),
+          c('9', 'hearts'),
+          c('8', 'hearts'),
+          c('7', 'hearts'),
+          c('6', 'clubs'),
+        ],
+        players: state.players.map((p, idx) =>
+          idx === 1
+            ? { ...p, holeCards: [c('K', 'spades'), c('Q', 'diamonds')] as [Card, Card], currentBet: 0, stack: 1500 }
+            : idx === 0
+              ? { ...p, currentBet: 540, stack: 960 }
+              : p
+        ),
+        currentHighestBet: 540,
+        minRaiseIncrement: 540,
+        lastFullBet: 540,
+        pots: [{ id: 'main', amount: 840, eligiblePlayerIds: ['villain', 'bot'], isMain: true }],
+        handActions: [
+          { playerId: 'villain', street: 'preflop' as const, type: 'raise' as const, amount: 60, potBefore: 30, wasOverbet: false, wasShove: false },
+          { playerId: 'villain', street: 'flop' as const, type: 'bet' as const, amount: 80, potBefore: 140, wasOverbet: false, wasShove: false },
+          { playerId: 'villain', street: 'turn' as const, type: 'bet' as const, amount: 180, potBefore: 300, wasOverbet: false, wasShove: false },
+          { playerId: 'villain', street: 'river' as const, type: 'bet' as const, amount: 540, potBefore: 660, wasOverbet: false, wasShove: false },
+        ],
+      };
+
+      const dryDecision = decideBotAction(inconsistentDryState, 'bot', createSeededRng(17));
+      const wetDecision = decideBotAction(coherentWetState, 'bot', createSeededRng(17));
+
+      expect(['call', 'raise', 'all_in']).toContain(dryDecision.type);
+      expect(wetDecision.type).toBe('fold');
     });
   });
 });

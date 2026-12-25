@@ -112,5 +112,14 @@ export function sanitizeStateForPlayer(
     secondBoard: state.secondBoard ? state.secondBoard.map((c) => ({ ...c })) : null,
     secondShowdownResult,
     runItTwicePrompt: null,
+    playerHistory: state.playerHistory
+      ? Object.fromEntries(
+          Object.entries(state.playerHistory).map(([id, list]) => [
+            id,
+            list.map((obs) => ({ ...obs })),
+          ])
+        )
+      : undefined,
+    handActions: state.handActions ? state.handActions.map((a) => ({ ...a })) : undefined,
   };
 }

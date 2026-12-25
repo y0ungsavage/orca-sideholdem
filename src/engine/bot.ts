@@ -82,8 +82,8 @@ interface DifficultyProfile {
 export const AI_DIFFICULTIES: readonly AiDifficulty[] = ['casual', 'regular', 'shark'] as const;
 
 export function normalizeAiDifficulty(raw: unknown): AiDifficulty {
-  if (raw === 'casual' || raw === 'shark') return raw;
-  return 'regular';
+  if (raw === 'casual' || raw === 'regular' || raw === 'shark') return raw;
+  return 'shark';
 }
 
 const DIFFICULTY_PROFILES: Record<AiDifficulty, DifficultyProfile> = {
@@ -731,6 +731,218 @@ function estimateMonteCarloEquity(
   return equitySum / rollouts;
 }
 
+export interface OpponentModelSummary {
+  handsObserved: number;
+  vpipCount: number;
+  pfrCount: number;
+  preflopShoveCount: number;
+  postflopShoveCount: number;
+  overbetCount: number;
+  aggressionActions: number;
+  passiveActions: number;
+  preflopShoveRate: number;
+  postflopAggroRate: number;
+  maniacScore: number;
+  bluffSuspicion: number;
+  isTightPlayer: boolean;
+}
+
+export interface VillainLineRead {
+  checkedOrLimpedEarlier: boolean;
+  consistentBarreling: boolean;
+  suddenOverbetShove: boolean;
+  lineSuspicion: number;
+}
+
+function findActiveAggressorId(state: GameState, selfId: string): string | null {
+  if (state.lastAggressorId && state.lastAggressorId !== selfId) {
+    return state.lastAggressorId;
+  }
+  const actions = state.handActions ?? [];
+  for (let i = actions.length - 1; i >= 0; i--) {
+    const a = actions[i];
+    if (
+      a.playerId !== selfId &&
+      (a.type === 'bet' || a.type === 'raise' || a.type === 'all_in')
+    ) {
+      return a.playerId;
+    }
+  }
+  let highestBet = 0;
+  let highestId: string | null = null;
+  for (const p of state.players) {
+    if (p.id === selfId || p.status === 'folded') continue;
+    if (p.currentBet > highestBet) {
+      highestBet = p.currentBet;
+      highestId = p.id;
+    }
+  }
+  return highestId;
+}
+
+/**
+ * Pure public-action opponent modeling over a rolling buffer (up to 20 hands).
+ * Never inspects hidden opponent hole cards.
+ */
+export function computeOpponentModel(
+  state: GameState,
+  villainId: string | null
+): OpponentModelSummary {
+  const empty: OpponentModelSummary = {
+    handsObserved: 0,
+    vpipCount: 0,
+    pfrCount: 0,
+    preflopShoveCount: 0,
+    postflopShoveCount: 0,
+    overbetCount: 0,
+    aggressionActions: 0,
+    passiveActions: 0,
+    preflopShoveRate: 0,
+    postflopAggroRate: 0,
+    maniacScore: 0,
+    bluffSuspicion: 0,
+    isTightPlayer: false,
+  };
+  if (!villainId) return empty;
+  const list = state.playerHistory?.[villainId];
+  if (!list || list.length === 0) return empty;
+
+  let vpipCount = 0;
+  let pfrCount = 0;
+  let preflopShoveCount = 0;
+  let postflopShoveCount = 0;
+  let overbetCount = 0;
+  let aggressionActions = 0;
+  let passiveActions = 0;
+
+  for (const obs of list) {
+    if (obs.vpip) vpipCount++;
+    if (obs.pfr) pfrCount++;
+    if (obs.preflopShove) preflopShoveCount++;
+    if (obs.postflopShove) postflopShoveCount++;
+    if (obs.overbet) overbetCount++;
+    aggressionActions += obs.aggressionActions;
+    passiveActions += obs.passiveActions;
+  }
+
+  const handsObserved = list.length;
+  const preflopShoveRate = preflopShoveCount / handsObserved;
+  const postflopAggroRate = (postflopShoveCount + overbetCount) / handsObserved;
+  const vpipRate = vpipCount / handsObserved;
+  const af = aggressionActions / Math.max(1, aggressionActions + passiveActions);
+
+  // Rapidly detect preflop shove spam (>=2 shoves or >20% shove rate) and postflop overbet/shove spam
+  let preflopManiac = 0;
+  if (preflopShoveCount >= 2) {
+    const countFactor = Math.min(1, (preflopShoveCount - 1) / 3);
+    const rateFactor = Math.min(1, Math.max(0, (preflopShoveRate - 0.15) / 0.55));
+    preflopManiac = Math.min(1, 0.45 * countFactor + 0.55 * rateFactor);
+  } else if (preflopShoveCount === 1 && handsObserved <= 3 && vpipRate >= 0.66) {
+    preflopManiac = 0.2;
+  }
+
+  let postflopManiac = 0;
+  if (postflopShoveCount + overbetCount >= 2) {
+    const countFactor = Math.min(1, (postflopShoveCount + overbetCount - 1) / 3);
+    const rateFactor = Math.min(1, Math.max(0, (postflopAggroRate - 0.15) / 0.5));
+    postflopManiac = Math.min(1, 0.45 * countFactor + 0.55 * rateFactor);
+  }
+
+  const aggroBoost = handsObserved >= 4 && af >= 0.68 && vpipRate >= 0.55 ? 0.18 : 0;
+  const maniacScore = Math.max(0, Math.min(1, Math.max(preflopManiac, postflopManiac) + aggroBoost));
+
+  const isTightPlayer =
+    handsObserved >= 5 &&
+    preflopShoveCount === 0 &&
+    postflopShoveCount === 0 &&
+    overbetCount <= 1 &&
+    vpipRate <= 0.34;
+
+  const bluffSuspicion = isTightPlayer
+    ? 0
+    : Math.max(0, Math.min(1, maniacScore * 0.85 + Math.max(0, postflopAggroRate - 0.2) * 0.4));
+
+  return {
+    handsObserved,
+    vpipCount,
+    pfrCount,
+    preflopShoveCount,
+    postflopShoveCount,
+    overbetCount,
+    aggressionActions,
+    passiveActions,
+    preflopShoveRate,
+    postflopAggroRate,
+    maniacScore,
+    bluffSuspicion,
+    isTightPlayer,
+  };
+}
+
+/**
+ * In-hand line reading: contrasts polarized/inconsistent overbet shoves after passive streets
+ * against coherent multi-street value barreling on wet/draw-completing boards.
+ */
+export function analyzeVillainLine(
+  state: GameState,
+  villainId: string | null,
+  texture: DrawTextureInfo
+): VillainLineRead {
+  const neutral: VillainLineRead = {
+    checkedOrLimpedEarlier: false,
+    consistentBarreling: false,
+    suddenOverbetShove: false,
+    lineSuspicion: 0,
+  };
+  if (!villainId || !state.handActions || state.handActions.length === 0) {
+    return neutral;
+  }
+
+  const villainActions = state.handActions.filter((a) => a.playerId === villainId);
+  if (villainActions.length === 0) return neutral;
+
+  const currentStreet = state.phase;
+  const earlierActions = villainActions.filter((a) => a.street !== currentStreet);
+  const currentStreetActions = villainActions.filter((a) => a.street === currentStreet);
+
+  const hadPassiveEarlier = earlierActions.some(
+    (a) => a.type === 'check' || (a.street === 'preflop' && a.type === 'call')
+  );
+  const hadAggressiveEarlier = earlierActions.some(
+    (a) => a.type === 'bet' || a.type === 'raise' || a.type === 'all_in'
+  );
+
+  const aggressiveStreets = new Set(
+    villainActions
+      .filter((a) => a.type === 'bet' || a.type === 'raise' || a.type === 'all_in')
+      .map((a) => a.street)
+  );
+  const consistentBarreling = aggressiveStreets.size >= 2 && hadAggressiveEarlier;
+
+  const suddenOverbetShove = currentStreetActions.some((a) => a.wasOverbet || a.wasShove);
+  const checkedOrLimpedEarlier = hadPassiveEarlier && !hadAggressiveEarlier;
+
+  let lineSuspicion = 0;
+  if (suddenOverbetShove && checkedOrLimpedEarlier) {
+    lineSuspicion += texture.isDryBoard ? 0.14 : texture.isWetBoard ? 0.05 : 0.09;
+  } else if (suddenOverbetShove && texture.isDryBoard && !consistentBarreling) {
+    lineSuspicion += 0.08;
+  }
+
+  if (consistentBarreling && (texture.isWetBoard || texture.isMonotone || texture.isFourStraight)) {
+    lineSuspicion -= 0.065;
+  } else if (consistentBarreling && !suddenOverbetShove) {
+    lineSuspicion -= 0.03;
+  }
+
+  return {
+    checkedOrLimpedEarlier,
+    consistentBarreling,
+    suddenOverbetShove,
+    lineSuspicion: Math.max(-0.08, Math.min(0.16, lineSuspicion)),
+  };
+}
+
 function decidePreflopAction(
   state: GameState,
   player: PlayerState,
@@ -806,6 +1018,12 @@ function decidePreflopAction(
 
   const facingUnopened = state.currentHighestBet <= bb;
   const facingSingleOpen = state.currentHighestBet > bb && state.currentHighestBet <= bb * 4.5;
+  const aggressorId = findActiveAggressorId(state, player.id);
+  const villainModel = computeOpponentModel(state, aggressorId);
+  const facingShove =
+    !facingUnopened &&
+    (state.lastAction?.type === 'all_in' ||
+      state.currentHighestBet >= Math.min(totalStack * 0.55, bb * 10));
 
   // 1. Facing check option in BB (limped pot)
   if (legal.canCheck) {
@@ -865,8 +1083,8 @@ function decidePreflopAction(
   }
 
   // 3. Facing a single open-raise
-  if (facingSingleOpen) {
-    const value3BetThreshold = 0.77 + tuning.preflopTightness;
+  if (facingSingleOpen && !facingShove) {
+    const value3BetThreshold = 0.77 + tuning.preflopTightness - villainModel.maniacScore * 0.06;
     const polarBluffCandidate =
       (pos === 'btn' || pos === 'co' || pos === 'bb') &&
       strength >= 0.54 &&
@@ -885,13 +1103,19 @@ function decidePreflopAction(
       mp: 0.56,
       co: 0.52,
       btn: 0.48,
-      sb: 0.54,
-      bb: 0.45,
+      sb: 0.52,
+      bb: 0.43,
     };
+    // GTO MDF blind-defense discount: BB/SB defend wider vs steals so table never folds 100%
+    const blindMdfDiscount = pos === 'bb' ? 0.045 : pos === 'sb' ? 0.02 : 0;
     const callThreshold =
-      callByPos[pos] + tuning.preflopTightness + tuning.callMarginOffset * 0.5;
-    const affordable = toCall <= totalStack * 0.24;
-    if (strength >= callThreshold && affordable && potOdds <= 0.39) {
+      callByPos[pos] +
+      tuning.preflopTightness +
+      tuning.callMarginOffset * 0.5 -
+      blindMdfDiscount -
+      villainModel.maniacScore * 0.08;
+    const affordable = toCall <= totalStack * 0.28;
+    if (strength >= callThreshold && affordable && potOdds <= 0.42) {
       if (legal.canCall) return { type: 'call' };
       if (legal.canAllIn) return { type: 'all_in' };
     }
@@ -899,20 +1123,63 @@ function decidePreflopAction(
     return { type: 'fold' };
   }
 
-  // 4. Facing a 3-bet+ (> 4.5 BB)
+  // 4. Facing a 3-bet+ or All-in Shove
+  // Anti-shove-spam adaptation + GTO MDF floor
+  const isFrequentShover =
+    villainModel.preflopShoveCount >= 2 || villainModel.maniacScore >= 0.35;
+  const blindMdfBoost = pos === 'bb' ? 0.04 : pos === 'sb' ? 0.02 : 0;
+
+  if (facingShove) {
+    const tightRespectPenalty = villainModel.isTightPlayer ? 0.05 : 0;
+    const maniacWidening = isFrequentShover
+      ? Math.min(0.26, 0.14 + villainModel.maniacScore * 0.15)
+      : villainModel.maniacScore * 0.08;
+    const personaDelta = tuning.preflopTightness * 0.8 + tuning.callMarginOffset * 0.6;
+    const shoveCallThreshold = Math.max(
+      0.46,
+      Math.min(0.84, 0.76 + tightRespectPenalty + personaDelta - maniacWidening - blindMdfBoost)
+    );
+
+    if (strength >= shoveCallThreshold) {
+      if (legal.canCall) return { type: 'call' };
+      if (legal.canAllIn) return { type: 'all_in' };
+      if (legal.canRaise) {
+        return makeRaiseAction(
+          legal,
+          legal.maxRaiseTo,
+          state.config.smallBlind,
+          player.stack,
+          player.currentBet
+        );
+      }
+    }
+    return { type: 'fold' };
+  }
+
   const facingHugeRaise = state.currentHighestBet >= bb * 12;
-  const fourBetThreshold = (facingHugeRaise ? 0.9 : 0.86) + tuning.preflopTightness;
+  const fourBetThreshold =
+    (facingHugeRaise ? 0.9 : 0.86) + tuning.preflopTightness - villainModel.maniacScore * 0.06;
   if (strength >= fourBetThreshold) {
     if (legal.canRaise && (!facingHugeRaise || strength >= 0.92)) {
       const desired = Math.round(state.currentHighestBet * 2.35 * tuning.sizingScale);
       return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
     }
-    if (legal.canAllIn && (strength >= 0.9 || stackBB <= 35)) return { type: 'all_in' };
+    if (legal.canAllIn && (strength >= 0.88 || stackBB <= 35 || isFrequentShover)) {
+      return { type: 'all_in' };
+    }
     if (legal.canCall) return { type: 'call' };
   }
 
-  const call3BetThreshold = (pos === 'btn' || pos === 'co' ? 0.66 : 0.71) + tuning.preflopTightness;
-  if (strength >= call3BetThreshold && potOdds <= 0.35 && toCall <= totalStack * 0.36) {
+  const call3BetThreshold =
+    (pos === 'btn' || pos === 'co' || pos === 'bb' ? 0.64 : 0.7) +
+    tuning.preflopTightness -
+    villainModel.maniacScore * 0.12 -
+    blindMdfBoost;
+  if (
+    strength >= call3BetThreshold &&
+    (potOdds <= 0.38 || isFrequentShover) &&
+    (toCall <= totalStack * 0.4 || isFrequentShover)
+  ) {
     if (legal.canCall) return { type: 'call' };
     if (legal.canAllIn) return { type: 'all_in' };
   }
@@ -957,6 +1224,10 @@ function decidePostflopAction(
   const { texture } = analysis;
   const isRiver = state.phase === 'river';
   const isFlop = state.phase === 'flop';
+
+  const aggressorId = findActiveAggressorId(state, player.id);
+  const villainModel = computeOpponentModel(state, aggressorId);
+  const villainLine = analyzeVillainLine(state, aggressorId, texture);
 
   // Implied-odds scaled draw equity buffer on flop/turn
   let drawBonus = 0;
@@ -1003,6 +1274,17 @@ function decidePostflopAction(
       }
       const desired = Math.max(legal.minBet, totalPot * 0.72 * tuning.sizingScale);
       return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
+    }
+
+    // Check-trap against known postflop maniacs/overbettors with strong made hands on dry/medium boards
+    if (
+      !isRiver &&
+      villainModel.bluffSuspicion >= 0.35 &&
+      !texture.isWetBoard &&
+      (analysis.isMonster || analysis.pairTier === 'overpair' || analysis.pairTier === 'top-good') &&
+      rng() < Math.min(0.65, 0.25 + villainModel.bluffSuspicion * 0.45)
+    ) {
+      return { type: 'check' };
     }
 
     // Occasional slowplay/trap with monsters on dry flop/turn only
@@ -1095,9 +1377,13 @@ function decidePostflopAction(
 
   const betToPotRatio = toCall / totalPot;
   const facingReRaise = player.currentBet > 0 && state.currentHighestBet > player.currentBet;
+  const isGoodBluffCatcher =
+    analysis.isMonster ||
+    analysis.pairTier === 'overpair' ||
+    analysis.pairTier === 'top-good' ||
+    (analysis.pairTier === 'top-weak' && !texture.isFourFlush && !texture.isFourStraight);
 
-  // Facing large bets (>= 60% pot) or a re-raise narrows villain's range toward polarized value
-  const rangeDiscount =
+  const baseRangeDiscount =
     analysis.isMonster || equity >= 0.76
       ? 0
       : facingReRaise
@@ -1107,6 +1393,11 @@ function decidePostflopAction(
           : betToPotRatio >= 0.55
             ? 0.05
             : 0.02;
+  const suspicionReduction =
+    villainModel.bluffSuspicion * 0.09 + Math.max(0, villainLine.lineSuspicion) * 0.6;
+  const respectIncrease =
+    (villainModel.isTightPlayer ? 0.04 : 0) + Math.max(0, -villainLine.lineSuspicion);
+  const rangeDiscount = Math.max(0, baseRangeDiscount - suspicionReduction + respectIncrease);
 
   const adjustedEquity = Math.max(0, equity - rangeDiscount - texturePenalty);
   // Huge overbets cut draw implied odds sharply so AI does not chase weak draws into overbets
@@ -1117,7 +1408,26 @@ function decidePostflopAction(
         ? drawBonus * 0.65
         : drawBonus;
   const squidCallDiscount = squid.desperateZeroSquid ? 0.05 : 0;
-  const requiredEquity = potOdds + 0.025 + tuning.callMarginOffset - squidCallDiscount;
+
+  // Bluff-catch discount when facing a maniac or inconsistent dry-board overbet/shove
+  const bluffCatchDiscount = isGoodBluffCatcher
+    ? villainModel.bluffSuspicion * 0.14 + villainLine.lineSuspicion
+    : Math.max(0, villainLine.lineSuspicion * 0.35);
+
+  // GTO MDF floor: prevent over-folding strong top-tier made hands / combo draws to affordable bets
+  const mdf = totalPot / (totalPot + toCall);
+  const mdfDiscount =
+    isGoodBluffCatcher && mdf >= 0.45 && !villainModel.isTightPlayer ? 0.035 : 0;
+
+  const requiredEquity = Math.max(
+    0.12,
+    potOdds +
+      0.025 +
+      tuning.callMarginOffset -
+      squidCallDiscount -
+      bluffCatchDiscount -
+      mdfDiscount
+  );
 
   // Fold when equity + draw potential fails pot-odds threshold
   if (adjustedEquity + scaledDrawBonus < requiredEquity) {

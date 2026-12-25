@@ -166,6 +166,34 @@ export interface LastActionRecord {
   street: GamePhase;
 }
 
+/**
+ * Rolling public-action summary for a single player in one hand.
+ * Contains strictly public betting actions (never hidden cards).
+ */
+export interface PlayerHandObservation {
+  handNumber: number;
+  vpip: boolean;
+  pfr: boolean;
+  preflopShove: boolean;
+  postflopShove: boolean;
+  overbet: boolean;
+  aggressionActions: number;
+  passiveActions: number;
+}
+
+/**
+ * Public action record within the current hand for in-hand line reading.
+ */
+export interface HandActionRecord {
+  playerId: string;
+  street: GamePhase;
+  type: ActionType;
+  amount: number;
+  potBefore: number;
+  wasOverbet: boolean;
+  wasShove: boolean;
+}
+
 export interface RunItTwicePrompt {
   eligiblePlayerIds: string[];
   votes: Record<string, 1 | 2>;
@@ -214,6 +242,10 @@ export interface GameState {
   secondShowdownResult: ShowdownResult | null;
   /** Pending or resolved Run It Twice consent state during an all-in runout; null otherwise */
   runItTwicePrompt: RunItTwicePrompt | null;
+  /** Rolling buffer of public-action observations per player (up to 20 recent hands) for AI opponent modeling */
+  playerHistory?: Record<string, PlayerHandObservation[]>;
+  /** Public action sequence in the current hand for in-hand line reading */
+  handActions?: HandActionRecord[];
 }
 
 /**
