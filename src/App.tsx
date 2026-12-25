@@ -164,7 +164,7 @@ export function App() {
 
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
-      <AgentStatusBar />
+      <AgentStatusBar placement={mode === 'lobby' ? 'lobby' : 'table'} />
 
       {/* Dismissible Toast Notices */}
       {visibleNotices.length > 0 && (
