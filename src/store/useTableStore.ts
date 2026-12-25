@@ -3,17 +3,18 @@ import {
   applyAction,
   chooseBotAction,
   createTable,
-  getBotThinkingDelayMs,
   getLegalActions,
   rabbitHunt,
   rebuyPlayer,
   startHand,
   submitRunItTwiceVote,
+  type ActionType,
   type AiDifficulty,
   type GameState,
   type GameVariant,
   type LegalActions,
   type PlayerActionInput,
+  type Rng,
   type SanitizedGameState,
   type TableConfig,
   type TableMode,
@@ -154,6 +155,23 @@ const DEFAULT_SETTINGS: LobbySettings = {
   soundEnabled: true,
   aiQuipsEnabled: true,
 };
+
+export const BOT_FOLD_DELAY_MS: readonly [number, number] = [1150, 1250];
+export const BOT_ACTION_DELAY_MS: readonly [number, number] = [1850, 2000];
+
+/**
+ * Tiered AI action pacing (Scheme B):
+ * - Pure folds: ~1200ms (1150-1250ms) so consecutive folds stay crisp yet readable.
+ * - Check / Call / Bet / Raise / All-in: 1850-2000ms so every check badge and chip bet is effortless to follow.
+ */
+export function getTieredBotActionDelayMs(
+  actionType: ActionType,
+  rng: Rng = Math.random
+): number {
+  const [minMs, maxMs] = actionType === 'fold' ? BOT_FOLD_DELAY_MS : BOT_ACTION_DELAY_MS;
+  const clampedRng = Math.max(0, Math.min(1, rng()));
+  return Math.round(minMs + clampedRng * (maxMs - minMs));
+}
 
 export function formatLedgerSummary(ledger: LedgerEntry[]): string {
   if (ledger.length === 0) {
@@ -854,33 +872,43 @@ export const useTableStore = create<TableStoreState>((set, get) => {
       return;
     }
 
+    let plannedAction: PlayerActionInput;
+    try {
+      plannedAction = chooseBotAction(authState, activePlayer.id);
+    } catch (err) {
+      pushNotice('error', err instanceof Error ? err.message : t('notice.botActionError'));
+      return;
+    }
+
     const baseDelayMs =
       runtime.botDelayOverrideMs !== null
         ? runtime.botDelayOverrideMs
-        : getBotThinkingDelayMs(activePlayer.botStyle);
+        : getTieredBotActionDelayMs(plannedAction.type);
     const animRemainingMs =
       runtime.botDelayOverrideMs === null
         ? Math.max(0, runtime.animationLockUntil - Date.now())
         : 0;
     const delayMs = baseDelayMs + animRemainingMs;
+    const expectedHandNumber = authState.handNumber;
 
     runtime.botTimerId = setTimeout(() => {
       runtime.botTimerId = null;
       const latest = runtime.authoritativeState;
       if (!latest || get().mode !== 'solo') return;
       if (latest.phase === 'waiting' || latest.phase === 'showdown') return;
-      if (latest.activePlayerId !== activePlayer.id) return;
+      if (latest.handNumber !== expectedHandNumber || latest.activePlayerId !== activePlayer.id) {
+        return;
+      }
 
       try {
-        const botAction = chooseBotAction(latest, activePlayer.id);
         const actionQuip = evaluateActionQuip({
           stateBefore: latest,
           botId: activePlayer.id,
-          action: botAction,
+          action: plannedAction,
           quipsThisHand: runtime.quipsThisHand,
           enabled: get().settings.aiQuipsEnabled,
         });
-        const next = autoResolveRunItTwiceOnce(applyAction(latest, activePlayer.id, botAction));
+        const next = autoResolveRunItTwiceOnce(applyAction(latest, activePlayer.id, plannedAction));
         syncAuthoritativeState(next);
         showQuip(actionQuip);
         scheduleBotTurnIfNeeded();

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { isSquidAlivePlayer } from '../engine/game';
-import type { PlayerState } from '../engine/types';
+import type { PlayerState, SanitizedGameState } from '../engine/types';
 import {
   buildWinnerSummary,
   formatCompactChipAmount,
@@ -91,6 +91,36 @@ const OPPONENT_LAYOUTS: Record<number, SeatPosition[]> = {
     { left: 85, top: 74, betOffsetX: -40, betOffsetY: -20 },
   ],
 };
+
+export function didPlayerCheckThisStreet(
+  gameState: Pick<SanitizedGameState, 'phase' | 'handActions' | 'lastAction'>,
+  player: Pick<PlayerState, 'id' | 'status'>
+): boolean {
+  if (
+    gameState.phase === 'waiting' ||
+    gameState.phase === 'showdown' ||
+    player.status !== 'active'
+  ) {
+    return false;
+  }
+
+  if (gameState.handActions && gameState.handActions.length > 0) {
+    for (let i = gameState.handActions.length - 1; i >= 0; i -= 1) {
+      const rec = gameState.handActions[i];
+      if (rec.street === gameState.phase && rec.playerId === player.id) {
+        return rec.type === 'check';
+      }
+    }
+    return false;
+  }
+
+  return (
+    gameState.lastAction !== null &&
+    gameState.lastAction.playerId === player.id &&
+    gameState.lastAction.street === gameState.phase &&
+    gameState.lastAction.type === 'check'
+  );
+}
 
 function getCompactStatus(
   player: PlayerState,
@@ -678,6 +708,11 @@ export function PlayerList() {
           const payout = getPlayerPayout(gameState, player.id);
           const isWinner = isSettlementRevealed && payout > 0;
           const statusBadge = isEliminated ? null : getEffectiveSeatStatus(player);
+          const showCheckBadge =
+            !isWinner &&
+            !isEliminated &&
+            !statusBadge &&
+            didPlayerCheckThisStreet(gameState, player);
           const displayStack = getDisplayStack(player, gameState, isSettlementRevealed);
           const showHoleCards = player.holeCards !== null;
           const showCardBacks = !showHoleCards && player.holeCardCount > 0;
@@ -857,6 +892,14 @@ export function PlayerList() {
                     className={`mt-0.5 truncate rounded border px-1 text-center text-[8px] font-semibold ${statusBadge.className}`}
                   >
                     {statusBadge.label}
+                  </div>
+                ) : showCheckBadge ? (
+                  <div
+                    data-testid="seat-check-badge"
+                    data-player-id={player.id}
+                    className="mt-0.5 truncate rounded border border-sky-400/40 bg-sky-500/15 px-1 text-center text-[8px] font-semibold text-sky-200"
+                  >
+                    {t('action.check')}
                   </div>
                 ) : null}
               </div>
