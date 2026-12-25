@@ -1,7 +1,7 @@
 {
   "name": "orca-sideholdem",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "license": "MIT",
   "description": "Zero-token solo Texas Hold'em sidebar plugin for Orca with a live agent status capsule and adaptive Shark AI",
   "type": "module",

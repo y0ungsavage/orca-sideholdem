@@ -4,6 +4,16 @@ import { useLocale } from '../i18n';
 
 export type OrcaAgentState = 'working' | 'blocked' | 'waiting' | 'done';
 
+export type OrcaAgentOutcome =
+  | 'success'
+  | 'failure'
+  | 'cancellation'
+  | 'superseded'
+  | 'interruption'
+  | 'unconfirmed';
+
+export type AgentDisplayState = 'error' | 'approval' | 'working' | 'done';
+
 export interface OrcaAgentEntry {
   terminalId: string | null;
   title: string | null;
@@ -12,6 +22,7 @@ export interface OrcaAgentEntry {
   stateStartedAt: number;
   sessionId?: string | null;
   task?: { title: string } | null;
+  outcome?: OrcaAgentOutcome;
 }
 
 export interface AgentStatusChangedPayload {
@@ -22,6 +33,11 @@ export interface AgentStatusChangedPayload {
   title?: string;
   state: OrcaAgentState;
   receivedAt: number;
+  mainAgent?: {
+    state: OrcaAgentState;
+    outcome?: OrcaAgentOutcome;
+    stateStartedAt: number;
+  };
   sessionId?: string;
 }
 
@@ -38,6 +54,31 @@ export interface OrcaBridgeLike {
 }
 
 export const MAX_EXTRA_STATUS_DOTS = 4;
+
+const ERROR_OUTCOMES: ReadonlySet<OrcaAgentOutcome> = new Set([
+  'failure',
+  'interruption',
+  'cancellation',
+]);
+
+export function isErrorOutcome(outcome?: OrcaAgentOutcome | null): boolean {
+  return Boolean(outcome && ERROR_OUTCOMES.has(outcome));
+}
+
+export function getAgentDisplayState(
+  entry: Pick<OrcaAgentEntry, 'state' | 'outcome'>
+): AgentDisplayState {
+  if (entry.state !== 'working' && isErrorOutcome(entry.outcome)) {
+    return 'error';
+  }
+  if (entry.state === 'waiting' || entry.state === 'blocked') {
+    return 'approval';
+  }
+  if (entry.state === 'working') {
+    return 'working';
+  }
+  return 'done';
+}
 
 export function getOrcaBridge(): OrcaBridgeLike | null {
   const g = globalThis as unknown as {
@@ -101,7 +142,7 @@ export function formatElapsedTime(stateStartedAt: number, nowMs: number = Date.n
 }
 
 export interface AgentBarSummary {
-  tone: 'attention' | 'done' | 'working';
+  tone: AgentDisplayState;
   primary: OrcaAgentEntry;
   otherAgents: readonly OrcaAgentEntry[];
   sortedAgents: readonly OrcaAgentEntry[];
@@ -120,16 +161,82 @@ function agentIdentity(entry: OrcaAgentEntry, fallbackIdx = 0): string {
   );
 }
 
-const STATE_PRIORITY: Record<OrcaAgentState, number> = {
-  blocked: 0,
-  waiting: 0,
-  working: 1,
-  done: 2,
+function getAgentTrackingKeys(
+  source: Pick<AgentStatusChangedPayload, 'terminalId' | 'sessionId' | 'paneKey'> |
+    Pick<OrcaAgentEntry, 'terminalId' | 'sessionId'>
+): string[] {
+  const keys: string[] = [];
+  if (source.terminalId) keys.push(`term:${source.terminalId}`);
+  if (source.sessionId) keys.push(`sess:${source.sessionId}`);
+  if ('paneKey' in source && source.paneKey) keys.push(`pane:${source.paneKey}`);
+  return keys;
+}
+
+export function updateTrackedOutcomes(
+  outcomes: Map<string, OrcaAgentOutcome>,
+  payload: AgentStatusChangedPayload
+): void {
+  const keys = getAgentTrackingKeys(payload);
+  if (keys.length === 0) return;
+
+  const effectiveState = payload.mainAgent?.state ?? payload.state;
+  const outcome = payload.mainAgent?.outcome;
+
+  if (effectiveState === 'working' || outcome === 'success') {
+    for (const key of keys) {
+      outcomes.delete(key);
+    }
+    return;
+  }
+
+  if (isErrorOutcome(outcome)) {
+    for (const key of keys) {
+      outcomes.set(key, outcome!);
+    }
+  }
+}
+
+export function mergeAgentListWithOutcomes(
+  agents: readonly OrcaAgentEntry[],
+  outcomes: Map<string, OrcaAgentOutcome>
+): OrcaAgentEntry[] {
+  return agents.map((entry) => {
+    const keys = getAgentTrackingKeys(entry);
+    if (entry.state === 'working') {
+      for (const key of keys) {
+        outcomes.delete(key);
+      }
+      return entry.outcome ? { ...entry, outcome: undefined } : entry;
+    }
+
+    if (isErrorOutcome(entry.outcome)) {
+      return entry;
+    }
+
+    for (const key of keys) {
+      const tracked = outcomes.get(key);
+      if (isErrorOutcome(tracked)) {
+        return { ...entry, outcome: tracked };
+      }
+    }
+
+    return entry;
+  });
+}
+
+// Priority order: Red (error) > Purple (approval) > Yellow (working) > Green (done)
+const DISPLAY_STATE_PRIORITY: Record<AgentDisplayState, number> = {
+  error: 0,
+  approval: 1,
+  working: 2,
+  done: 3,
 };
 
 export function sortAgentsForPopover(agents: readonly OrcaAgentEntry[]): OrcaAgentEntry[] {
   return [...agents].sort((a, b) => {
-    const pDiff = STATE_PRIORITY[a.state] - STATE_PRIORITY[b.state];
+    const pDiff =
+      DISPLAY_STATE_PRIORITY[getAgentDisplayState(a)] -
+      DISPLAY_STATE_PRIORITY[getAgentDisplayState(b)];
     if (pDiff !== 0) return pDiff;
     return b.stateStartedAt - a.stateStartedAt;
   });
@@ -148,47 +255,50 @@ export function getExtraAgentDots(otherAgents: readonly OrcaAgentEntry[]): {
 export function deriveAgentBarSummary(agents: readonly OrcaAgentEntry[]): AgentBarSummary | null {
   if (agents.length === 0) return null;
 
-  const workingCount = agents.filter((a) => a.state === 'working').length;
+  const workingCount = agents.filter((a) => getAgentDisplayState(a) === 'working').length;
   const sortedAgents = sortAgentsForPopover(agents);
 
-  const attention = agents
-    .filter((a) => a.state === 'blocked' || a.state === 'waiting')
+  // 1st priority: Error / Attention Needed (Red)
+  const errors = agents
+    .filter((a) => getAgentDisplayState(a) === 'error')
     .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
 
-  if (attention.length > 0) {
-    const primary = attention[0];
+  if (errors.length > 0) {
+    const primary = errors[0];
     const otherAgents = sortedAgents.filter((a) => a !== primary);
     return {
-      tone: 'attention',
+      tone: 'error',
       primary,
       otherAgents,
       sortedAgents,
-      count: attention.length,
+      count: errors.length,
       workingCount,
-      signature: `attention:${agentIdentity(primary)}:${primary.state}:${primary.stateStartedAt}:${attention.length}`,
+      signature: `error:${agentIdentity(primary)}:${primary.outcome ?? 'error'}:${primary.stateStartedAt}:${errors.length}`,
     };
   }
 
-  const done = agents
-    .filter((a) => a.state === 'done')
+  // 2nd priority: Pending Approval / Waiting for User (Purple)
+  const approvals = agents
+    .filter((a) => getAgentDisplayState(a) === 'approval')
     .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
 
-  if (done.length > 0) {
-    const primary = done[0];
+  if (approvals.length > 0) {
+    const primary = approvals[0];
     const otherAgents = sortedAgents.filter((a) => a !== primary);
     return {
-      tone: 'done',
+      tone: 'approval',
       primary,
       otherAgents,
       sortedAgents,
-      count: done.length,
+      count: approvals.length,
       workingCount,
-      signature: `done:${agentIdentity(primary)}:${primary.stateStartedAt}:${done.length}`,
+      signature: `approval:${agentIdentity(primary)}:${primary.state}:${primary.stateStartedAt}:${approvals.length}`,
     };
   }
 
+  // 3rd priority: Working (Yellow)
   const working = agents
-    .filter((a) => a.state === 'working')
+    .filter((a) => getAgentDisplayState(a) === 'working')
     .sort((a, b) => a.stateStartedAt - b.stateStartedAt);
 
   if (working.length > 0) {
@@ -205,6 +315,25 @@ export function deriveAgentBarSummary(agents: readonly OrcaAgentEntry[]): AgentB
     };
   }
 
+  // 4th priority: Done (Green)
+  const done = agents
+    .filter((a) => getAgentDisplayState(a) === 'done')
+    .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
+
+  if (done.length > 0) {
+    const primary = done[0];
+    const otherAgents = sortedAgents.filter((a) => a !== primary);
+    return {
+      tone: 'done',
+      primary,
+      otherAgents,
+      sortedAgents,
+      count: done.length,
+      workingCount,
+      signature: `done:${agentIdentity(primary)}:${primary.stateStartedAt}:${done.length}`,
+    };
+  }
+
   return null;
 }
 
@@ -215,8 +344,22 @@ export function applyAgentStatusChange(
   const matchIdx = prev.findIndex(
     (entry) =>
       (payload.terminalId && entry.terminalId === payload.terminalId) ||
-      (payload.sessionId && entry.sessionId === payload.sessionId)
+      (payload.sessionId && entry.sessionId === payload.sessionId) ||
+      (payload.paneKey && entry.terminalId === payload.paneKey)
   );
+
+  const effectiveState = payload.mainAgent?.state ?? payload.state;
+  const incomingOutcome = payload.mainAgent?.outcome;
+
+  const resolveOutcome = (existing?: OrcaAgentOutcome): OrcaAgentOutcome | undefined => {
+    if (effectiveState === 'working' || incomingOutcome === 'success') {
+      return undefined;
+    }
+    if (isErrorOutcome(incomingOutcome)) {
+      return incomingOutcome;
+    }
+    return existing;
+  };
 
   if (matchIdx >= 0) {
     const next = [...prev];
@@ -224,8 +367,9 @@ export function applyAgentStatusChange(
     next[matchIdx] = {
       ...existing,
       title: payload.title ?? existing.title,
-      state: payload.state,
-      stateStartedAt: payload.receivedAt || Date.now(),
+      state: effectiveState,
+      stateStartedAt: payload.mainAgent?.stateStartedAt || payload.receivedAt || Date.now(),
+      outcome: resolveOutcome(existing.outcome),
     };
     return next;
   }
@@ -236,22 +380,24 @@ export function applyAgentStatusChange(
       terminalId: payload.terminalId ?? payload.paneKey ?? null,
       title: payload.title ?? null,
       agent: null,
-      state: payload.state,
-      stateStartedAt: payload.receivedAt || Date.now(),
+      state: effectiveState,
+      stateStartedAt: payload.mainAgent?.stateStartedAt || payload.receivedAt || Date.now(),
       sessionId: payload.sessionId ?? null,
+      outcome: resolveOutcome(undefined),
     },
   ];
 }
 
-function getMiniDotClass(state: OrcaAgentState): string {
-  switch (state) {
-    case 'blocked':
-    case 'waiting':
-      return 'bg-amber-400';
+function getMiniDotClass(displayState: AgentDisplayState): string {
+  switch (displayState) {
+    case 'error':
+      return 'bg-rose-400';
+    case 'approval':
+      return 'bg-violet-400';
+    case 'working':
+      return 'animate-island-breathe bg-amber-400';
     case 'done':
       return 'bg-emerald-400';
-    case 'working':
-      return 'animate-island-breathe bg-rose-400';
   }
 }
 
@@ -275,6 +421,7 @@ export function AgentStatusBar({
   const [expanded, setExpanded] = useState<boolean>(initialExpanded);
   const [tickNow, setTickNow] = useState<number>(() => nowMs ?? Date.now());
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const trackedOutcomesRef = useRef<Map<string, OrcaAgentOutcome>>(new Map());
 
   useEffect(() => {
     if (!bridge?.host?.call) return;
@@ -288,7 +435,7 @@ export function AgentStatusBar({
           | null
           | undefined;
         if (!cancelled && res && Array.isArray(res.agents)) {
-          setAgents(res.agents);
+          setAgents(mergeAgentListWithOutcomes(res.agents, trackedOutcomesRef.current));
         }
       } catch {
         // Gracefully ignore host call errors outside permitted contexts
@@ -304,6 +451,7 @@ export function AgentStatusBar({
           bridge.on('agent.status.changed', (raw) => {
             if (cancelled || !raw || typeof raw !== 'object') return;
             const payload = raw as AgentStatusChangedPayload;
+            updateTrackedOutcomes(trackedOutcomesRef.current, payload);
             if (
               payload.state === 'working' ||
               payload.state === 'blocked' ||
@@ -344,7 +492,7 @@ export function AgentStatusBar({
     };
   }, [bridge]);
 
-  const hasWorkingAgent = agents.some((a) => a.state === 'working');
+  const hasWorkingAgent = agents.some((a) => getAgentDisplayState(a) === 'working');
 
   // Tick every 1s ONLY while at least one agent is actively working
   useEffect(() => {
@@ -382,14 +530,15 @@ export function AgentStatusBar({
   const isDismissed = summary !== null && dismissedSignature === summary.signature;
 
   // Compute active display state (null means capsule is hidden/collapsed)
-  let displayTone: AgentBarSummary['tone'] | null = summary ? summary.tone : null;
+  let displayTone: AgentDisplayState | null = summary ? summary.tone : null;
   let displayPrimary: OrcaAgentEntry | null = summary ? summary.primary : null;
   let displayOthers: readonly OrcaAgentEntry[] = summary ? summary.otherAgents : [];
   let activeSignature: string | null = summary ? summary.signature : null;
 
   if (summary && isDismissed) {
     if (summary.tone !== 'working' && summary.workingCount > 0) {
-      const workingPrimary = summary.sortedAgents.find((a) => a.state === 'working') ?? null;
+      const workingPrimary =
+        summary.sortedAgents.find((a) => getAgentDisplayState(a) === 'working') ?? null;
       const workingSig = workingPrimary
         ? `working:${agentIdentity(workingPrimary)}:${summary.workingCount}`
         : null;
@@ -422,47 +571,49 @@ export function AgentStatusBar({
   }
 
   const primaryName = formatAgentDisplayName(displayPrimary, t('agentBar.defaultName'));
+  const isError = displayTone === 'error';
+  const isApproval = displayTone === 'approval';
   const isWorking = displayTone === 'working';
-  const isAttention = displayTone === 'attention';
-  const isDone = displayTone === 'done';
 
-  const pillText = isWorking
-    ? primaryName
-    : isAttention
-      ? displayPrimary.state === 'blocked'
-        ? t('agentBar.blocked', { name: primaryName })
-        : t('agentBar.waiting', { name: primaryName })
-      : t('agentBar.done', { name: primaryName });
+  const pillText = isError
+    ? t('agentBar.error', { name: primaryName })
+    : isApproval
+      ? t('agentBar.waiting', { name: primaryName })
+      : isWorking
+        ? primaryName
+        : t('agentBar.done', { name: primaryName });
 
   const { visibleDots, overflowCount } = getExtraAgentDots(displayOthers);
 
-  const capsuleStyle = isAttention
-    ? 'border-amber-400/45 bg-slate-950/75 text-amber-100 shadow-[0_6px_22px_rgba(251,191,36,0.22),inset_0_1px_0_rgba(255,255,255,0.08)]'
-    : isDone
-      ? 'border-emerald-400/45 bg-emerald-950/75 text-emerald-100 shadow-[0_6px_22px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.08)]'
-      : 'border-rose-400/35 bg-slate-950/75 text-rose-50 shadow-[0_6px_20px_rgba(244,63,94,0.16),inset_0_1px_0_rgba(255,255,255,0.08)]';
+  const capsuleStyle = isError
+    ? 'border-rose-400/50 bg-slate-950/80 text-rose-100 shadow-[0_6px_22px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]'
+    : isApproval
+      ? 'border-violet-400/50 bg-slate-950/80 text-violet-100 shadow-[0_6px_22px_rgba(167,139,250,0.24),inset_0_1px_0_rgba(255,255,255,0.08)]'
+      : isWorking
+        ? 'border-amber-400/40 bg-slate-950/75 text-amber-50 shadow-[0_6px_20px_rgba(251,191,36,0.18),inset_0_1px_0_rgba(255,255,255,0.08)]'
+        : 'border-emerald-400/45 bg-emerald-950/75 text-emerald-100 shadow-[0_6px_22px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.08)]';
 
-  const getBadgeMeta = (state: OrcaAgentState) => {
-    switch (state) {
-      case 'blocked':
+  const getBadgeMeta = (displayState: AgentDisplayState) => {
+    switch (displayState) {
+      case 'error':
         return {
-          label: t('agentBar.badgeBlocked'),
-          className: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
+          label: t('agentBar.badgeError'),
+          className: 'border-rose-400/40 bg-rose-500/15 text-rose-200',
         };
-      case 'waiting':
+      case 'approval':
         return {
           label: t('agentBar.badgeWaiting'),
+          className: 'border-violet-400/40 bg-violet-500/15 text-violet-200',
+        };
+      case 'working':
+        return {
+          label: t('agentBar.badgeWorking'),
           className: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
         };
       case 'done':
         return {
           label: t('agentBar.badgeDone'),
           className: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200',
-        };
-      case 'working':
-        return {
-          label: t('agentBar.badgeWorking'),
-          className: 'border-rose-400/35 bg-rose-500/15 text-rose-200',
         };
     }
   };
@@ -493,11 +644,13 @@ export function AgentStatusBar({
           <span
             aria-hidden="true"
             className={`h-2 w-2 shrink-0 rounded-full ${
-              isAttention
-                ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
-                : isDone
-                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                  : 'animate-island-breathe bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.85)]'
+              isError
+                ? 'bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.9)]'
+                : isApproval
+                  ? 'bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)]'
+                  : isWorking
+                    ? 'animate-island-breathe bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+                    : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
             }`}
           />
 
@@ -508,7 +661,7 @@ export function AgentStatusBar({
           {isWorking && (
             <span
               data-testid="agent-elapsed-timer"
-              className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-rose-200/85"
+              className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-amber-200/85"
             >
               {formatElapsedTime(displayPrimary.stateStartedAt, effectiveNow)}
             </span>
@@ -520,15 +673,18 @@ export function AgentStatusBar({
               data-testid="agent-extra-dots"
               className="ml-0.5 flex shrink-0 items-center gap-1 border-l border-white/15 pl-1.5"
             >
-              {visibleDots.map((other, idx) => (
-                <span
-                  key={agentIdentity(other, idx)}
-                  data-testid="agent-mini-dot"
-                  data-state={other.state}
-                  title={formatAgentDisplayName(other, t('agentBar.defaultName'))}
-                  className={`h-1.5 w-1.5 rounded-full ${getMiniDotClass(other.state)}`}
-                />
-              ))}
+              {visibleDots.map((other, idx) => {
+                const otherDisplayState = getAgentDisplayState(other);
+                return (
+                  <span
+                    key={agentIdentity(other, idx)}
+                    data-testid="agent-mini-dot"
+                    data-state={otherDisplayState}
+                    title={formatAgentDisplayName(other, t('agentBar.defaultName'))}
+                    className={`h-1.5 w-1.5 rounded-full ${getMiniDotClass(otherDisplayState)}`}
+                  />
+                );
+              })}
               {overflowCount > 0 && (
                 <span
                   data-testid="agent-extra-overflow"
@@ -567,9 +723,9 @@ export function AgentStatusBar({
           <div
             aria-hidden="true"
             data-testid="agent-shimmer-line"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-rose-400/15"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-amber-400/15"
           >
-            <div className="animate-island-shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-rose-400/85 to-transparent" />
+            <div className="animate-island-shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-amber-400/85 to-transparent" />
           </div>
         )}
       </div>
@@ -599,7 +755,8 @@ export function AgentStatusBar({
           <ul className="max-h-[210px] space-y-1 overflow-y-auto">
             {summary.sortedAgents.map((entry, idx) => {
               const name = formatAgentDisplayName(entry, t('agentBar.defaultName'));
-              const badge = getBadgeMeta(entry.state);
+              const entryDisplayState = getAgentDisplayState(entry);
+              const badge = getBadgeMeta(entryDisplayState);
               const taskTitle = entry.task?.title?.trim();
               const elapsed = formatElapsedTime(entry.stateStartedAt, effectiveNow);
 
@@ -607,12 +764,13 @@ export function AgentStatusBar({
                 <li
                   key={agentIdentity(entry, idx)}
                   data-testid="agent-popover-row"
+                  data-state={entryDisplayState}
                   className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.04] px-2.5 py-1.5"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-2">
                     <span
                       aria-hidden="true"
-                      className={`mt-1 h-2 w-2 shrink-0 rounded-full ${getMiniDotClass(entry.state)}`}
+                      className={`mt-1 h-2 w-2 shrink-0 rounded-full ${getMiniDotClass(entryDisplayState)}`}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[11px] font-semibold text-white">{name}</div>

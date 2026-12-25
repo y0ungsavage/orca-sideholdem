@@ -34,10 +34,11 @@ Open the **SideHoldem** panel (stacked-cards icon) in Orca's right sidebar and d
 ## Highlights
 
 - **Zero-Token & Zero-Network** — Pure sandboxed UI panel (`sandboxed-ui`) with no backend, no Node worker, and no external network requests. Runs locally in milliseconds.
-- **Dynamic Island Agent Status Capsule** — A floating frosted-glass capsule above the felt tracks workspace agents in real time without crowding the table:
-  - **Red** (pulsing dot + shimmer bar + live `MM:SS` timer): agent is actively working.
-  - **Amber**: agent is waiting for approval or blocked.
-  - **Green**: agent is done and ready for you.
+- **Dynamic Island Agent Status Capsule** — A floating frosted-glass capsule above the felt tracks workspace agents in real time without crowding the table (priority: Red > Purple > Yellow > Green):
+  - 🟡 **Yellow** (breathing pulse dot + 2px shimmer bar + live `MM:SS` timer): agent is actively working.
+  - 🟣 **Purple**: agent is awaiting approval or user input (`waiting` / `blocked`).
+  - 🔴 **Red**: error or interruption — needs human intervention (`failure` / `interruption` / `cancellation`).
+  - 🟢 **Green**: agent completed (`done`).
   - **Multi-Agent Dots & Popover**: compact colored dots show sibling agents at a glance; click the capsule to inspect every agent's task, status, and elapsed time.
 - **Adaptive Shark AI (Zero Cheating)** — Local TypeScript poker engine with strictly public information (bots never inspect hidden hole cards):
   - **6 Distinct Seat Personas**: TAG, LAG, Calling Station, Nit, Balanced, and Aggressive.

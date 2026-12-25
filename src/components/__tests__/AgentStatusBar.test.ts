@@ -9,8 +9,12 @@ import {
   deriveAgentBarSummary,
   formatAgentDisplayName,
   formatElapsedTime,
+  getAgentDisplayState,
   getExtraAgentDots,
+  mergeAgentListWithOutcomes,
+  updateTrackedOutcomes,
   type OrcaAgentEntry,
+  type OrcaAgentOutcome,
 } from '../AgentStatusBar';
 import { CardView } from '../CardView';
 import { Lobby } from '../Lobby';
@@ -32,7 +36,7 @@ afterEach(() => {
   }
 });
 
-describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
+describe('AgentStatusBar (4-State Dynamic Island Floating Capsule)', () => {
   it('degrades gracefully and renders nothing when window.orca is absent', () => {
     const html = renderToStaticMarkup(React.createElement(AgentStatusBar, {}));
     expect(html).toBe('');
@@ -47,7 +51,7 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
     expect(formatElapsedTime(0, 50_000)).toBe('00:00');
   });
 
-  it('renders working floating capsule with breathing pulse, 2px shimmer line, agent name, and live MM:SS elapsed timer', () => {
+  it('renders working state in warm amber/yellow with breathing pulse, 2px shimmer line, and live MM:SS timer', () => {
     const workingAgents: OrcaAgentEntry[] = [
       {
         terminalId: 't1',
@@ -73,40 +77,43 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
     expect(html).toContain('01:05');
     expect(html).toContain('data-testid="agent-shimmer-line"');
     expect(html).toContain('animate-island-shimmer');
-    expect(html).toContain('bg-rose-400');
-    expect(html).toContain('border-rose-400/35');
+    expect(html).toContain('bg-amber-400');
+    expect(html).toContain('border-amber-400/40');
     expect(html).toContain('data-testid="agent-status-dismiss"');
   });
 
-  it('highlights done state in soft emerald glow and waiting/blocked in soft amber glow', () => {
-    const doneAgents: OrcaAgentEntry[] = [
+  it('renders all 4 traffic-light colors: red (error), purple (approval), yellow (working), green (done) in English and Chinese', () => {
+    // 1. Error (Red)
+    const errorAgents: OrcaAgentEntry[] = [
       {
-        terminalId: 't1',
+        terminalId: 't-err',
         title: 'Build',
         agent: 'codex',
         state: 'done',
-        stateStartedAt: 2000,
+        stateStartedAt: 4000,
+        outcome: 'failure',
       },
     ];
-
-    const enDone = renderToStaticMarkup(
-      React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
+    const enError = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: errorAgents, nowMs: 12_000 })
     );
-    expect(enDone).toContain('data-tone="done"');
-    expect(enDone).toContain('Codex done');
-    expect(enDone).not.toContain('data-testid="agent-shimmer-line"');
+    expect(enError).toContain('data-tone="error"');
+    expect(enError).toContain('Codex needs attention');
+    expect(enError).toContain('bg-rose-400');
+    expect(enError).toContain('border-rose-400/50');
+    expect(enError).not.toContain('data-testid="agent-shimmer-line"');
 
     setLocale('zh-CN', { persist: false });
-    const zhDone = renderToStaticMarkup(
-      React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
+    const zhError = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: errorAgents, nowMs: 12_000 })
     );
-    expect(zhDone).toContain('Codex 已完成');
+    expect(zhError).toContain('Codex 需要介入');
 
+    // 2. Approval / Waiting & Blocked (Purple)
     setLocale('en', { persist: false });
-
     const waitingAgents: OrcaAgentEntry[] = [
       {
-        terminalId: 't2',
+        terminalId: 't-wait',
         title: 'Review',
         agent: 'claude',
         state: 'waiting',
@@ -116,8 +123,203 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
     const enWait = renderToStaticMarkup(
       React.createElement(AgentStatusBar, { initialAgents: waitingAgents, nowMs: 15_000 })
     );
-    expect(enWait).toContain('data-tone="attention"');
-    expect(enWait).toContain('Claude waiting');
+    expect(enWait).toContain('data-tone="approval"');
+    expect(enWait).toContain('Claude awaiting approval');
+    expect(enWait).toContain('bg-violet-400');
+    expect(enWait).toContain('border-violet-400/50');
+
+    setLocale('zh-CN', { persist: false });
+    const zhWait = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: waitingAgents, nowMs: 15_000 })
+    );
+    expect(zhWait).toContain('Claude 等待批准');
+
+    // Blocked also maps to purple approval
+    setLocale('en', { persist: false });
+    const blockedAgents: OrcaAgentEntry[] = [
+      {
+        terminalId: 't-blk',
+        title: 'Review',
+        agent: 'claude',
+        state: 'blocked',
+        stateStartedAt: 5000,
+      },
+    ];
+    const enBlocked = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: blockedAgents, nowMs: 15_000 })
+    );
+    expect(enBlocked).toContain('data-tone="approval"');
+    expect(enBlocked).toContain('bg-violet-400');
+
+    // 4. Done (Green)
+    const doneAgents: OrcaAgentEntry[] = [
+      {
+        terminalId: 't-done',
+        title: 'Build',
+        agent: 'antigravity',
+        state: 'done',
+        stateStartedAt: 2000,
+      },
+    ];
+    const enDone = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
+    );
+    expect(enDone).toContain('data-tone="done"');
+    expect(enDone).toContain('Antigravity done');
+    expect(enDone).toContain('bg-emerald-400');
+    expect(enDone).toContain('border-emerald-400/45');
+
+    setLocale('zh-CN', { persist: false });
+    const zhDone = renderToStaticMarkup(
+      React.createElement(AgentStatusBar, { initialAgents: doneAgents, nowMs: 12_000 })
+    );
+    expect(zhDone).toContain('Antigravity 已完成');
+  });
+
+  it('enforces strict priority ordering: Red (error) > Purple (approval) > Yellow (working) > Green (done)', () => {
+    const allFour: OrcaAgentEntry[] = [
+      { terminalId: 't-done', title: null, agent: 'gemini', state: 'done', stateStartedAt: 4000 },
+      { terminalId: 't-work', title: null, agent: 'codex', state: 'working', stateStartedAt: 3000 },
+      { terminalId: 't-wait', title: null, agent: 'claude', state: 'waiting', stateStartedAt: 2000 },
+      {
+        terminalId: 't-err',
+        title: null,
+        agent: 'antigravity',
+        state: 'done',
+        stateStartedAt: 1000,
+        outcome: 'interruption',
+      },
+    ];
+
+    // Error wins over approval, working, done
+    const s1 = deriveAgentBarSummary(allFour)!;
+    expect(s1.tone).toBe('error');
+    expect(s1.primary.agent).toBe('antigravity');
+    expect(s1.sortedAgents.map((a) => getAgentDisplayState(a))).toEqual([
+      'error',
+      'approval',
+      'working',
+      'done',
+    ]);
+
+    // Without error: approval wins over working and done
+    const s2 = deriveAgentBarSummary(allFour.slice(0, 3))!;
+    expect(s2.tone).toBe('approval');
+    expect(s2.primary.agent).toBe('claude');
+
+    // Without error & approval: working wins over done
+    const s3 = deriveAgentBarSummary(allFour.slice(0, 2))!;
+    expect(s3.tone).toBe('working');
+    expect(s3.primary.agent).toBe('codex');
+
+    // Only done left
+    const s4 = deriveAgentBarSummary(allFour.slice(0, 1))!;
+    expect(s4.tone).toBe('done');
+    expect(s4.primary.agent).toBe('gemini');
+  });
+
+  it('tracks mainAgent.outcome failure/interruption/cancellation across refreshes and clears when working or success', () => {
+    const tracked = new Map<string, OrcaAgentOutcome>();
+    const initial: OrcaAgentEntry[] = [
+      {
+        terminalId: 't1',
+        title: 'Codex',
+        agent: 'codex',
+        state: 'working',
+        stateStartedAt: 100,
+        sessionId: 'sess-1',
+      },
+    ];
+
+    // Agent fails with mainAgent.outcome = 'failure'
+    const failurePayload = {
+      workspaceId: 'ws1',
+      paneKey: 'pane1',
+      terminalId: 't1',
+      sessionId: 'sess-1',
+      state: 'done' as const,
+      receivedAt: 500,
+      mainAgent: {
+        state: 'done' as const,
+        outcome: 'failure' as const,
+        stateStartedAt: 500,
+      },
+    };
+    updateTrackedOutcomes(tracked, failurePayload);
+    const afterFail = applyAgentStatusChange(initial, failurePayload);
+    expect(afterFail[0].outcome).toBe('failure');
+    expect(getAgentDisplayState(afterFail[0])).toBe('error');
+
+    // Subsequent agents.list refresh (without outcome field) preserves tracked error outcome
+    const refreshedFromList = mergeAgentListWithOutcomes(
+      [
+        {
+          terminalId: 't1',
+          title: 'Codex',
+          agent: 'codex',
+          state: 'done',
+          stateStartedAt: 500,
+          sessionId: 'sess-1',
+        },
+      ],
+      tracked
+    );
+    expect(refreshedFromList[0].outcome).toBe('failure');
+    expect(getAgentDisplayState(refreshedFromList[0])).toBe('error');
+
+    // Agent resumes working -> clears tracked error outcome immediately
+    const resumePayload = {
+      workspaceId: 'ws1',
+      paneKey: 'pane1',
+      terminalId: 't1',
+      sessionId: 'sess-1',
+      state: 'working' as const,
+      receivedAt: 900,
+      mainAgent: {
+        state: 'working' as const,
+        stateStartedAt: 900,
+      },
+    };
+    updateTrackedOutcomes(tracked, resumePayload);
+    const afterResume = applyAgentStatusChange(refreshedFromList, resumePayload);
+    expect(afterResume[0].outcome).toBeUndefined();
+    expect(getAgentDisplayState(afterResume[0])).toBe('working');
+
+    // Cancellation also marks error, and subsequent success clears it
+    const cancelPayload = {
+      workspaceId: 'ws1',
+      paneKey: 'pane1',
+      terminalId: 't1',
+      sessionId: 'sess-1',
+      state: 'done' as const,
+      receivedAt: 1200,
+      mainAgent: {
+        state: 'done' as const,
+        outcome: 'cancellation' as const,
+        stateStartedAt: 1200,
+      },
+    };
+    updateTrackedOutcomes(tracked, cancelPayload);
+    const afterCancel = applyAgentStatusChange(afterResume, cancelPayload);
+    expect(getAgentDisplayState(afterCancel[0])).toBe('error');
+
+    const successPayload = {
+      workspaceId: 'ws1',
+      paneKey: 'pane1',
+      terminalId: 't1',
+      sessionId: 'sess-1',
+      state: 'done' as const,
+      receivedAt: 1500,
+      mainAgent: {
+        state: 'done' as const,
+        outcome: 'success' as const,
+        stateStartedAt: 1500,
+      },
+    };
+    updateTrackedOutcomes(tracked, successPayload);
+    const afterSuccess = applyAgentStatusChange(afterCancel, successPayload);
+    expect(afterSuccess[0].outcome).toBeUndefined();
+    expect(getAgentDisplayState(afterSuccess[0])).toBe('done');
   });
 
   it('renders colored mini status dots for other agents and only shows +N when >4 extra agents', () => {
@@ -128,7 +330,7 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
     ];
 
     const summary3 = deriveAgentBarSummary(threeAgents);
-    expect(summary3?.tone).toBe('attention');
+    expect(summary3?.tone).toBe('approval');
     expect(summary3?.primary.agent).toBe('claude');
     expect(summary3?.otherAgents).toHaveLength(2);
 
@@ -166,6 +368,15 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
   it('renders click-to-expand floating popover listing every agent with task.title, badge, and elapsed time', () => {
     const agents: OrcaAgentEntry[] = [
       {
+        terminalId: 't0',
+        title: 'Antigravity',
+        agent: 'antigravity',
+        state: 'done',
+        stateStartedAt: 5_000,
+        outcome: 'failure',
+        task: { title: 'Fix build' },
+      },
+      {
         terminalId: 't1',
         title: 'Claude',
         agent: 'claude',
@@ -202,10 +413,12 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
       })
     );
     expect(expandedHtml).toContain('data-testid="agent-status-popover"');
-    expect(expandedHtml.match(/data-testid="agent-popover-row"/g)).toHaveLength(2);
+    expect(expandedHtml.match(/data-testid="agent-popover-row"/g)).toHaveLength(3);
+    expect(expandedHtml).toContain('Fix build');
     expect(expandedHtml).toContain('Review PR #42');
     expect(expandedHtml).toContain('Run unit tests');
-    expect(expandedHtml).toContain('Waiting');
+    expect(expandedHtml).toContain('Needs attention');
+    expect(expandedHtml).toContain('Awaiting approval');
     expect(expandedHtml).toContain('Working');
     expect(expandedHtml).toContain('01:30');
     expect(expandedHtml).toContain('01:00');
