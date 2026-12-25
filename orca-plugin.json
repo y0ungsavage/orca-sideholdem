@@ -14,7 +14,7 @@
       {
         "id": "orca-sideholdem",
         "title": "SideHoldem",
-        "icon": "puzzle",
+        "icon": "layers",
         "entry": "dist/index.html"
       }
     ]

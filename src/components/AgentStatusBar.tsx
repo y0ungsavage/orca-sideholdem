@@ -251,7 +251,7 @@ function getMiniDotClass(state: OrcaAgentState): string {
     case 'done':
       return 'bg-emerald-400';
     case 'working':
-      return 'animate-island-breathe bg-teal-400';
+      return 'animate-island-breathe bg-rose-400';
   }
 }
 
@@ -440,7 +440,7 @@ export function AgentStatusBar({
     ? 'border-amber-400/45 bg-slate-950/75 text-amber-100 shadow-[0_6px_22px_rgba(251,191,36,0.22),inset_0_1px_0_rgba(255,255,255,0.08)]'
     : isDone
       ? 'border-emerald-400/45 bg-emerald-950/75 text-emerald-100 shadow-[0_6px_22px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.08)]'
-      : 'border-white/15 bg-slate-950/70 text-slate-100 shadow-[0_6px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)]';
+      : 'border-rose-400/35 bg-slate-950/75 text-rose-50 shadow-[0_6px_20px_rgba(244,63,94,0.16),inset_0_1px_0_rgba(255,255,255,0.08)]';
 
   const getBadgeMeta = (state: OrcaAgentState) => {
     switch (state) {
@@ -462,7 +462,7 @@ export function AgentStatusBar({
       case 'working':
         return {
           label: t('agentBar.badgeWorking'),
-          className: 'border-teal-400/35 bg-teal-500/15 text-teal-200',
+          className: 'border-rose-400/35 bg-rose-500/15 text-rose-200',
         };
     }
   };
@@ -497,7 +497,7 @@ export function AgentStatusBar({
                 ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
                 : isDone
                   ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                  : 'animate-island-breathe bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.8)]'
+                  : 'animate-island-breathe bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.85)]'
             }`}
           />
 
@@ -508,7 +508,7 @@ export function AgentStatusBar({
           {isWorking && (
             <span
               data-testid="agent-elapsed-timer"
-              className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-teal-200/85"
+              className="shrink-0 font-mono text-[10px] font-medium tabular-nums text-rose-200/85"
             >
               {formatElapsedTime(displayPrimary.stateStartedAt, effectiveNow)}
             </span>
@@ -567,9 +567,9 @@ export function AgentStatusBar({
           <div
             aria-hidden="true"
             data-testid="agent-shimmer-line"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-teal-400/15"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-rose-400/15"
           >
-            <div className="animate-island-shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-teal-300/85 to-transparent" />
+            <div className="animate-island-shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-rose-400/85 to-transparent" />
           </div>
         )}
       </div>

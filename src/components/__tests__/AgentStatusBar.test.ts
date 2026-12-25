@@ -73,6 +73,8 @@ describe('AgentStatusBar (Dynamic Island Floating Capsule)', () => {
     expect(html).toContain('01:05');
     expect(html).toContain('data-testid="agent-shimmer-line"');
     expect(html).toContain('animate-island-shimmer');
+    expect(html).toContain('bg-rose-400');
+    expect(html).toContain('border-rose-400/35');
     expect(html).toContain('data-testid="agent-status-dismiss"');
   });
 
