@@ -57,6 +57,9 @@ export const zh = {
   'settings.languageHint': '切换后立即生效并自动保存',
   'settings.langZh': '简体中文',
   'settings.langEn': 'English',
+  'settings.quipsLabel': 'AI 桌边气泡',
+  'settings.quipsHint': '在抓诈、设陷阱、大底池等关键时刻显示简短 AI 反应',
+  'settings.quipsToggleAria': '切换 AI 桌边气泡',
 
   // Lobby & Setup
   'lobby.subtitle': '随时开一局',
@@ -232,13 +235,15 @@ export const zh = {
   'champion.defeated': '击败传奇对手',
   'champion.defeatedValue': '{count} 位',
 
-  // Log & Ledger Drawer
-  'drawer.dialogAria': '牌局日志与积分账本',
-  'drawer.tabLog': '本局日志',
-  'drawer.tabLedger': '积分账本',
-  'drawer.closeAria': '关闭日志与账本',
+  // Log & Ledger Drawer / Unified Stats Sheet
+  'drawer.dialogAria': '战绩、账本与牌局日志',
+  'drawer.tabCareer': '战绩',
+  'drawer.tabLog': '日志',
+  'drawer.tabLedger': '账本',
+  'drawer.closeAria': '关闭战绩与记录',
   'drawer.emptyLog': '暂无牌局日志',
   'drawer.emptyLedger': '暂无积分账本记录',
+  'drawer.noActiveTable': '开始对局后可查看本桌账本与手牌日志',
   'drawer.colPlayer': '玩家',
   'drawer.colInitial': '起始',
   'drawer.colRebuy': '补码',
@@ -249,6 +254,28 @@ export const zh = {
   'ledger.emptySummary': '暂无战绩记录',
   'ledger.summaryTitle': 'SideHoldem 战绩结算 (积分)',
   'ledger.summaryRow': '{name} | 初始 {initial} | 补充 {rebuy} | 当前 {current} | 净胜 {net}',
+
+  // Career Stats
+  'stats.button': '战绩',
+  'stats.openAria': '打开战绩与记录',
+  'stats.openTitle': '战绩曲线、账本与日志',
+  'stats.netProfit': '生涯净盈亏',
+  'stats.handsPlayed': '已玩手数',
+  'stats.whileAgentWorking': '其中等 Agent 时 {count} 手',
+  'stats.winRate': '胜率',
+  'stats.highlights': '生涯高光',
+  'stats.biggestPot': '最大赢池',
+  'stats.bestHand': '最强牌型',
+  'stats.noneYet': '暂无',
+  'stats.chartTitle': '盈亏曲线',
+  'stats.filterAll': '全部',
+  'stats.filterAgent': '仅等 Agent 时',
+  'stats.chartEmpty': '打完第一手后将展示你的盈亏曲线',
+  'stats.chartEmptyAgent': '暂无在 Agent 运行期间完成的手牌',
+  'stats.chartTooltip': '第 {hand} 手 · 本手 {delta} · 累计 {total}',
+  'stats.resetButton': '重置生涯战绩',
+  'stats.resetConfirm': '确认清空',
+  'stats.resetCancel': '取消',
 
   // Network Error Modal & Messages
   'netError.roomCode': '房间号：{code}',

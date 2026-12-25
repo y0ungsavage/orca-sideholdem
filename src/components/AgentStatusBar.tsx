@@ -406,6 +406,7 @@ export interface AgentStatusBarProps {
   initialExpanded?: boolean;
   nowMs?: number;
   onVisibilityChange?: (visible: boolean) => void;
+  onWorkingChange?: (hasWorkingAgent: boolean) => void;
 }
 
 export function AgentStatusBar({
@@ -413,6 +414,7 @@ export function AgentStatusBar({
   initialExpanded = false,
   nowMs,
   onVisibilityChange,
+  onWorkingChange,
 }: AgentStatusBarProps) {
   const { t } = useLocale();
   const bridge = getOrcaBridge();
@@ -493,6 +495,13 @@ export function AgentStatusBar({
   }, [bridge]);
 
   const hasWorkingAgent = agents.some((a) => getAgentDisplayState(a) === 'working');
+
+  useEffect(() => {
+    onWorkingChange?.(hasWorkingAgent);
+    return () => {
+      onWorkingChange?.(false);
+    };
+  }, [hasWorkingAgent, onWorkingChange]);
 
   // Tick every 1s ONLY while at least one agent is actively working
   useEffect(() => {

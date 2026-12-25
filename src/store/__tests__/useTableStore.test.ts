@@ -28,6 +28,7 @@ describe('useTableStore (Solo Orca Edition)', () => {
         stackDepthBB: 250,
         squidGameEnabled: false,
         soundEnabled: true,
+        aiQuipsEnabled: true,
       },
     });
   });

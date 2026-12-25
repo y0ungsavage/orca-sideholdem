@@ -175,6 +175,7 @@ export function PlayerList() {
   const dealSeq = useTableStore((s) => s.dealSeq);
   const localPlayerId = useTableStore((s) => s.localPlayerId);
   const mode = useTableStore((s) => s.mode);
+  const activeQuip = useTableStore((s) => s.activeQuip);
   const activeAllInVfx = useAllInTableVfx(gameState?.lastAction, gameState?.handNumber);
   const choreography = useTableChoreography(gameState, mode, dealSeq, localPlayerId);
   const { completeRiverFlip } = choreography; // CHANGED
@@ -687,6 +688,20 @@ export function PlayerList() {
               style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
               className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
             >
+              {/* Restrained AI Personality Micro-Bubble (never blocks cards or chips) */}
+              {activeQuip && activeQuip.playerId === player.id && (
+                <div
+                  key={activeQuip.id}
+                  data-testid="ai-micro-bubble"
+                  data-reason={activeQuip.reason}
+                  className={`animate-ai-quip-pop pointer-events-none absolute left-1/2 z-40 max-w-[116px] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-slate-950/90 px-2 py-0.5 text-[10px] font-medium text-slate-100 shadow-[0_6px_18px_rgba(0,0,0,0.55)] backdrop-blur-md ${
+                    pos.top < 25 ? '-bottom-6' : '-top-6'
+                  }`}
+                >
+                  {activeQuip.text}
+                </div>
+              )}
+
               {/* Opponent Seat Pill */}
               <div
                 ref={registerSeatRef(player.id)}

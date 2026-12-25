@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { Globe, X } from 'lucide-react';
+import { Globe, MessageSquare, X } from 'lucide-react';
 import { SUPPORTED_LOCALES, useLocale } from '../i18n';
+import { useTableStore } from '../store/useTableStore';
 
 export interface SettingsModalProps {
   onClose: () => void;
@@ -14,6 +15,8 @@ export interface SettingsModalProps {
  */
 export function SettingsModal({ onClose }: SettingsModalProps) {
   const { locale, setLocale, t } = useLocale();
+  const aiQuipsEnabled = useTableStore((s) => s.settings.aiQuipsEnabled);
+  const updateSettings = useTableStore((s) => s.updateSettings);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -101,6 +104,42 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
             <p className="mt-2.5 text-[11px] leading-snug text-slate-400">
               {t('settings.languageHint')}
+            </p>
+          </section>
+
+          {/* AI Table Quips Section */}
+          <section className="rounded-2xl border border-white/10 bg-slate-950/60 p-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-300">
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                </div>
+                <span className="truncate text-xs font-semibold text-white">
+                  {t('settings.quipsLabel')}
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={aiQuipsEnabled}
+                aria-label={t('settings.quipsToggleAria')}
+                data-testid="settings-quips-toggle"
+                onClick={() => updateSettings({ aiQuipsEnabled: !aiQuipsEnabled })}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                  aiQuipsEnabled
+                    ? 'border-emerald-400 bg-emerald-500'
+                    : 'border-white/15 bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                    aiQuipsEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] leading-snug text-slate-400">
+              {t('settings.quipsHint')}
             </p>
           </section>
         </div>

@@ -39,6 +39,8 @@ export function App() {
   const notices = useTableStore((s) => s.notices);
   const soundEnabled = useTableStore((s) => s.settings.soundEnabled);
   const initSettings = useTableStore((s) => s.initSettings);
+  const initCareerStats = useTableStore((s) => s.initCareerStats);
+  const setAgentWorkingNow = useTableStore((s) => s.setAgentWorkingNow);
   const hydrateSession = useTableStore((s) => s.hydrateSession);
   const suspendSession = useTableStore((s) => s.suspendSession);
   const dismissNotice = useTableStore((s) => s.dismissNotice);
@@ -52,11 +54,12 @@ export function App() {
   useEffect(() => {
     void hydrateLocale();
     void initSettings();
+    void initCareerStats();
     void hydrateSession();
     return () => {
       suspendSession();
     };
-  }, [initSettings, hydrateSession, suspendSession]);
+  }, [initSettings, initCareerStats, hydrateSession, suspendSession]);
 
   useEffect(() => {
     setSoundEnabled(soundEnabled);
@@ -166,7 +169,10 @@ export function App() {
 
   return (
     <div className="relative mx-auto flex h-screen w-full max-w-[420px] flex-col overflow-x-hidden bg-slate-950 text-slate-100">
-      <AgentStatusBar onVisibilityChange={setAgentIslandVisible} />
+      <AgentStatusBar
+        onVisibilityChange={setAgentIslandVisible}
+        onWorkingChange={setAgentWorkingNow}
+      />
 
       {/* Dismissible Toast Notices */}
       {visibleNotices.length > 0 && (

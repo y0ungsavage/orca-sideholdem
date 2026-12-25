@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LogOut, X } from 'lucide-react';
+import { BarChart3, LogOut, X } from 'lucide-react';
 import { isSquidAlivePlayer } from '../engine/game';
 import { useLocale } from '../i18n';
 import { useTableStore } from '../store/useTableStore';
 import { HandRankings } from './HandRankings';
-import { LogLedgerDrawer } from './LogLedgerDrawer';
 import { SquidToken } from './SquidToken';
+import { StatsRecordsSheet } from './StatsRecordsSheet';
 import { getDisplayedSquidPlayers, useTableChoreography } from './useTableChoreography'; // CHANGED
 
 export interface TableHeaderProps {
@@ -125,21 +125,22 @@ export function TableHeader({ topClearance = false }: TableHeaderProps) {
           ) : null}
         </div>
 
-        {/* Right: Log Drawer Toggle, Sound Mute Toggle, Exit */}
+        {/* Right: Unified Stats & Records Button, Sound Mute Toggle, Exit */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
             aria-expanded={drawerOpen}
-            aria-label={t('header.openLogAria')}
-            title={t('header.openLogTitle')}
+            aria-label={t('stats.openAria')}
+            title={t('stats.openTitle')}
+            data-testid="header-stats-button"
             className={`flex h-6 w-6 items-center justify-center rounded-md border text-[11px] transition ${
               drawerOpen
                 ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                 : 'border-slate-700/80 bg-slate-900 text-slate-200 hover:border-slate-600'
             }`}
           >
-            <span aria-hidden="true">📜</span>
+            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
 
           <button
@@ -176,7 +177,10 @@ export function TableHeader({ topClearance = false }: TableHeaderProps) {
 
       {drawerOpen &&
         typeof document !== 'undefined' &&
-        createPortal(<LogLedgerDrawer onClose={() => setDrawerOpen(false)} />, document.body)}
+        createPortal(
+          <StatsRecordsSheet onClose={() => setDrawerOpen(false)} initialTab="career" />,
+          document.body
+        )}
     </header>
   );
 }

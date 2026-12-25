@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  BarChart3,
   BookOpen,
   Play,
   Settings,
@@ -17,6 +18,7 @@ import {
 } from '../store/useTableStore';
 import { PixelCardRain } from './PixelCardRain';
 import { SettingsModal } from './SettingsModal';
+import { StatsRecordsSheet } from './StatsRecordsSheet';
 import { TutorialView } from './TutorialView';
 
 type LobbySubview = 'menu' | 'solo_setup' | 'tutorial';
@@ -347,6 +349,7 @@ export function Lobby({ topClearance = false }: LobbyProps) {
 
   const [subview, setSubview] = useState<LobbySubview>('menu');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
 
   if (subview === 'tutorial') {
     return (
@@ -445,9 +448,20 @@ export function Lobby({ topClearance = false }: LobbyProps) {
           </button>
         </div>
 
-        {/* Utility Pill: Settings */}
+        {/* Utility Pills: Stats & Settings */}
         <div className="mt-4 flex flex-col items-center gap-1.5">
           <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStatsOpen(true)}
+              aria-label={t('stats.openAria')}
+              data-testid="lobby-stats-button"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-emerald-100/90 backdrop-blur-md transition hover:border-white/25 hover:bg-white/15 hover:text-white active:scale-[0.98]"
+            >
+              <BarChart3 className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+              <span>{t('stats.button')}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -470,6 +484,9 @@ export function Lobby({ topClearance = false }: LobbyProps) {
       </footer>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {statsOpen && (
+        <StatsRecordsSheet onClose={() => setStatsOpen(false)} initialTab="career" inGame={false} />
+      )}
     </div>
   );
 }

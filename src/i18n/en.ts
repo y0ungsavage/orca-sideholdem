@@ -59,6 +59,9 @@ export const en: Record<TranslationKey, string> = {
   'settings.languageHint': 'Changes apply immediately and save automatically',
   'settings.langZh': '简体中文',
   'settings.langEn': 'English',
+  'settings.quipsLabel': 'AI Table Quips',
+  'settings.quipsHint': 'Show brief AI reactions on anti-exploit calls, traps, and big pots',
+  'settings.quipsToggleAria': 'Toggle AI table quips',
 
   // Lobby & Setup
   'lobby.subtitle': 'Deal in. Anytime.',
@@ -234,13 +237,15 @@ export const en: Record<TranslationKey, string> = {
   'champion.defeated': 'Opponents Defeated',
   'champion.defeatedValue': '{count}',
 
-  // Log & Ledger Drawer
-  'drawer.dialogAria': 'Hand log and points ledger',
-  'drawer.tabLog': 'Hand Log',
+  // Log & Ledger Drawer / Unified Stats Sheet
+  'drawer.dialogAria': 'Career stats, ledger, and hand log',
+  'drawer.tabCareer': 'Career',
+  'drawer.tabLog': 'Log',
   'drawer.tabLedger': 'Ledger',
-  'drawer.closeAria': 'Close log and ledger',
+  'drawer.closeAria': 'Close stats and records',
   'drawer.emptyLog': 'No hand logs yet',
   'drawer.emptyLedger': 'No ledger entries yet',
+  'drawer.noActiveTable': 'Start a table to view live ledger and hand logs',
   'drawer.colPlayer': 'Player',
   'drawer.colInitial': 'Start',
   'drawer.colRebuy': 'Rebuy',
@@ -251,6 +256,28 @@ export const en: Record<TranslationKey, string> = {
   'ledger.emptySummary': 'No ledger records yet',
   'ledger.summaryTitle': 'SideHoldem Ledger Summary (Points)',
   'ledger.summaryRow': '{name} | Start {initial} | Rebuy {rebuy} | Stack {current} | Net {net}',
+
+  // Career Stats
+  'stats.button': 'Stats',
+  'stats.openAria': 'Open stats and records',
+  'stats.openTitle': 'Career stats, ledger & hand log',
+  'stats.netProfit': 'Net Profit / Loss',
+  'stats.handsPlayed': 'Hands Played',
+  'stats.whileAgentWorking': '{count} while Agent working',
+  'stats.winRate': 'Win Rate',
+  'stats.highlights': 'Highlights',
+  'stats.biggestPot': 'Best Pot',
+  'stats.bestHand': 'Best Hand',
+  'stats.noneYet': '—',
+  'stats.chartTitle': 'Bankroll Curve',
+  'stats.filterAll': 'All Hands',
+  'stats.filterAgent': 'While Agent Working',
+  'stats.chartEmpty': 'Finish your first hand to see your bankroll curve',
+  'stats.chartEmptyAgent': 'No hands recorded while an Agent was working yet',
+  'stats.chartTooltip': 'Hand #{hand} · {delta} · Net {total}',
+  'stats.resetButton': 'Reset Stats',
+  'stats.resetConfirm': 'Confirm Reset',
+  'stats.resetCancel': 'Cancel',
 
   // Network Error Modal & Messages
   'netError.roomCode': 'Room: {code}',

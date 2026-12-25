@@ -19,6 +19,20 @@ import {
   type TableMode,
 } from '../engine';
 import { getLocale, t } from '../i18n';
+import {
+  evaluateActionQuip,
+  evaluateShowdownQuip,
+  QUIP_AUTO_DISMISS_MS,
+  type AiTableQuip,
+} from '../lib/aiQuips';
+import {
+  createEmptyCareerStats,
+  loadCareerStats,
+  recordCompletedHand,
+  resetCareerStatsStorage,
+  saveCareerStats,
+  type CareerStats,
+} from '../lib/careerStats';
 import { getPhaseLabel } from '../lib/phaseLabels';
 import { sanitizeStateForPlayer } from '../lib/sanitizeState';
 import { deleteStored, readStored, writeStored } from '../lib/storage';
@@ -101,6 +115,7 @@ export interface LobbySettings {
   stackDepthBB: StackDepthBB;
   squidGameEnabled: boolean;
   soundEnabled: boolean;
+  aiQuipsEnabled: boolean;
 }
 
 export interface NoticeItem {
@@ -137,6 +152,7 @@ const DEFAULT_SETTINGS: LobbySettings = {
   stackDepthBB: 250,
   squidGameEnabled: false,
   soundEnabled: true,
+  aiQuipsEnabled: true,
 };
 
 export function formatLedgerSummary(ledger: LedgerEntry[]): string {
@@ -229,17 +245,27 @@ function isValidPersistedSession(raw: unknown): raw is PersistedSoloSession {
 interface RuntimeContext {
   authoritativeState: GameState | null;
   botTimerId: ReturnType<typeof setTimeout> | null;
+  quipTimerId: ReturnType<typeof setTimeout> | null;
   botDelayOverrideMs: number | null;
   animationLockUntil: number;
   lastLoggedActionKey: string | null;
+  quipsThisHand: number;
+  quipsHandNumber: number;
+  handHadWorkingAgent: boolean;
+  lastRecordedCareerHandKey: string | null;
 }
 
 const runtime: RuntimeContext = {
   authoritativeState: null,
   botTimerId: null,
+  quipTimerId: null,
   botDelayOverrideMs: null,
   animationLockUntil: 0,
   lastLoggedActionKey: null,
+  quipsThisHand: 0,
+  quipsHandNumber: 0,
+  handHadWorkingAgent: false,
+  lastRecordedCareerHandKey: null,
 };
 
 function clearBotTimer(): void {
@@ -249,12 +275,24 @@ function clearBotTimer(): void {
   }
 }
 
+function clearQuipTimer(): void {
+  if (runtime.quipTimerId !== null) {
+    clearTimeout(runtime.quipTimerId);
+    runtime.quipTimerId = null;
+  }
+}
+
 function cleanupRuntime(): void {
   clearBotTimer();
+  clearQuipTimer();
   runtime.animationLockUntil = 0;
   runtime.authoritativeState = null;
   runtime.botDelayOverrideMs = null;
   runtime.lastLoggedActionKey = null;
+  runtime.quipsThisHand = 0;
+  runtime.quipsHandNumber = 0;
+  runtime.handHadWorkingAgent = false;
+  runtime.lastRecordedCareerHandKey = null;
 }
 
 export interface TableStoreState {
@@ -269,8 +307,16 @@ export interface TableStoreState {
   preAction: PreActionMode;
   preActionCallSnapshot: number | null;
   dealSeq: number;
+  careerStats: CareerStats;
+  careerStatsLoaded: boolean;
+  agentWorkingNow: boolean;
+  activeQuip: AiTableQuip | null;
 
   initSettings: () => Promise<void>;
+  initCareerStats: () => Promise<void>;
+  resetCareerStats: () => Promise<void>;
+  setAgentWorkingNow: (working: boolean) => void;
+  clearActiveQuip: () => void;
   hydrateSession: () => Promise<boolean>;
   suspendSession: () => void;
   updateSettings: (patch: Partial<LobbySettings>) => void;
@@ -697,10 +743,72 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     void writeStored(ACTIVE_TABLE_STORAGE_KEY, payload);
   };
 
+  const showQuip = (quip: AiTableQuip | null) => {
+    if (!quip) return;
+    clearQuipTimer();
+    runtime.quipsThisHand += 1;
+    set({ activeQuip: quip });
+    runtime.quipTimerId = setTimeout(() => {
+      runtime.quipTimerId = null;
+      set((s) => (s.activeQuip?.id === quip.id ? { activeQuip: null } : s));
+    }, QUIP_AUTO_DISMISS_MS);
+  };
+
+  const recordCareerHandIfNeeded = (
+    prevState: SanitizedGameState | null,
+    nextState: GameState
+  ) => {
+    if (
+      nextState.phase !== 'showdown' ||
+      !nextState.showdownResult ||
+      prevState?.phase === 'showdown'
+    ) {
+      return;
+    }
+
+    const { localPlayerId, agentWorkingNow } = get();
+    const handKey = `${localPlayerId}:${nextState.handNumber}`;
+    if (runtime.lastRecordedCareerHandKey === handKey) return;
+    runtime.lastRecordedCareerHandKey = handKey;
+
+    const hero = nextState.players.find((p) => p.id === localPlayerId);
+    if (!hero) return;
+
+    const heroPayout = nextState.showdownResult.totalPayouts[localPlayerId] ?? 0;
+    const netDelta = heroPayout - hero.totalCommitted;
+    const heroHandResult = !nextState.showdownResult.endedByFold
+      ? nextState.showdownResult.handResults.find((hr) => hr.playerId === localPlayerId)
+      : undefined;
+
+    const whileAgentWorking = runtime.handHadWorkingAgent || agentWorkingNow;
+
+    set((s) => {
+      const updated = recordCompletedHand(s.careerStats, {
+        netDelta,
+        whileAgentWorking,
+        won: heroPayout > 0,
+        potWon: heroPayout,
+        bestRankCategory: heroHandResult?.handName ?? null,
+      });
+      void saveCareerStats(updated);
+      return { careerStats: updated };
+    });
+  };
+
   const syncAuthoritativeState = (nextState: GameState) => {
     runtime.authoritativeState = nextState;
-    const { localPlayerId, gameState: prevState } = get();
+    const { localPlayerId, gameState: prevState, agentWorkingNow, settings } = get();
     const sanitizedForLocal = sanitizeStateForPlayer(nextState, localPlayerId);
+
+    if (prevState?.handNumber !== nextState.handNumber) {
+      runtime.quipsThisHand = 0;
+      runtime.quipsHandNumber = nextState.handNumber;
+      runtime.handHadWorkingAgent = agentWorkingNow;
+      clearQuipTimer();
+      set({ activeQuip: null });
+    } else if (agentWorkingNow) {
+      runtime.handHadWorkingAgent = true;
+    }
 
     const reducedMotion = prefersReducedMotion();
     if (reducedMotion || prevState?.handNumber !== sanitizedForLocal.handNumber) {
@@ -717,6 +825,15 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
     set({ gameState: sanitizedForLocal });
     recordTransitionLogsAndLedger(prevState, sanitizedForLocal);
+    recordCareerHandIfNeeded(prevState, nextState);
+    if (nextState.phase === 'showdown' && prevState?.phase !== 'showdown') {
+      const winQuip = evaluateShowdownQuip({
+        stateAfter: nextState,
+        quipsThisHand: runtime.quipsThisHand,
+        enabled: settings.aiQuipsEnabled,
+      });
+      showQuip(winQuip);
+    }
     notifySquidSettlementIfNeeded(prevState, sanitizedForLocal);
     persistCurrentSession();
     maybeExecutePreAction(prevState, sanitizedForLocal);
@@ -756,8 +873,16 @@ export const useTableStore = create<TableStoreState>((set, get) => {
 
       try {
         const botAction = chooseBotAction(latest, activePlayer.id);
+        const actionQuip = evaluateActionQuip({
+          stateBefore: latest,
+          botId: activePlayer.id,
+          action: botAction,
+          quipsThisHand: runtime.quipsThisHand,
+          enabled: get().settings.aiQuipsEnabled,
+        });
         const next = autoResolveRunItTwiceOnce(applyAction(latest, activePlayer.id, botAction));
         syncAuthoritativeState(next);
+        showQuip(actionQuip);
         scheduleBotTurnIfNeeded();
       } catch (err) {
         pushNotice('error', err instanceof Error ? err.message : t('notice.botActionError'));
@@ -777,6 +902,32 @@ export const useTableStore = create<TableStoreState>((set, get) => {
     preAction: null,
     preActionCallSnapshot: null,
     dealSeq: 0,
+    careerStats: createEmptyCareerStats(),
+    careerStatsLoaded: false,
+    agentWorkingNow: false,
+    activeQuip: null,
+
+    initCareerStats: async () => {
+      const loaded = await loadCareerStats();
+      set({ careerStats: loaded, careerStatsLoaded: true });
+    },
+
+    resetCareerStats: async () => {
+      const empty = await resetCareerStatsStorage();
+      set({ careerStats: empty });
+    },
+
+    setAgentWorkingNow: (working) => {
+      if (working) {
+        runtime.handHadWorkingAgent = true;
+      }
+      set({ agentWorkingNow: working });
+    },
+
+    clearActiveQuip: () => {
+      clearQuipTimer();
+      set({ activeQuip: null });
+    },
 
     initSettings: async () => {
       const loaded = await loadPersistedSettings();
@@ -805,6 +956,10 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             typeof loaded.soundEnabled === 'boolean'
               ? loaded.soundEnabled
               : DEFAULT_SETTINGS.soundEnabled,
+          aiQuipsEnabled:
+            typeof loaded.aiQuipsEnabled === 'boolean'
+              ? loaded.aiQuipsEnabled
+              : DEFAULT_SETTINGS.aiQuipsEnabled,
         };
         set({ settings: merged, settingsLoaded: true });
       } else {
@@ -873,6 +1028,10 @@ export const useTableStore = create<TableStoreState>((set, get) => {
             typeof patch.soundEnabled === 'boolean'
               ? patch.soundEnabled
               : Boolean(state.settings.soundEnabled),
+          aiQuipsEnabled:
+            typeof patch.aiQuipsEnabled === 'boolean'
+              ? patch.aiQuipsEnabled
+              : Boolean(state.settings.aiQuipsEnabled),
         };
         void savePersistedSettings(next);
         return { settings: next };
@@ -942,6 +1101,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
         ledger: [],
         preAction: null,
         preActionCallSnapshot: null,
+        activeQuip: null,
       });
     },
 

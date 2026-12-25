@@ -681,6 +681,30 @@ body,
   will-change: transform;
 }
 
+@keyframes ai-quip-pop {
+  0% {
+    transform: translate(-50%, 4px) scale(0.92);
+    opacity: 0;
+  }
+  14% {
+    transform: translate(-50%, 0px) scale(1);
+    opacity: 1;
+  }
+  84% {
+    transform: translate(-50%, 0px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -4px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+.animate-ai-quip-pop {
+  animation: ai-quip-pop 1600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-deal-card-fly,
   .animate-hole-card-reveal,
@@ -694,7 +718,8 @@ body,
   .animate-pot-chip-fly,
   .animate-rit-winner-pop,
   .animate-island-breathe,
-  .animate-island-shimmer {
+  .animate-island-shimmer,
+  .animate-ai-quip-pop {
     animation: none !important;
   }
   .card-3d-inner,

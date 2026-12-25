@@ -35,6 +35,7 @@ describe('Manual next-hand & 3x AI animation sync', () => {
         stackDepthBB: 250,
         squidGameEnabled: false,
         soundEnabled: true,
+        aiQuipsEnabled: true,
       },
     });
   });
