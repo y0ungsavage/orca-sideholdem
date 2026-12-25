@@ -5,6 +5,10 @@
   Offline, zero network calls, adaptive Shark AI, and a live Dynamic Island agent status capsule.
 </p>
 
+<p align="center">
+  <img src="./images/cover.jpg" alt="SideHoldem: zero-token Texas Hold'em in Orca's sidebar with a floating Agent Ready Dynamic Island status bar, pocket Aces, and deep emerald felt." width="760" />
+</p>
+
 > **Play-Money Only.** Every chip is a virtual point. There are no deposits, purchases, withdrawals, or real-money features of any kind.
 
 ---
