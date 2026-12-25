@@ -1,8 +1,8 @@
 {
   "name": "orca-sideholdem",
   "private": true,
-  "version": "0.6.6",
-  "description": "Zero-network minimalist solo Texas Hold'em sidebar plugin for Orca",
+  "version": "1.0.0",
+  "description": "Zero-token solo Texas Hold'em sidebar plugin for Orca with a live agent status capsule and adaptive Shark AI",
   "type": "module",
   "scripts": {
     "dev": "vite",

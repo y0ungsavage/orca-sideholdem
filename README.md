@@ -1,130 +1,76 @@
-<h1 align="center">SideHoldem</h1>
+<h1 align="center">SideHoldem for Orca</h1>
 
 <p align="center">
-  <b>Texas Hold'em in your browser's side panel.</b><br />
-  No servers, no sign-up, no real money. Just deal in.
+  <b>Zero-token solo Texas Hold'em in your Orca sidebar while AI agents work.</b><br />
+  Offline, zero network calls, adaptive Shark AI, and a live Dynamic Island agent status capsule.
 </p>
 
-<p align="center">
-  <img src="./docs/showcase.gif" alt="SideHoldem gameplay: all-in Run It Twice vote, best-five winning card highlights, and chips flying to the winner" width="760" />
-</p>
-
-<p align="center">
-  <a href="https://github.com/y0ungsavage/side-holdem/releases/latest"><b>Download</b></a> ·
-  <a href="#install">Install</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#development">Development</a>
-</p>
-
-> **Play-money only.** Every chip is a virtual point. There are no deposits, purchases, withdrawals, or cash-out, and points are worth nothing outside the game.
+> **Play-Money Only.** Every chip is a virtual point. There are no deposits, purchases, withdrawals, or real-money features of any kind.
 
 ---
 
 ## Install
 
-**No Node.js needed. About 30 seconds.**
+Install directly in Orca once published to the catalog (or from its Git repository):
 
-1. Download the latest `side-holdem-v*.zip` from [Releases](https://github.com/y0ungsavage/side-holdem/releases/latest) and unzip it.
-2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-3. Click **Load unpacked**, pick the unzipped folder, then click the SideHoldem icon in your toolbar.
-
-Works in Chrome and Edge. The extension asks for two permissions only: `sidePanel` and `storage`.
-
-## Features
-
-### Play your way
-- **Solo vs AI.** Fully offline. Empty seats fill with eight AI pros modeled on poker legends (Ivey, Dwan, Negreanu, Hellmuth, and more). They read position, pot odds, and equity, and they never peek at your cards.
-- **Play with friends.** Create a room, share the 4-character code, and you're in. No accounts.
-- **Side panel or pop-out window.** Play docked beside your tabs, or pop the table out into a centered window and dock it back with one click.
-- **English or Chinese.** Switch language any time in Settings.
-
-### Formats
-- **Standard Hold'em** (52 cards, 5–9 players) or **Short Deck 6+** (36 cards, 3–9 players; `A-6-7-8-9` is a straight and a flush beats a full house).
-- **Tournament** with deep stacks and blinds rising every 10 hands, or **Cash** with rebuys between hands.
-- **Squid Game** side mode: win a pot to earn a safe token; the last player without one pays every safe player `2×BB`.
-
-### At the table
-- **Run It Twice by vote.** When players are all-in with cards still to come, everyone involved votes. The board runs twice only if all agree.
-- **No spoilers.** Payouts, winner banners, and eliminations wait until the last card has finished flipping.
-- **See why you won.** At showdown the winning five cards light up, unused cards dim, and the hand name appears for each board.
-- **Readable at 360px.** Large dual boards, a high-contrast pot, and banners that never cover seats or buttons.
-- **Table comforts.** Pre-action buttons, a hand log with a net-zero session ledger, a hand-rankings cheat sheet, rabbit hunt, and synthesized sound with a mute toggle.
-- **Online extras.** A 25-second turn timer, show cards, and quick emotes, all limited to multiplayer so solo tables stay calm.
-
-### Learn as you go
-A built-in **Poker Academy** walks you through hand rankings, a short quiz, and three practice hands with a coach that explains each decision.
-
-## How it works
-
-**Zero backend.** Solo games run entirely in your browser. Multiplayer uses WebRTC peer-to-peer connections via [`trystero`](https://github.com/dmotz/trystero); public Nostr relays are used only to help peers find each other.
-
-**Host-authoritative.** The host holds the deck and full game state. Guests send actions; the host validates them and sends each player a snapshot with opponents' hole cards and the deck stripped out. If a guest drops mid-hand, an AI takes their seat so the game keeps going.
-
-**Clear connection errors.** If joining fails, SideHoldem tells you why (relay unreachable, room not found, peer connection blocked, or host disconnected) and offers a one-click retry.
-
-> Strict corporate firewalls and some VPNs block direct peer-to-peer traffic. If you can't connect, try turning the VPN off or switching to a network that allows UDP.
-
-**Pure engine.** `src/engine/` is plain TypeScript with no React, DOM, Chrome, or network imports. It handles side pots, short all-ins (TDA-style reopening rules), Short Deck rankings, and point conservation, and runs the same in Node, the browser, and tests.
-
-<details>
-<summary><b>Project layout</b></summary>
-
-```text
-side-holdem/
-├── docs/showcase.gif          # README demo
-├── public/
-│   ├── manifest.json          # MV3 manifest: sidePanel + storage only
-│   ├── background.js          # Opens the side panel; creates and focuses the pop-out window
-│   └── icons/
-└── src/
-    ├── engine/                # Pure TS rules engine, evaluator, side pots, AI
-    ├── network/               # WebRTC rooms and per-player state redaction
-    ├── store/                 # Zustand game store, P2P sync, timers
-    ├── i18n/                  # English and Chinese dictionaries
-    ├── lib/                   # Storage, pop-out window, hand-rank labels
-    ├── audio/                 # Web Audio sound synthesis
-    └── components/            # Lobby, table, cards, chips, academy, modals
+```bash
+orca plugin install orca-sideholdem
 ```
 
-</details>
+For local development from a cloned checkout:
+
+```bash
+npm install
+npm run build
+orca plugin dev load /path/to/orca-sideholdem
+```
+
+Open the **SideHoldem** panel (stacked-cards icon) in Orca's right sidebar and deal in.
+
+## Highlights
+
+- **Zero-Token & Zero-Network** — Pure sandboxed UI panel (`sandboxed-ui`) with no backend, no Node worker, and no external network requests. Runs locally in milliseconds.
+- **Dynamic Island Agent Status Capsule** — A floating frosted-glass capsule above the felt tracks workspace agents in real time without crowding the table:
+  - **Red** (pulsing dot + shimmer bar + live `MM:SS` timer): agent is actively working.
+  - **Amber**: agent is waiting for approval or blocked.
+  - **Green**: agent is done and ready for you.
+  - **Multi-Agent Dots & Popover**: compact colored dots show sibling agents at a glance; click the capsule to inspect every agent's task, status, and elapsed time.
+- **Adaptive Shark AI (Zero Cheating)** — Local TypeScript poker engine with strictly public information (bots never inspect hidden hole cards):
+  - **6 Distinct Seat Personas**: TAG, LAG, Calling Station, Nit, Balanced, and Aggressive.
+  - **20-Hand Rolling Opponent Modeling**: tracks public VPIP, PFR, shoves, and overbets, automatically widening call-down and trap ranges against shove-spam while decaying back to baseline if you tighten up.
+  - **GTO MDF Floor & Line Reading**: defends blinds at sound frequencies and reads multi-street bet coherence on dry vs. wet boards.
+- **Seamless Auto-Save (`storage:own`)** — Your table state, settings, and session ledger persist automatically via `window.orca.storage` (with `localStorage` fallback in browser preview), so switching back to review an agent's work never loses your hand. No turn timer will auto-fold you while you're away.
+- **Bilingual UI (English Default)** — Starts in English with an instant English / Chinese (`中文`) switcher in Settings, persisted across sessions.
+- **Full Solo Poker Formats** — Standard Hold'em (52 cards) and Short Deck 6+ (36 cards), Tournament (rising blinds) and Cash (rebuys), Squid Game side mode, Rabbit Hunt, showdown 5-card highlights, sound effects toggle, and a built-in Poker Academy tutorial.
+
+## Capabilities & Privacy
+
+SideHoldem requests only three minimal Orca capabilities:
+
+| Capability | Purpose |
+| --- | --- |
+| `storage:own` | Auto-save your solo table, settings, and language preference locally |
+| `workspace:read` | React to active workspace switches for the agent status capsule |
+| `agent:read` | Display live agent working / waiting / done states in the capsule |
+
+No network access, no filesystem access, no shell execution, no analytics, and no telemetry.
 
 ## Development
 
 **Requirements:** Node.js 18+ and npm.
 
-```bash
-git clone https://github.com/y0ungsavage/side-holdem.git
-cd side-holdem
-npm install
-npm run build      # outputs the extension to dist/
-```
-
-Load `dist/` with **Load unpacked**. After pulling changes, rebuild and click **Reload** on the extension card.
-
-| Command | What it does |
+| Command | Description |
 | --- | --- |
-| `npm run dev` | Vite dev server for UI work (storage falls back to `localStorage`) |
-| `npm run typecheck` | Strict TypeScript check |
-| `npm test` | Vitest suite: 281 tests across 27 files |
-| `npm run build` | Production build into `dist/` |
+| `npm run dev` | Local Vite dev server (falls back to `localStorage`) |
+| `npm run typecheck` | Strict TypeScript check (`tsc --noEmit`) |
+| `npm test` | Vitest unit & simulation test suite |
+| `npm run build` | Build production panel assets into `dist/` |
+| `orca plugin validate . --json` | Validate `orca-plugin.json` and bundle layout |
+| `orca plugin check . --json` | Run Orca plugin static checks |
+| `orca plugin release-entry . --json` | Generate the catalog release entry from committed `HEAD` |
 
-Chrome APIs such as `chrome.sidePanel` and `chrome.windows` only work in a loaded extension, so test those from `dist/`.
-
-## Privacy
-
-No analytics, ads, cookies, content scripts, host permissions, or remote code. The game only handles your nickname and room code, so please don't use your real name as a nickname.
-
-## Contributing
-
-Issues and pull requests are welcome. A few ground rules:
-
-1. Keep `src/engine/` free of UI, DOM, Chrome, and network code.
-2. Don't add permissions, remote scripts, or tracking.
-3. Run `npm run typecheck` and `npm test` before opening a PR.
-
-There's no LICENSE file yet, so please open an issue before redistributing or using the project commercially.
+> **Architecture rule:** Keep `src/engine/` 100% pure TypeScript with zero React, DOM, Orca, or network imports.
 
 ---
 
-<p align="center"><sub>SideHoldem is a play-money game made for fun and learning. Please don't use it for real-money gambling.</sub></p>
+<p align="center"><sub>SideHoldem is a play-money game built for fun while waiting on AI agents.</sub></p>
