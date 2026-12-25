@@ -2,6 +2,7 @@ import { createDeck, getRanksForVariant, rankToValue, SUITS } from './deck';
 import { estimatePreflopStrength, evaluateBestHand, evaluateCardsFast } from './evaluator';
 import { getLegalActions, isSquidAlivePlayer } from './game';
 import type {
+  AiDifficulty,
   BotStyle,
   Card,
   GameState,
@@ -16,14 +17,40 @@ import type {
 export { LEGENDARY_BOT_PROFILES } from './botProfiles';
 
 type SeatPosition = 'early' | 'middle' | 'late' | 'sb' | 'bb';
+type GranularPosition = 'utg' | 'mp' | 'co' | 'btn' | 'sb' | 'bb';
+
+type PairTier =
+  | 'overpair'
+  | 'top-good'
+  | 'top-weak'
+  | 'second'
+  | 'under-or-low'
+  | 'board-only'
+  | 'none';
 
 interface DrawTextureInfo {
   hasFlushDraw: boolean;
   hasNutFlushDraw: boolean;
   hasOesd: boolean;
   hasGutshot: boolean;
+  hasComboDraw: boolean;
+  hasOvercards: boolean;
+  hasRiverBlocker: boolean;
   isWetBoard: boolean;
   isDryBoard: boolean;
+  isMonotone: boolean;
+  isFourFlush: boolean;
+  isPairedBoard: boolean;
+  isFourStraight: boolean;
+}
+
+interface PostflopHandAnalysis {
+  handName: string;
+  pairTier: PairTier;
+  isMonster: boolean;
+  isNutted: boolean;
+  isMediumShowdown: boolean;
+  texture: DrawTextureInfo;
 }
 
 interface PersonaTuning {
@@ -35,39 +62,150 @@ interface PersonaTuning {
   slowplayMonsterRate: number;
   callMarginOffset: number;
   sizingScale: number;
+  aggressionFactor: number;
 }
+
+interface DifficultyProfile {
+  preflopTightnessDelta: number;
+  positionWeight: number;
+  shortStackBBThreshold: number;
+  threeBetScale: number;
+  cbetScale: number;
+  semiBluffScale: number;
+  riverBluffScale: number;
+  callMarginDelta: number;
+  potControlWeight: number;
+  textureAwareness: number;
+  mcRollouts: number;
+}
+
+export const AI_DIFFICULTIES: readonly AiDifficulty[] = ['casual', 'regular', 'shark'] as const;
+
+export function normalizeAiDifficulty(raw: unknown): AiDifficulty {
+  if (raw === 'casual' || raw === 'shark') return raw;
+  return 'regular';
+}
+
+const DIFFICULTY_PROFILES: Record<AiDifficulty, DifficultyProfile> = {
+  casual: {
+    preflopTightnessDelta: -0.06,
+    positionWeight: 0.45,
+    shortStackBBThreshold: 8,
+    threeBetScale: 0.4,
+    cbetScale: 0.65,
+    semiBluffScale: 0.35,
+    riverBluffScale: 0.25,
+    callMarginDelta: -0.045,
+    potControlWeight: 0.3,
+    textureAwareness: 0.4,
+    mcRollouts: 64,
+  },
+  regular: {
+    preflopTightnessDelta: 0,
+    positionWeight: 0.85,
+    shortStackBBThreshold: 12,
+    threeBetScale: 0.85,
+    cbetScale: 0.95,
+    semiBluffScale: 0.85,
+    riverBluffScale: 0.75,
+    callMarginDelta: 0,
+    potControlWeight: 0.75,
+    textureAwareness: 0.85,
+    mcRollouts: 108,
+  },
+  shark: {
+    preflopTightnessDelta: 0.015,
+    positionWeight: 1.15,
+    shortStackBBThreshold: 15,
+    threeBetScale: 1.15,
+    cbetScale: 1.05,
+    semiBluffScale: 1.1,
+    riverBluffScale: 1.1,
+    callMarginDelta: 0.012,
+    potControlWeight: 1,
+    textureAwareness: 1.15,
+    mcRollouts: 144,
+  },
+};
 
 const PERSONA_CONFIG: Record<BotStyle, PersonaTuning> = {
   'tight-aggressive': {
-    preflopTightness: 0.03,
-    threeBetBluffRate: 0.12,
-    cbetFreq: 0.72,
-    semiBluffFreq: 0.42,
-    riverBluffFreq: 0.1,
+    preflopTightness: 0.035,
+    threeBetBluffRate: 0.14,
+    cbetFreq: 0.74,
+    semiBluffFreq: 0.44,
+    riverBluffFreq: 0.11,
     slowplayMonsterRate: 0.08,
     callMarginOffset: 0.02,
     sizingScale: 1.08,
+    aggressionFactor: 1.1,
   },
-  // Upgraded from naive loose-passive to tricky-calling / slowplay Shark
-  'loose-passive': {
-    preflopTightness: -0.03,
-    threeBetBluffRate: 0.08,
-    cbetFreq: 0.56,
-    semiBluffFreq: 0.28,
-    riverBluffFreq: 0.07,
+  'loose-aggressive': {
+    preflopTightness: -0.055,
+    threeBetBluffRate: 0.28,
+    cbetFreq: 0.8,
+    semiBluffFreq: 0.62,
+    riverBluffFreq: 0.22,
+    slowplayMonsterRate: 0.12,
+    callMarginOffset: -0.015,
+    sizingScale: 1.12,
+    aggressionFactor: 1.25,
+  },
+  'calling-station': {
+    preflopTightness: -0.045,
+    threeBetBluffRate: 0.05,
+    cbetFreq: 0.46,
+    semiBluffFreq: 0.2,
+    riverBluffFreq: 0.05,
     slowplayMonsterRate: 0.34,
-    callMarginOffset: -0.02,
-    sizingScale: 0.94,
+    callMarginOffset: -0.05,
+    sizingScale: 0.9,
+    aggressionFactor: 0.72,
+  },
+  nit: {
+    preflopTightness: 0.075,
+    threeBetBluffRate: 0.04,
+    cbetFreq: 0.54,
+    semiBluffFreq: 0.22,
+    riverBluffFreq: 0.04,
+    slowplayMonsterRate: 0.1,
+    callMarginOffset: 0.045,
+    sizingScale: 1.0,
+    aggressionFactor: 0.85,
   },
   balanced: {
     preflopTightness: 0,
     threeBetBluffRate: 0.18,
     cbetFreq: 0.68,
     semiBluffFreq: 0.48,
-    riverBluffFreq: 0.14,
-    slowplayMonsterRate: 0.16,
+    riverBluffFreq: 0.15,
+    slowplayMonsterRate: 0.15,
     callMarginOffset: 0,
     sizingScale: 1,
+    aggressionFactor: 1,
+  },
+  aggressive: {
+    preflopTightness: -0.03,
+    threeBetBluffRate: 0.24,
+    cbetFreq: 0.82,
+    semiBluffFreq: 0.58,
+    riverBluffFreq: 0.2,
+    slowplayMonsterRate: 0.06,
+    callMarginOffset: 0.005,
+    sizingScale: 1.15,
+    aggressionFactor: 1.22,
+  },
+  // Backward-compatible legacy style mapped to tricky calling archetype
+  'loose-passive': {
+    preflopTightness: -0.035,
+    threeBetBluffRate: 0.07,
+    cbetFreq: 0.52,
+    semiBluffFreq: 0.25,
+    riverBluffFreq: 0.06,
+    slowplayMonsterRate: 0.32,
+    callMarginOffset: -0.035,
+    sizingScale: 0.92,
+    aggressionFactor: 0.78,
   },
 };
 
@@ -91,30 +229,47 @@ function getSquidAwareness(state: GameState, player: PlayerState): SquidAwarenes
   return { desperateZeroSquid: false, safeVsDesperate: true };
 }
 
-function getEffectiveTuning(base: PersonaTuning, squid: SquidAwareness): PersonaTuning {
+function getEffectiveTuning(
+  base: PersonaTuning,
+  difficulty: DifficultyProfile,
+  squid: SquidAwareness
+): PersonaTuning {
+  const scaled: PersonaTuning = {
+    preflopTightness: base.preflopTightness + difficulty.preflopTightnessDelta,
+    threeBetBluffRate: Math.max(0.01, Math.min(0.42, base.threeBetBluffRate * difficulty.threeBetScale)),
+    cbetFreq: Math.max(0.25, Math.min(0.9, base.cbetFreq * difficulty.cbetScale)),
+    semiBluffFreq: Math.max(0.08, Math.min(0.8, base.semiBluffFreq * difficulty.semiBluffScale)),
+    riverBluffFreq: Math.max(0.02, Math.min(0.32, base.riverBluffFreq * difficulty.riverBluffScale)),
+    slowplayMonsterRate: base.slowplayMonsterRate,
+    callMarginOffset: base.callMarginOffset + difficulty.callMarginDelta,
+    sizingScale: base.sizingScale,
+    aggressionFactor: base.aggressionFactor,
+  };
+
   if (squid.desperateZeroSquid) {
     return {
-      ...base,
-      preflopTightness: base.preflopTightness - 0.06,
-      threeBetBluffRate: Math.min(0.45, base.threeBetBluffRate + 0.12),
-      cbetFreq: Math.min(0.92, base.cbetFreq + 0.14),
-      semiBluffFreq: Math.min(0.85, base.semiBluffFreq + 0.14),
-      riverBluffFreq: Math.min(0.32, base.riverBluffFreq + 0.08),
+      ...scaled,
+      preflopTightness: scaled.preflopTightness - 0.06,
+      threeBetBluffRate: Math.min(0.45, scaled.threeBetBluffRate + 0.12),
+      cbetFreq: Math.min(0.92, scaled.cbetFreq + 0.14),
+      semiBluffFreq: Math.min(0.85, scaled.semiBluffFreq + 0.14),
+      riverBluffFreq: Math.min(0.34, scaled.riverBluffFreq + 0.08),
     };
   }
   if (squid.safeVsDesperate) {
     return {
-      ...base,
-      threeBetBluffRate: base.threeBetBluffRate * 0.45,
-      cbetFreq: base.cbetFreq * 0.85,
-      semiBluffFreq: base.semiBluffFreq * 0.75,
-      riverBluffFreq: base.riverBluffFreq * 0.35,
+      ...scaled,
+      threeBetBluffRate: scaled.threeBetBluffRate * 0.45,
+      cbetFreq: scaled.cbetFreq * 0.85,
+      semiBluffFreq: scaled.semiBluffFreq * 0.75,
+      riverBluffFreq: scaled.riverBluffFreq * 0.35,
     };
   }
-  return base;
+  return scaled;
 }
 
 function clampAmount(amount: number, min: number, max: number, step: number): number {
+  if (!Number.isFinite(amount)) return min;
   if (min >= max) return min;
   const safeStep = Math.max(1, step);
   const rounded = Math.round(amount / safeStep) * safeStep;
@@ -164,7 +319,15 @@ function makeRaiseAction(
 
 function ensureLegalAction(action: PlayerActionInput, legal: LegalActions): PlayerActionInput {
   if (legal.allowedActions.includes(action.type)) {
-    return action;
+    if (action.type === 'bet' && legal.canBet) {
+      const amt = clampAmount(action.amount ?? legal.minBet, legal.minBet, legal.maxBet, 1);
+      return { type: 'bet', amount: amt };
+    }
+    if (action.type === 'raise' && legal.canRaise) {
+      const amt = clampAmount(action.amount ?? legal.minRaiseTo, legal.minRaiseTo, legal.maxRaiseTo, 1);
+      return { type: 'raise', amount: amt };
+    }
+    return { type: action.type };
   }
   if (legal.canCheck) return { type: 'check' };
   if (legal.canCall) return { type: 'call' };
@@ -179,121 +342,66 @@ function ensureLegalAction(action: PlayerActionInput, legal: LegalActions): Play
 export function getBotThinkingDelayMs(style: BotStyle = 'balanced', rng: Rng = Math.random): number {
   const ranges: Record<BotStyle, [number, number]> = {
     'tight-aggressive': [600, 1100],
-    balanced: [750, 1300],
+    'loose-aggressive': [600, 1050],
+    aggressive: [600, 1050],
+    balanced: [700, 1250],
+    nit: [800, 1350],
+    'calling-station': [750, 1350],
     'loose-passive': [800, 1400],
   };
-  const [minMs, maxMs] = ranges[style];
+  const [minMs, maxMs] = ranges[style] ?? ranges.balanced;
   const raw = minMs + rng() * (maxMs - minMs);
   return Math.max(600, Math.min(1400, Math.round(raw)));
 }
 
-function getSeatPosition(state: GameState, player: PlayerState): SeatPosition {
+function getGranularPosition(state: GameState, player: PlayerState): GranularPosition {
   if (player.isBigBlind) return 'bb';
   if (player.isSmallBlind) {
     const contenders = state.players.filter((p) => p.status === 'active' || p.status === 'all_in');
-    return contenders.length === 2 ? 'late' : 'sb';
+    return contenders.length === 2 ? 'btn' : 'sb';
   }
+  if (player.isDealer) return 'btn';
 
   const ordered = state.players
     .filter((p) => p.status === 'active' || p.status === 'all_in')
     .sort((a, b) => {
-      const da = (a.seatIndex - state.dealerSeatIndex - 1 + state.config.maxPlayers * 2) % state.config.maxPlayers;
-      const db = (b.seatIndex - state.dealerSeatIndex - 1 + state.config.maxPlayers * 2) % state.config.maxPlayers;
+      const da =
+        (a.seatIndex - state.dealerSeatIndex - 1 + state.config.maxPlayers * 2) %
+        state.config.maxPlayers;
+      const db =
+        (b.seatIndex - state.dealerSeatIndex - 1 + state.config.maxPlayers * 2) %
+        state.config.maxPlayers;
       return da - db;
     });
 
-  // In non-HU games: [0]=SB, [1]=BB, [2..n-3]=early/middle, [n-2]=CO, [n-1]=BTN
   const idx = ordered.findIndex((p) => p.id === player.id);
   const n = ordered.length;
-  if (idx === -1) return 'middle';
-  if (idx >= n - 2) return 'late';
-  if (idx <= 2 || (n >= 7 && idx === 3)) return 'early';
-  return 'middle';
+  if (idx === -1) return 'mp';
+  if (idx === n - 1) return 'btn';
+  if (idx === n - 2) return 'co';
+  if (idx <= 2 || (n >= 7 && idx === 3)) return 'utg';
+  return 'mp';
 }
 
-function analyzeDrawsAndTexture(
-  holeCards: readonly [Card, Card],
-  communityCards: readonly Card[],
-  variant: GameVariant
-): DrawTextureInfo {
-  const allCards = [...holeCards, ...communityCards];
-  const suitCounts: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
-  for (const c of allCards) {
-    suitCounts[c.suit]++;
-  }
+function toSeatPosition(pos: GranularPosition): SeatPosition {
+  if (pos === 'utg') return 'early';
+  if (pos === 'mp') return 'middle';
+  if (pos === 'co' || pos === 'btn') return 'late';
+  return pos;
+}
 
-  let hasFlushDraw = false;
-  let hasNutFlushDraw = false;
-  if (communityCards.length < 5) {
-    for (const suit of SUITS) {
-      if (suitCounts[suit] === 4 && holeCards.some((h) => h.suit === suit)) {
-        hasFlushDraw = true;
-        if (holeCards.some((h) => h.suit === suit && h.rank === 'A')) {
-          hasNutFlushDraw = true;
-        }
+function getEffectiveStack(state: GameState, player: PlayerState): number {
+  let maxOppStack = 0;
+  for (const p of state.players) {
+    if (p.id === player.id) continue;
+    if (p.status === 'active' || p.status === 'all_in') {
+      if (p.stack > maxOppStack) {
+        maxOppStack = p.stack;
       }
     }
   }
-
-  // Exact straight-draw out detection using variant's valid ranks
-  let hasOesd = false;
-  let hasGutshot = false;
-  if (communityCards.length < 5) {
-    const usedKeys = new Set(allCards.map((c) => `${c.rank}:${c.suit}`));
-    const validRanks = getRanksForVariant(variant);
-    let completingRanks = 0;
-
-    const currentVals = new Set(allCards.map((c) => rankToValue(c.rank)));
-    const hasStraightAlready = hasStraightInValues(currentVals, variant);
-
-    if (!hasStraightAlready) {
-      for (const r of validRanks) {
-        // Only count if at least one card of rank r remains unseen
-        const hasUnused = SUITS.some(
-          (s) => !usedKeys.has(`${r}:${s}`)
-        );
-        if (!hasUnused) continue;
-        const testVals = new Set(currentVals);
-        testVals.add(rankToValue(r));
-        if (hasStraightInValues(testVals, variant)) {
-          completingRanks++;
-        }
-      }
-      if (completingRanks >= 2) {
-        hasOesd = true;
-      } else if (completingRanks === 1) {
-        hasGutshot = true;
-      }
-    }
-  }
-
-  // Board texture
-  const boardSuits: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
-  const boardRankSet = new Set<number>();
-  for (const c of communityCards) {
-    boardSuits[c.suit]++;
-    boardRankSet.add(rankToValue(c.rank));
-  }
-  const maxBoardSuit = Math.max(boardSuits.spades, boardSuits.hearts, boardSuits.diamonds, boardSuits.clubs);
-  const boardHasPair = boardRankSet.size < communityCards.length;
-  const boardVals = Array.from(boardRankSet).sort((a, b) => a - b);
-  let closeBoardCards = 0;
-  for (let i = 1; i < boardVals.length; i++) {
-    if (boardVals[i] - boardVals[i - 1] <= 2) {
-      closeBoardCards++;
-    }
-  }
-  const isWetBoard = maxBoardSuit >= 3 || (maxBoardSuit >= 2 && closeBoardCards >= 1) || closeBoardCards >= 2;
-  const isDryBoard = !isWetBoard && (boardHasPair || closeBoardCards === 0);
-
-  return {
-    hasFlushDraw,
-    hasNutFlushDraw,
-    hasOesd,
-    hasGutshot,
-    isWetBoard,
-    isDryBoard,
-  };
+  if (maxOppStack <= 0) return player.stack;
+  return Math.min(player.stack, maxOppStack);
 }
 
 function hasStraightInValues(values: ReadonlySet<number>, variant: GameVariant): boolean {
@@ -327,6 +435,222 @@ function hasStraightInValues(values: ReadonlySet<number>, variant: GameVariant):
   );
 }
 
+function analyzeDrawsAndTexture(
+  holeCards: readonly [Card, Card],
+  communityCards: readonly Card[],
+  variant: GameVariant
+): DrawTextureInfo {
+  const allCards = [...holeCards, ...communityCards];
+  const suitCounts: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  for (const c of allCards) {
+    suitCounts[c.suit]++;
+  }
+
+  let hasFlushDraw = false;
+  let hasNutFlushDraw = false;
+  if (communityCards.length < 5) {
+    for (const suit of SUITS) {
+      if (suitCounts[suit] === 4 && holeCards.some((h) => h.suit === suit)) {
+        hasFlushDraw = true;
+        if (holeCards.some((h) => h.suit === suit && h.rank === 'A')) {
+          hasNutFlushDraw = true;
+        }
+      }
+    }
+  }
+
+  let hasOesd = false;
+  let hasGutshot = false;
+  if (communityCards.length < 5) {
+    const usedKeys = new Set(allCards.map((c) => `${c.rank}:${c.suit}`));
+    const validRanks = getRanksForVariant(variant);
+    let completingRanks = 0;
+
+    const currentVals = new Set(allCards.map((c) => rankToValue(c.rank)));
+    const hasStraightAlready = hasStraightInValues(currentVals, variant);
+
+    if (!hasStraightAlready) {
+      for (const r of validRanks) {
+        const hasUnused = SUITS.some((s) => !usedKeys.has(`${r}:${s}`));
+        if (!hasUnused) continue;
+        const testVals = new Set(currentVals);
+        testVals.add(rankToValue(r));
+        if (hasStraightInValues(testVals, variant)) {
+          completingRanks++;
+        }
+      }
+      if (completingRanks >= 2) {
+        hasOesd = true;
+      } else if (completingRanks === 1) {
+        hasGutshot = true;
+      }
+    }
+  }
+
+  // Board texture
+  const boardSuits: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  const boardRankSet = new Set<number>();
+  for (const c of communityCards) {
+    boardSuits[c.suit]++;
+    boardRankSet.add(rankToValue(c.rank));
+  }
+  const maxBoardSuit = Math.max(
+    boardSuits.spades,
+    boardSuits.hearts,
+    boardSuits.diamonds,
+    boardSuits.clubs
+  );
+  const isMonotone = maxBoardSuit >= 3;
+  const isFourFlush = maxBoardSuit >= 4;
+  const isPairedBoard = boardRankSet.size < communityCards.length;
+  const boardVals = Array.from(boardRankSet).sort((a, b) => a - b);
+
+  let closeBoardCards = 0;
+  for (let i = 1; i < boardVals.length; i++) {
+    if (boardVals[i] - boardVals[i - 1] <= 2) {
+      closeBoardCards++;
+    }
+  }
+
+  // Detect 4-to-a-straight on board (any single rank completes a straight using 4 board cards)
+  let isFourStraight = false;
+  if (communityCards.length >= 4 && !hasStraightInValues(boardRankSet, variant)) {
+    const validRanks = getRanksForVariant(variant);
+    let boardCompleters = 0;
+    for (const r of validRanks) {
+      const test = new Set(boardRankSet);
+      test.add(rankToValue(r));
+      if (hasStraightInValues(test, variant)) {
+        boardCompleters++;
+      }
+    }
+    if (boardCompleters >= 2) {
+      isFourStraight = true;
+    }
+  }
+
+  const maxBoardRank = boardVals.length > 0 ? boardVals[boardVals.length - 1] : 0;
+  const h1Val = rankToValue(holeCards[0].rank);
+  const h2Val = rankToValue(holeCards[1].rank);
+  const hasOvercards =
+    communityCards.length < 5 && h1Val > maxBoardRank && h2Val > maxBoardRank;
+
+  // River blocker: holding Ace/King of a 3+ flush suit on board, or broadway blocker on straighty board
+  let hasRiverBlocker = false;
+  if (communityCards.length >= 5) {
+    for (const suit of SUITS) {
+      if (
+        boardSuits[suit] >= 3 &&
+        holeCards.some((h) => h.suit === suit && (h.rank === 'A' || h.rank === 'K'))
+      ) {
+        hasRiverBlocker = true;
+        break;
+      }
+    }
+    if (!hasRiverBlocker && isFourStraight && (h1Val >= 12 || h2Val >= 12)) {
+      hasRiverBlocker = true;
+    }
+  }
+
+  const isWetBoard =
+    isMonotone ||
+    isFourStraight ||
+    (maxBoardSuit >= 2 && closeBoardCards >= 1) ||
+    closeBoardCards >= 2;
+  const isDryBoard = !isWetBoard && (isPairedBoard || closeBoardCards === 0);
+
+  return {
+    hasFlushDraw,
+    hasNutFlushDraw,
+    hasOesd,
+    hasGutshot,
+    hasComboDraw: hasFlushDraw && (hasOesd || hasGutshot),
+    hasOvercards,
+    hasRiverBlocker,
+    isWetBoard,
+    isDryBoard,
+    isMonotone,
+    isFourFlush,
+    isPairedBoard,
+    isFourStraight,
+  };
+}
+
+function analyzePostflopHand(
+  holeCards: readonly [Card, Card],
+  communityCards: readonly Card[],
+  variant: GameVariant
+): PostflopHandAnalysis {
+  const texture = analyzeDrawsAndTexture(holeCards, communityCards, variant);
+  const evaluated = evaluateBestHand(holeCards, communityCards, variant);
+  const handName = evaluated.handName;
+
+  const boardVals = communityCards.map((c) => rankToValue(c.rank)).sort((a, b) => b - a);
+  const maxBoardVal = boardVals[0] ?? 0;
+  const secondBoardVal = boardVals[1] ?? 0;
+  const h1 = rankToValue(holeCards[0].rank);
+  const h2 = rankToValue(holeCards[1].rank);
+
+  let pairTier: PairTier = 'none';
+  if (handName === 'Pair') {
+    if (h1 === h2) {
+      if (h1 > maxBoardVal) pairTier = 'overpair';
+      else if (h1 > secondBoardVal) pairTier = 'second';
+      else pairTier = 'under-or-low';
+    } else {
+      const h1Paired = boardVals.includes(h1);
+      const h2Paired = boardVals.includes(h2);
+      if (h1Paired || h2Paired) {
+        const pairedRank = Math.max(h1Paired ? h1 : 0, h2Paired ? h2 : 0);
+        const kicker = h1Paired && !h2Paired ? h2 : h2Paired && !h1Paired ? h1 : Math.min(h1, h2);
+        if (pairedRank === maxBoardVal) {
+          pairTier = kicker >= 11 ? 'top-good' : 'top-weak';
+        } else if (pairedRank === secondBoardVal) {
+          pairTier = 'second';
+        } else {
+          pairTier = 'under-or-low';
+        }
+      } else {
+        pairTier = 'board-only';
+      }
+    }
+  }
+
+  const isNutted =
+    handName === 'Royal Flush' ||
+    handName === 'Straight Flush' ||
+    handName === 'Four of a Kind' ||
+    (handName === 'Full House' && variant === 'standard') ||
+    (handName === 'Flush' &&
+      (variant === 'short_deck' ||
+        (!texture.isPairedBoard &&
+          holeCards.some((c) => c.rank === 'A' && c.suit === evaluated.bestFiveCards[0]?.suit))));
+
+  const isMonster =
+    isNutted ||
+    handName === 'Full House' ||
+    handName === 'Flush' ||
+    handName === 'Straight' ||
+    handName === 'Three of a Kind' ||
+    (handName === 'Two Pair' && !texture.isFourFlush && !texture.isFourStraight);
+
+  const isMediumShowdown =
+    !isMonster &&
+    (pairTier === 'top-weak' ||
+      pairTier === 'second' ||
+      (pairTier === 'top-good' && (texture.isFourFlush || texture.isFourStraight)) ||
+      (handName === 'Two Pair' && (texture.isFourFlush || texture.isFourStraight)));
+
+  return {
+    handName,
+    pairTier,
+    isMonster,
+    isNutted,
+    isMediumShowdown,
+    texture,
+  };
+}
+
 /**
  * Fast Monte Carlo equity estimator using only public board cards and the bot's own hole cards.
  * Never accesses opponents' hole cards or state.deck.
@@ -349,9 +673,12 @@ function estimateMonteCarloEquity(
 
   const remaining = fullDeck.filter((c) => !knownKeys.has(`${c.rank}:${c.suit}`));
   const boardNeed = Math.max(0, 5 - communityCards.length);
-  const oppCount = Math.max(1, Math.min(numOpponents, Math.floor((remaining.length - boardNeed) / 2)));
+  const oppCount = Math.max(
+    1,
+    Math.min(numOpponents, Math.floor((remaining.length - boardNeed) / 2))
+  );
   const sampleCount = boardNeed + oppCount * 2;
-  const rollouts = rolloutsOverride ?? (oppCount <= 2 ? 200 : 160);
+  const rollouts = rolloutsOverride ?? (oppCount <= 2 ? 130 : 100);
 
   const heroHand: Card[] = [holeCards[0], holeCards[1], ...communityCards];
   const oppHand: Card[] = new Array(7);
@@ -359,14 +686,12 @@ function estimateMonteCarloEquity(
     oppHand[2 + i] = communityCards[i];
   }
 
-  const fixedHeroScore =
-    boardNeed === 0 ? evaluateCardsFast(heroHand, variant) : 0;
+  const fixedHeroScore = boardNeed === 0 ? evaluateCardsFast(heroHand, variant) : 0;
 
   let equitySum = 0;
   const n = remaining.length;
 
   for (let r = 0; r < rollouts; r++) {
-    // Partial Fisher-Yates for sampleCount cards
     for (let i = 0; i < sampleCount; i++) {
       const j = i + Math.floor(rng() * (n - i));
       const tmp = remaining[i];
@@ -411,34 +736,50 @@ function decidePreflopAction(
   player: PlayerState,
   legal: LegalActions,
   tuning: PersonaTuning,
+  difficulty: DifficultyProfile,
   squid: SquidAwareness,
   rng: Rng
 ): PlayerActionInput {
   const variant: GameVariant = state.config.variant ?? 'standard';
   const bb = state.config.bigBlind;
   const totalPot = Math.max(bb, state.pots.reduce((sum, pot) => sum + pot.amount, 0));
-  const position = getSeatPosition(state, player);
+  const pos = getGranularPosition(state, player);
   const strength = estimatePreflopStrength(player.holeCards!, variant);
   const totalStack = player.stack + player.currentBet;
-  const stackBB = totalStack / bb;
+  const effectiveStack = getEffectiveStack(state, player) + player.currentBet;
+  const stackBB = effectiveStack / bb;
   const toCall = legal.canCall ? legal.callAmount : 0;
   const potOdds = toCall > 0 ? toCall / (totalPot + toCall) : 0;
 
-  const posBonusMap: Record<SeatPosition, number> = {
-    early: -0.05,
-    middle: 0,
-    late: 0.07,
-    sb: 0.03,
-    bb: 0.02,
+  const basePosBonus: Record<GranularPosition, number> = {
+    utg: -0.065,
+    mp: -0.015,
+    co: 0.045,
+    btn: 0.085,
+    sb: 0.035,
+    bb: 0.025,
   };
-  const posAdjusted = Math.max(0, Math.min(1, strength + posBonusMap[position] - tuning.preflopTightness));
+  const posBonus = basePosBonus[pos] * difficulty.positionWeight;
+  const posAdjusted = Math.max(0, Math.min(1, strength + posBonus - tuning.preflopTightness));
 
-  // Short-stack Push/Fold strategy (<= 11 BB)
-  if (stackBB <= 11) {
+  // Short-stack Push/Fold strategy (up to <15 BB on Shark, <12 BB Regular, <8 BB Casual)
+  if (stackBB <= difficulty.shortStackBBThreshold) {
     const facingRaise = state.currentHighestBet > bb;
     if (!facingRaise) {
-      const shoveThreshold = position === 'late' || position === 'sb' ? 0.5 : 0.6;
-      if (posAdjusted >= shoveThreshold && legal.canAllIn) {
+      const baseShoveByPos: Record<GranularPosition, number> = {
+        utg: 0.62,
+        mp: 0.56,
+        co: 0.49,
+        btn: 0.43,
+        sb: 0.45,
+        bb: 0.55,
+      };
+      // Tighter at 14 BB, wider at 5 BB
+      const depthAdjust = Math.max(-0.06, Math.min(0.05, (stackBB - 10) * 0.01));
+      const shoveThreshold =
+        baseShoveByPos[pos] + depthAdjust + tuning.preflopTightness * 0.8 - (squid.desperateZeroSquid ? 0.04 : 0);
+
+      if (strength >= shoveThreshold && legal.canAllIn) {
         return { type: 'all_in' };
       }
       if (legal.canCheck) return { type: 'check' };
@@ -447,19 +788,22 @@ function decidePreflopAction(
       }
       return { type: 'fold' };
     } else {
-      const callAllInThreshold = Math.min(0.8, 0.58 + Math.max(0, (state.currentHighestBet / bb - 2) * 0.025));
+      const raiseBB = state.currentHighestBet / bb;
+      const callAllInThreshold = Math.min(
+        0.82,
+        0.56 + Math.max(0, (raiseBB - 2) * 0.022) + tuning.preflopTightness * 0.6
+      );
       if (posAdjusted >= callAllInThreshold) {
         if (legal.canAllIn) return { type: 'all_in' };
         if (legal.canCall) return { type: 'call' };
       }
-      if (legal.canCall && potOdds <= 0.25 && strength >= 0.46) {
+      if (legal.canCall && potOdds <= 0.26 && strength >= 0.47) {
         return { type: 'call' };
       }
       return legal.canCheck ? { type: 'check' } : { type: 'fold' };
     }
   }
 
-  // Deep / Standard stack preflop logic
   const facingUnopened = state.currentHighestBet <= bb;
   const facingSingleOpen = state.currentHighestBet > bb && state.currentHighestBet <= bb * 4.5;
 
@@ -467,7 +811,7 @@ function decidePreflopAction(
   if (legal.canCheck) {
     if (posAdjusted >= 0.64 && legal.canRaise) {
       const limpers = Math.max(1, Math.round(totalPot / bb) - 1);
-      const target = Math.round((3 + limpers * 0.8) * bb * tuning.sizingScale);
+      const target = Math.round((3 + limpers * 0.85) * bb * tuning.sizingScale);
       return makeRaiseAction(legal, target, state.config.smallBlind, player.stack, player.currentBet);
     }
     return { type: 'check' };
@@ -475,18 +819,22 @@ function decidePreflopAction(
 
   // 2. Unopened or limped pot (facing 1 BB)
   if (facingUnopened) {
-    const openThresholdByPos: Record<SeatPosition, number> = {
-      early: 0.57,
-      middle: 0.50,
-      late: 0.42,
+    const openByPos: Record<GranularPosition, number> = {
+      utg: 0.6,
+      mp: 0.52,
+      co: 0.46,
+      btn: 0.4,
       sb: 0.44,
-      bb: 0.55,
+      bb: 0.54,
     };
-    const openThreshold = openThresholdByPos[position] + tuning.preflopTightness;
+    const neutralThreshold = 0.5;
+    const weightedPosThreshold =
+      neutralThreshold + (openByPos[pos] - neutralThreshold) * difficulty.positionWeight;
+    const openThreshold = weightedPosThreshold + tuning.preflopTightness;
 
     if (strength >= openThreshold && legal.canRaise) {
       const limpers = Math.max(0, Math.round((totalPot - 1.5 * bb) / bb));
-      const openMult = (position === 'sb' ? 3 : 2.5) + limpers;
+      const openMult = (pos === 'sb' ? 3 : pos === 'btn' ? 2.3 : 2.5) + limpers;
       const desired = Math.round(openMult * bb * tuning.sizingScale);
       return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
     }
@@ -495,20 +843,20 @@ function decidePreflopAction(
 
     // Complete SB with playable speculative hands when getting great odds
     if (
-      position === 'sb' &&
+      pos === 'sb' &&
       legal.canCall &&
-      strength >= 0.38 - tuning.callMarginOffset - squidCallBonus &&
+      strength >= 0.37 - tuning.callMarginOffset - squidCallBonus &&
       potOdds <= (squid.desperateZeroSquid ? 0.34 : 0.3)
     ) {
       return { type: 'call' };
     }
 
-    // Call a limp in late position with suited/connected speculative hands
+    // Call a limp in late/middle position with speculative hands
     if (
       legal.canCall &&
       toCall <= bb &&
       totalPot >= bb * 2.5 &&
-      posAdjusted >= 0.43 - tuning.callMarginOffset - squidCallBonus
+      posAdjusted >= 0.42 - tuning.callMarginOffset - squidCallBonus
     ) {
       return { type: 'call' };
     }
@@ -520,17 +868,30 @@ function decidePreflopAction(
   if (facingSingleOpen) {
     const value3BetThreshold = 0.77 + tuning.preflopTightness;
     const polarBluffCandidate =
-      position === 'late' && strength >= 0.55 && strength < 0.64 && rng() < tuning.threeBetBluffRate;
+      (pos === 'btn' || pos === 'co' || pos === 'bb') &&
+      strength >= 0.54 &&
+      strength < 0.64 &&
+      rng() < tuning.threeBetBluffRate;
 
     if ((strength >= value3BetThreshold || polarBluffCandidate) && legal.canRaise) {
-      const multiplier = position === 'late' ? 3 : 3.5;
+      const inPosition = pos === 'btn' || pos === 'co';
+      const multiplier = inPosition ? 3 : 3.5;
       const desired = Math.round(state.currentHighestBet * multiplier * tuning.sizingScale);
       return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
     }
 
-    const callThreshold = (position === 'bb' ? 0.49 : position === 'late' ? 0.51 : 0.58) + tuning.preflopTightness;
-    const affordable = toCall <= totalStack * 0.22;
-    if (strength >= callThreshold && affordable && potOdds <= 0.38) {
+    const callByPos: Record<GranularPosition, number> = {
+      utg: 0.6,
+      mp: 0.56,
+      co: 0.52,
+      btn: 0.48,
+      sb: 0.54,
+      bb: 0.45,
+    };
+    const callThreshold =
+      callByPos[pos] + tuning.preflopTightness + tuning.callMarginOffset * 0.5;
+    const affordable = toCall <= totalStack * 0.24;
+    if (strength >= callThreshold && affordable && potOdds <= 0.39) {
       if (legal.canCall) return { type: 'call' };
       if (legal.canAllIn) return { type: 'all_in' };
     }
@@ -539,18 +900,19 @@ function decidePreflopAction(
   }
 
   // 4. Facing a 3-bet+ (> 4.5 BB)
-  const fourBetThreshold = 0.87 + tuning.preflopTightness;
+  const facingHugeRaise = state.currentHighestBet >= bb * 12;
+  const fourBetThreshold = (facingHugeRaise ? 0.9 : 0.86) + tuning.preflopTightness;
   if (strength >= fourBetThreshold) {
-    if (legal.canRaise) {
-      const desired = Math.round(state.currentHighestBet * 2.4 * tuning.sizingScale);
+    if (legal.canRaise && (!facingHugeRaise || strength >= 0.92)) {
+      const desired = Math.round(state.currentHighestBet * 2.35 * tuning.sizingScale);
       return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
     }
-    if (legal.canAllIn) return { type: 'all_in' };
+    if (legal.canAllIn && (strength >= 0.9 || stackBB <= 35)) return { type: 'all_in' };
     if (legal.canCall) return { type: 'call' };
   }
 
-  const call3BetThreshold = (position === 'late' ? 0.67 : 0.72) + tuning.preflopTightness;
-  if (strength >= call3BetThreshold && potOdds <= 0.34 && toCall <= totalStack * 0.35) {
+  const call3BetThreshold = (pos === 'btn' || pos === 'co' ? 0.66 : 0.71) + tuning.preflopTightness;
+  if (strength >= call3BetThreshold && potOdds <= 0.35 && toCall <= totalStack * 0.36) {
     if (legal.canCall) return { type: 'call' };
     if (legal.canAllIn) return { type: 'all_in' };
   }
@@ -563,6 +925,7 @@ function decidePostflopAction(
   player: PlayerState,
   legal: LegalActions,
   tuning: PersonaTuning,
+  difficulty: DifficultyProfile,
   squid: SquidAwareness,
   rng: Rng,
   precomputedEquity?: number
@@ -572,7 +935,8 @@ function decidePostflopAction(
   const totalPot = Math.max(bb, state.pots.reduce((sum, pot) => sum + pot.amount, 0));
   const toCall = legal.canCall ? legal.callAmount : 0;
   const potOdds = toCall > 0 ? toCall / (totalPot + toCall) : 0;
-  const spr = player.stack / totalPot;
+  const effectiveStack = getEffectiveStack(state, player);
+  const spr = effectiveStack / totalPot;
 
   const opponents = state.players.filter(
     (p) => p.id !== player.id && (p.status === 'active' || p.status === 'all_in')
@@ -585,21 +949,45 @@ function decidePostflopAction(
       state.communityCards,
       opponents,
       variant,
-      rng
+      rng,
+      difficulty.mcRollouts
     );
-  const texture = analyzeDrawsAndTexture(player.holeCards!, state.communityCards, variant);
+
+  const analysis = analyzePostflopHand(player.holeCards!, state.communityCards, variant);
+  const { texture } = analysis;
   const isRiver = state.phase === 'river';
   const isFlop = state.phase === 'flop';
 
-  // Estimate draw equity buffer on flop/turn when facing a bet
+  // Implied-odds scaled draw equity buffer on flop/turn
   let drawBonus = 0;
   if (!isRiver) {
-    if (texture.hasFlushDraw) drawBonus += texture.hasNutFlushDraw ? 0.08 : 0.06;
-    if (texture.hasOesd) drawBonus += 0.06;
-    else if (texture.hasGutshot) drawBonus += 0.025;
+    if (texture.hasComboDraw) drawBonus += 0.12;
+    else {
+      if (texture.hasFlushDraw) drawBonus += texture.hasNutFlushDraw ? 0.085 : 0.065;
+      if (texture.hasOesd) drawBonus += 0.065;
+      else if (texture.hasGutshot) drawBonus += 0.028;
+    }
+    if (texture.hasOvercards && isFlop) {
+      drawBonus += 0.02;
+    }
+    // Deep SPR boosts implied odds slightly; very short SPR reduces them
+    const impliedScale = spr >= 4 ? 1.12 : spr <= 1.2 ? 0.72 : 1;
+    drawBonus *= impliedScale;
   }
 
-  // Has initiative if preflop aggressor (committed > 1 BB into flop) or aggressor on current street
+  // Texture danger adjustment for non-monster hands on scary boards (monotone/4-flush/4-straight)
+  let texturePenalty = 0;
+  if (!analysis.isMonster) {
+    if (texture.isFourFlush || texture.isFourStraight) {
+      texturePenalty += 0.09 * difficulty.textureAwareness;
+    } else if (texture.isMonotone && !texture.hasFlushDraw) {
+      texturePenalty += 0.05 * difficulty.textureAwareness;
+    }
+    if (analysis.pairTier === 'board-only' || analysis.pairTier === 'under-or-low') {
+      texturePenalty += 0.04 * difficulty.textureAwareness;
+    }
+  }
+
   const hasInitiative =
     state.lastAggressorId === player.id ||
     (isFlop && player.totalCommitted > bb) ||
@@ -608,100 +996,171 @@ function decidePostflopAction(
 
   // 1. Facing no bet (can check or bet)
   if (legal.canCheck) {
-    // Trap / slowplay monsters occasionally on dry flop/turn
-    if (!isRiver && equity >= 0.86 && texture.isDryBoard && rng() < tuning.slowplayMonsterRate) {
+    // Always value-bet nutted hands on the river (never check back the nuts)
+    if (isRiver && analysis.isNutted && legal.canBet) {
+      if (spr <= 1.35 && legal.canAllIn) {
+        return { type: 'all_in' };
+      }
+      const desired = Math.max(legal.minBet, totalPot * 0.72 * tuning.sizingScale);
+      return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
+    }
+
+    // Occasional slowplay/trap with monsters on dry flop/turn only
+    if (!isRiver && analysis.isMonster && equity >= 0.86 && texture.isDryBoard && rng() < tuning.slowplayMonsterRate) {
+      return { type: 'check' };
+    }
+
+    // Pot control with medium showdown hands on wet/dangerous boards (higher on Regular/Shark)
+    if (
+      analysis.isMediumShowdown &&
+      (texture.isWetBoard || isRiver) &&
+      !analysis.isMonster &&
+      rng() < 0.65 * difficulty.potControlWeight
+    ) {
       return { type: 'check' };
     }
 
     // Value bet strong made hands
     const baseValueThreshold = isRiver
-      ? opponents <= 1 ? 0.56 : 0.64
-      : opponents <= 1 ? 0.58 : 0.65;
+      ? opponents <= 1
+        ? 0.56
+        : 0.64
+      : opponents <= 1
+        ? 0.58
+        : 0.65;
     const valueBetThreshold = baseValueThreshold - (squid.desperateZeroSquid ? 0.04 : 0);
+    const effectiveValueEquity = Math.max(0, equity - texturePenalty * 0.6);
 
-    if (equity >= valueBetThreshold && legal.canBet) {
-      if (spr <= 1.25 && legal.canAllIn && equity >= 0.72) {
+    if ((effectiveValueEquity >= valueBetThreshold || analysis.isMonster) && legal.canBet) {
+      if (spr <= 1.25 && legal.canAllIn && (equity >= 0.72 || analysis.isMonster)) {
         return { type: 'all_in' };
       }
-      const potFraction = (texture.isWetBoard ? 0.68 : 0.54) * tuning.sizingScale;
-      const desired = Math.max(legal.minBet, totalPot * potFraction);
+      const baseFraction = isRiver
+        ? analysis.isMonster
+          ? 0.68
+          : 0.52
+        : texture.isWetBoard
+          ? 0.68
+          : 0.48;
+      const desired = Math.max(legal.minBet, totalPot * baseFraction * tuning.sizingScale);
       return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
     }
 
     // Continuation bet with initiative on favorable textures
     if (!isRiver && hasInitiative && legal.canBet) {
-      const cbetChance = texture.isDryBoard ? tuning.cbetFreq : tuning.cbetFreq * 0.72;
-      if (equity >= 0.42 || rng() < cbetChance) {
-        const desired = Math.max(legal.minBet, totalPot * (texture.isDryBoard ? 0.42 : 0.56));
+      const cbetChance = texture.isDryBoard ? tuning.cbetFreq : tuning.cbetFreq * 0.68;
+      if ((effectiveValueEquity >= 0.44 && !analysis.isMediumShowdown) || rng() < cbetChance) {
+        const cbetFraction = texture.isDryBoard ? 0.38 : 0.58;
+        const desired = Math.max(legal.minBet, totalPot * cbetFraction);
         return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
       }
     }
 
     // Semi-bluff strong draws on flop/turn
-    if (!isRiver && (texture.hasFlushDraw || texture.hasOesd) && legal.canBet) {
-      if (rng() < tuning.semiBluffFreq) {
+    if (!isRiver && (texture.hasComboDraw || texture.hasFlushDraw || texture.hasOesd) && legal.canBet) {
+      const drawAggBoost = texture.hasComboDraw ? 1.25 : 1;
+      if (rng() < Math.min(0.9, tuning.semiBluffFreq * drawAggBoost)) {
         const desired = Math.max(legal.minBet, totalPot * 0.58 * tuning.sizingScale);
         return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
       }
     }
 
-    // Balanced polarized river bluff when holding air (low showdown value)
-    if (isRiver && opponents <= 2 && equity < 0.24 && legal.canBet && rng() < tuning.riverBluffFreq) {
-      const desired = Math.max(legal.minBet, totalPot * 0.66 * tuning.sizingScale);
-      return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
+    // Polarized river bluff: prefer blocker / air hands with zero showdown value
+    if (isRiver && opponents <= 2 && equity < 0.25 && legal.canBet) {
+      const blockerBoost = texture.hasRiverBlocker ? 1.45 : 0.75;
+      if (rng() < Math.min(0.38, tuning.riverBluffFreq * blockerBoost)) {
+        const desired = Math.max(legal.minBet, totalPot * 0.68 * tuning.sizingScale);
+        return makeBetAction(legal, desired, state.config.smallBlind, player.stack);
+      }
     }
 
     return { type: 'check' };
   }
 
   // 2. Facing a bet (cannot check)
-  // Facing large bets (>= 65% pot) narrows villain's range toward polarized value/strong draws
-  const betToPotRatio = toCall / totalPot;
-  const rangeDiscount =
-    equity >= 0.74
-      ? 0
-      : betToPotRatio >= 0.9
-        ? 0.09
-        : betToPotRatio >= 0.55
-          ? 0.05
-          : 0.02;
-
-  const adjustedEquity = Math.max(0, equity - rangeDiscount);
-  const scaledDrawBonus = betToPotRatio >= 1.1 ? drawBonus * 0.4 : drawBonus;
-  const squidCallDiscount = squid.desperateZeroSquid ? 0.05 : 0;
-  const requiredEquity = potOdds + 0.03 + tuning.callMarginOffset - squidCallDiscount;
-
-  // Hard fold on trash facing meaningful bets
-  if (adjustedEquity + scaledDrawBonus < requiredEquity) {
-    if (legal.canFold) return { type: 'fold' };
-  }
-
-  // Value raise strong hands
-  const valueRaiseThreshold = isRiver ? 0.8 : 0.75;
-  if (equity >= valueRaiseThreshold && legal.canRaise) {
-    const slowplay = !isRiver && equity >= 0.86 && texture.isDryBoard && rng() < tuning.slowplayMonsterRate;
-    if (!slowplay) {
+  // Never fold nutted hands facing any bet
+  if (analysis.isNutted) {
+    if (legal.canRaise) {
       if (spr <= 1.5 && legal.canAllIn) {
         return { type: 'all_in' };
       }
       const desired =
         state.currentHighestBet +
-        Math.max(state.minRaiseIncrement, (totalPot + toCall) * 0.58 * tuning.sizingScale);
+        Math.max(state.minRaiseIncrement, (totalPot + toCall) * 0.65 * tuning.sizingScale);
+      return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
+    }
+    if (legal.canAllIn && spr <= 1.5) return { type: 'all_in' };
+    if (legal.canCall) return { type: 'call' };
+  }
+
+  const betToPotRatio = toCall / totalPot;
+  const facingReRaise = player.currentBet > 0 && state.currentHighestBet > player.currentBet;
+
+  // Facing large bets (>= 60% pot) or a re-raise narrows villain's range toward polarized value
+  const rangeDiscount =
+    analysis.isMonster || equity >= 0.76
+      ? 0
+      : facingReRaise
+        ? 0.11
+        : betToPotRatio >= 0.95
+          ? 0.095
+          : betToPotRatio >= 0.55
+            ? 0.05
+            : 0.02;
+
+  const adjustedEquity = Math.max(0, equity - rangeDiscount - texturePenalty);
+  // Huge overbets cut draw implied odds sharply so AI does not chase weak draws into overbets
+  const scaledDrawBonus =
+    betToPotRatio >= 1.2
+      ? drawBonus * 0.25
+      : betToPotRatio >= 0.85
+        ? drawBonus * 0.65
+        : drawBonus;
+  const squidCallDiscount = squid.desperateZeroSquid ? 0.05 : 0;
+  const requiredEquity = potOdds + 0.025 + tuning.callMarginOffset - squidCallDiscount;
+
+  // Fold when equity + draw potential fails pot-odds threshold
+  if (adjustedEquity + scaledDrawBonus < requiredEquity) {
+    if (legal.canFold) return { type: 'fold' };
+  }
+
+  // Value raise strong hands (avoid min-click raise loops when already facing a re-raise)
+  const valueRaiseThreshold = isRiver ? 0.8 : 0.76;
+  const canValueRaise =
+    legal.canRaise &&
+    (!facingReRaise || analysis.isMonster || equity >= 0.86) &&
+    (equity >= valueRaiseThreshold || (analysis.isMonster && equity >= 0.72));
+
+  if (canValueRaise) {
+    const slowplay =
+      !isRiver &&
+      equity >= 0.86 &&
+      texture.isDryBoard &&
+      !facingReRaise &&
+      rng() < tuning.slowplayMonsterRate;
+    if (!slowplay) {
+      if (spr <= 1.4 && legal.canAllIn) {
+        return { type: 'all_in' };
+      }
+      const desired =
+        state.currentHighestBet +
+        Math.max(state.minRaiseIncrement, (totalPot + toCall) * 0.6 * tuning.sizingScale);
       return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
     }
   }
 
-  // Semi-bluff raise with monster draws on flop/turn
+  // Semi-bluff raise with combo/strong draws on flop/turn (never against a re-raise loop)
   if (
     !isRiver &&
-    (texture.hasFlushDraw || texture.hasOesd) &&
-    equity >= 0.35 &&
-    spr >= 1.8 &&
+    !facingReRaise &&
+    (texture.hasComboDraw || texture.hasFlushDraw || texture.hasOesd) &&
+    equity >= 0.34 &&
+    spr >= 1.6 &&
     legal.canRaise &&
-    rng() < tuning.semiBluffFreq * 0.42
+    rng() < tuning.semiBluffFreq * (texture.hasComboDraw ? 0.58 : 0.38)
   ) {
     const desired =
-      state.currentHighestBet + Math.max(state.minRaiseIncrement, (totalPot + toCall) * 0.55);
+      state.currentHighestBet + Math.max(state.minRaiseIncrement, (totalPot + toCall) * 0.58);
     return makeRaiseAction(legal, desired, state.config.smallBlind, player.stack, player.currentBet);
   }
 
@@ -715,9 +1174,9 @@ function decidePostflopAction(
 }
 
 /**
- * Shark-level AI decision engine for Standard & Short Deck (6+) Hold'em.
- * Uses positional awareness, variant-aware hand strength, fast Monte Carlo equity rollouts,
- * draw/texture analysis, pot odds, and tactical personas. Never peeks at hidden cards or state.deck.
+ * Multi-tier zero-token AI decision engine ('casual' | 'regular' | 'shark') for Standard & Short Deck (6+) Hold'em.
+ * Uses positional awareness, variant-aware hand strength, made-hand & board texture analysis, fast Monte Carlo equity,
+ * effective-stack SPR, pot/implied odds, and distinct seat personas. Never peeks at hidden cards or state.deck.
  */
 export function decideBotAction(
   state: GameState,
@@ -738,13 +1197,14 @@ export function decideBotAction(
 
   const style: BotStyle = player.botStyle ?? 'balanced';
   const baseTuning = PERSONA_CONFIG[style] ?? PERSONA_CONFIG.balanced;
+  const difficulty = DIFFICULTY_PROFILES[normalizeAiDifficulty(state.config.aiDifficulty)];
   const squid = getSquidAwareness(state, player);
-  const tuning = getEffectiveTuning(baseTuning, squid);
+  const tuning = getEffectiveTuning(baseTuning, difficulty, squid);
 
   const rawAction =
     state.communityCards.length < 3
-      ? decidePreflopAction(state, player, legal, tuning, squid, rng)
-      : decidePostflopAction(state, player, legal, tuning, squid, rng);
+      ? decidePreflopAction(state, player, legal, tuning, difficulty, squid, rng)
+      : decidePostflopAction(state, player, legal, tuning, difficulty, squid, rng);
 
   return ensureLegalAction(rawAction, legal);
 }
@@ -875,7 +1335,8 @@ function classifyPostflopHandLabel(
         if (h1Paired || h2Paired) {
           const pairedHigh = Math.max(h1Paired ? h1 : 0, h2Paired ? h2 : 0);
           if (pairedHigh === maxBoardVal) {
-            const kicker = h1Paired && !h2Paired ? h2 : h2Paired && !h1Paired ? h1 : Math.min(h1, h2);
+            const kicker =
+              h1Paired && !h2Paired ? h2 : h2Paired && !h1Paired ? h1 : Math.min(h1, h2);
             pairLabel = kicker >= 12 ? '顶对强踢脚' : '顶对';
           } else {
             pairLabel = '中/底对';
@@ -1004,10 +1465,11 @@ export function getCoachAdvice(
   ).length;
   const toCall = legal.canCall ? legal.callAmount : 0;
   const squid = getSquidAwareness(state, player);
-  const tuning = getEffectiveTuning(PERSONA_CONFIG.balanced, squid);
+  const difficulty = DIFFICULTY_PROFILES.shark;
+  const tuning = getEffectiveTuning(PERSONA_CONFIG.balanced, difficulty, squid);
 
   if (state.communityCards.length < 3) {
-    const position = getSeatPosition(state, player);
+    const position = toSeatPosition(getGranularPosition(state, player));
     const strength = estimatePreflopStrength(player.holeCards, variant);
     const equity = estimateMonteCarloEquity(
       player.holeCards,
@@ -1015,10 +1477,10 @@ export function getCoachAdvice(
       opponents,
       variant,
       rng,
-      120
+      100
     );
     const equityPercent = Math.max(0, Math.min(100, Math.round(equity * 100)));
-    const rawAction = decidePreflopAction(state, player, legal, tuning, squid, rng);
+    const rawAction = decidePreflopAction(state, player, legal, tuning, difficulty, squid, rng);
     const recommendedAction = sanitizeCoachAction(ensureLegalAction(rawAction, legal), legal);
     const handLabel = classifyPreflopHandLabel(player.holeCards, strength);
     const reason = buildPreflopCoachReason(
@@ -1044,11 +1506,11 @@ export function getCoachAdvice(
     opponents,
     variant,
     rng,
-    180
+    140
   );
   const equityPercent = Math.max(0, Math.min(100, Math.round(equity * 100)));
   const texture = analyzeDrawsAndTexture(player.holeCards, state.communityCards, variant);
-  const rawAction = decidePostflopAction(state, player, legal, tuning, squid, rng, equity);
+  const rawAction = decidePostflopAction(state, player, legal, tuning, difficulty, squid, rng, equity);
   const recommendedAction = sanitizeCoachAction(ensureLegalAction(rawAction, legal), legal);
   const handLabel = classifyPostflopHandLabel(
     player.holeCards,

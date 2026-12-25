@@ -5,10 +5,12 @@ import {
   createTable,
   getBotThinkingDelayMs,
   getLegalActions,
+  normalizeAiDifficulty,
   rabbitHunt,
   rebuyPlayer,
   startHand,
   submitRunItTwiceVote,
+  type AiDifficulty,
   type GameState,
   type GameVariant,
   type LegalActions,
@@ -94,6 +96,7 @@ export interface LobbySettings {
   nickname: string;
   variant: GameVariant;
   mode: TableMode;
+  aiDifficulty: AiDifficulty;
   maxPlayers: number;
   presetId: string;
   stackDepthBB: StackDepthBB;
@@ -129,6 +132,7 @@ const DEFAULT_SETTINGS: LobbySettings = {
   nickname: '玩家',
   variant: 'standard',
   mode: 'tournament',
+  aiDifficulty: 'regular',
   maxPlayers: 6,
   presetId: TABLE_PRESETS[0].id,
   stackDepthBB: 250,
@@ -321,6 +325,7 @@ function buildConfigFromSettings(settings: LobbySettings): TableConfig {
     blindIntervalHands: mode === 'tournament' ? 10 : 0,
     squidGameEnabled: Boolean(settings.squidGameEnabled),
     runItTwiceEnabled: false,
+    aiDifficulty: normalizeAiDifficulty(settings.aiDifficulty),
   };
 }
 
@@ -782,6 +787,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
               : DEFAULT_SETTINGS.nickname,
           variant,
           mode,
+          aiDifficulty: normalizeAiDifficulty(loaded.aiDifficulty),
           maxPlayers: clampSeats(loaded.maxPlayers ?? DEFAULT_SETTINGS.maxPlayers, variant),
           presetId:
             typeof loaded.presetId === 'string' && TABLE_PRESETS.some((p) => p.id === loaded.presetId)
@@ -852,6 +858,7 @@ export const useTableStore = create<TableStoreState>((set, get) => {
           ...patch,
           variant: nextVariant,
           mode: nextMode,
+          aiDifficulty: normalizeAiDifficulty(patch.aiDifficulty ?? state.settings.aiDifficulty),
           maxPlayers: clampSeats(patch.maxPlayers ?? state.settings.maxPlayers, nextVariant),
           stackDepthBB: normalizeStackDepthBB(patch.stackDepthBB ?? state.settings.stackDepthBB),
           squidGameEnabled:

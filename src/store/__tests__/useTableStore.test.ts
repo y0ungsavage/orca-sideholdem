@@ -22,6 +22,7 @@ describe('useTableStore (Solo Orca Edition)', () => {
         nickname: '测试玩家',
         variant: 'standard',
         mode: 'tournament',
+        aiDifficulty: 'regular',
         maxPlayers: 5,
         presetId: '10-20',
         stackDepthBB: 250,
@@ -97,6 +98,7 @@ describe('useTableStore (Solo Orca Edition)', () => {
     useTableStore.getState().updateSettings({
       variant: 'short_deck',
       mode: 'cash',
+      aiDifficulty: 'shark',
       maxPlayers: 3,
       presetId: '25-50',
       stackDepthBB: 100,
@@ -107,6 +109,7 @@ describe('useTableStore (Solo Orca Edition)', () => {
     const state = useTableStore.getState().gameState!;
     expect(state.config.variant).toBe('short_deck');
     expect(state.config.mode).toBe('cash');
+    expect(state.config.aiDifficulty).toBe('shark');
     expect(state.config.maxPlayers).toBe(3);
     expect(state.config.smallBlind).toBe(25);
     expect(state.config.bigBlind).toBe(50);

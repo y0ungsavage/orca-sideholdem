@@ -38,14 +38,18 @@ export const DEFAULT_TABLE_CONFIG: TableConfig = {
   blindIntervalHands: 0,
   squidGameEnabled: false,
   runItTwiceEnabled: false,
+  aiDifficulty: 'regular',
 };
 
 const MAX_TOTAL_TABLE_POINTS = Number.MAX_SAFE_INTEGER; // CHANGED
 
 const DEFAULT_BOT_STYLES: readonly BotStyle[] = [
   'tight-aggressive',
-  'loose-passive',
+  'loose-aggressive',
+  'calling-station',
+  'nit',
   'balanced',
+  'aggressive',
 ];
 
 export function getBlindMultiplier(level: number): number {

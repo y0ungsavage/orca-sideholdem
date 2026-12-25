@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import type { GameVariant } from '../engine/types';
+import type { AiDifficulty, GameVariant } from '../engine/types';
 import { useLocale } from '../i18n';
 import {
   STACK_DEPTH_OPTIONS,
@@ -123,6 +123,15 @@ function PillSwitch({ checked, ariaLabel, onToggle }: PillSwitchProps) {
   );
 }
 
+const DIFFICULTY_OPTIONS: ReadonlyArray<{
+  id: AiDifficulty;
+  labelKey: 'lobby.diffCasual' | 'lobby.diffRegular' | 'lobby.diffShark';
+}> = [
+  { id: 'casual', labelKey: 'lobby.diffCasual' },
+  { id: 'regular', labelKey: 'lobby.diffRegular' },
+  { id: 'shark', labelKey: 'lobby.diffShark' },
+] as const;
+
 interface GameConfigFieldsProps {
   idPrefix: string;
 }
@@ -222,6 +231,46 @@ function GameConfigFields({ idPrefix }: GameConfigFieldsProps) {
               {t('lobby.modeCashSub')}
             </div>
           </button>
+        </div>
+      </div>
+
+      {/* AI Difficulty */}
+      <div>
+        <span className="mb-1.5 block text-xs font-medium text-slate-200">
+          {t('lobby.difficultyLabel')}
+        </span>
+        <div
+          role="radiogroup"
+          aria-label={t('lobby.difficultyLabel')}
+          data-testid="difficulty-selector"
+          className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-slate-950/60 p-1"
+        >
+          {DIFFICULTY_OPTIONS.map((opt) => {
+            const active = settings.aiDifficulty === opt.id;
+            const activeClass =
+              opt.id === 'shark'
+                ? 'border border-rose-400/50 bg-rose-500/20 text-rose-200 shadow-sm'
+                : opt.id === 'regular'
+                  ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 shadow-sm'
+                  : 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-sm';
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`difficulty-option-${opt.id}`}
+                onClick={() => updateSettings({ aiDifficulty: opt.id })}
+                className={`rounded-lg py-1.5 text-center text-[11px] font-bold transition ${
+                  active
+                    ? activeClass
+                    : 'border border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t(opt.labelKey)}
+              </button>
+            );
+          })}
         </div>
       </div>
 

@@ -29,6 +29,7 @@ describe('Manual next-hand & 3x AI animation sync', () => {
         nickname: '测试玩家',
         variant: 'standard',
         mode: 'cash',
+        aiDifficulty: 'regular',
         maxPlayers: 5,
         presetId: '10-20',
         stackDepthBB: 250,

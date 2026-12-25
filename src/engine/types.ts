@@ -24,7 +24,16 @@ export type GameVariant = 'standard' | 'short_deck';
 
 export type TableMode = 'tournament' | 'cash';
 
-export type BotStyle = 'tight-aggressive' | 'loose-passive' | 'balanced';
+export type AiDifficulty = 'casual' | 'regular' | 'shark';
+
+export type BotStyle =
+  | 'tight-aggressive'
+  | 'loose-aggressive'
+  | 'calling-station'
+  | 'nit'
+  | 'balanced'
+  | 'aggressive'
+  | 'loose-passive';
 
 export type PlayerStatus = 'active' | 'folded' | 'all_in' | 'sitting_out' | 'busted';
 
@@ -137,6 +146,8 @@ export interface TableConfig {
   squidGameEnabled: boolean;
   /** Enables Run It Twice on all-in runouts with >= 2 contenders */
   runItTwiceEnabled: boolean;
+  /** Solo AI difficulty tier ('casual' | 'regular' | 'shark'); defaults to 'regular' when omitted */
+  aiDifficulty?: AiDifficulty;
 }
 
 export interface SquidSettlement {
