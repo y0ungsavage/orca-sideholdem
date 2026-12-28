@@ -3,6 +3,7 @@ import { Check, Copy, X } from 'lucide-react';
 import { useLocale } from '../i18n';
 import {
   formatLedgerSummary,
+  sortLedgerDescending,
   useTableStore,
   type HandLogEntry,
 } from '../store/useTableStore';
@@ -30,6 +31,7 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
   const [copied, setCopied] = useState(false);
 
   const reversedLog = [...handLog].reverse();
+  const sortedLedger = sortLedgerDescending(ledger);
 
   const handleCopySummary = async () => {
     const summary = formatLedgerSummary(ledger);
@@ -134,7 +136,7 @@ export function LogLedgerDrawer({ onClose }: LogLedgerDrawerProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 font-mono tabular-nums">
-                  {ledger.map((row) => {
+                  {sortedLedger.map((row) => {
                     const netClass =
                       row.netPoints > 0
                         ? 'text-emerald-400'

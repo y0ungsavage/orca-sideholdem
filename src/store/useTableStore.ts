@@ -173,12 +173,27 @@ export function getTieredBotActionDelayMs(
   return Math.round(minMs + clampedRng * (maxMs - minMs));
 }
 
-export function formatLedgerSummary(ledger: LedgerEntry[]): string {
+/**
+ * Returns a new ledger array sorted descending by net profit/loss (`netPoints`),
+ * breaking ties by `currentStack` descending and then preserving original order
+ * (stable sort, keeping Hero ahead of tied bots at seat 0). Does not mutate input.
+ */
+export function sortLedgerDescending(ledger: readonly LedgerEntry[]): LedgerEntry[] {
+  return [...ledger].sort((a, b) => {
+    const netDiff = b.netPoints - a.netPoints;
+    if (netDiff !== 0) return netDiff;
+    const stackDiff = b.currentStack - a.currentStack;
+    if (stackDiff !== 0) return stackDiff;
+    return 0;
+  });
+}
+
+export function formatLedgerSummary(ledger: readonly LedgerEntry[]): string {
   if (ledger.length === 0) {
     return t('ledger.emptySummary');
   }
   const lines = [t('ledger.summaryTitle')];
-  for (const entry of ledger) {
+  for (const entry of sortLedgerDescending(ledger)) {
     const netLabel = entry.netPoints > 0 ? `+${entry.netPoints}` : `${entry.netPoints}`;
     lines.push(
       t('ledger.summaryRow', {

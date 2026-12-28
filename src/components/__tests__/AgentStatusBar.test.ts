@@ -12,6 +12,9 @@ import {
   getAgentDisplayState,
   getExtraAgentDots,
   mergeAgentListWithOutcomes,
+  mergeWorkspaceAgents,
+  pruneInactiveOtherWorkspaceAgents,
+  removeWorkspaceAgents,
   updateTrackedOutcomes,
   type OrcaAgentEntry,
   type OrcaAgentOutcome,
@@ -451,6 +454,209 @@ describe('AgentStatusBar (4-State Dynamic Island Floating Capsule)', () => {
     expect(updated[0].state).toBe('done');
     expect(updated[0].stateStartedAt).toBe(500);
     expect(updated[0].agent).toBe('codex');
+    expect(updated[0].workspaceId).toBe('ws1');
+    expect(updated[0].paneKey).toBe('pane1');
+  });
+
+  it('preserves bot-spawned workers in other workspaces when focused agents.list() returns empty or different agents', () => {
+    const outcomes = new Map<string, OrcaAgentOutcome>();
+
+    // Focused workspace has one done agent
+    const initial: OrcaAgentEntry[] = [
+      {
+        terminalId: 't-focused',
+        title: 'Claude',
+        agent: 'claude',
+        state: 'done',
+        stateStartedAt: 1000,
+        workspaceId: 'ws-focused',
+        paneKey: 'pane-focused',
+      },
+    ];
+
+    // Bot spawns a worker in another worktree -> global agent.status.changed fires
+    const botWorkerPayload = {
+      workspaceId: 'ws-bot-worker',
+      paneKey: 'pane-bot-1',
+      terminalId: 't-bot-1',
+      title: 'Worker',
+      state: 'working' as const,
+      receivedAt: 2000,
+      sessionId: 'sess-bot-1',
+      mainAgent: {
+        state: 'working' as const,
+        stateStartedAt: 2000,
+      },
+    };
+    const afterEvent = applyAgentStatusChange(initial, botWorkerPayload);
+    expect(afterEvent).toHaveLength(2);
+    expect(deriveAgentBarSummary(afterEvent)?.tone).toBe('working');
+
+    // Refreshing the focused workspace (ws-focused) does NOT wipe the bot-spawned worker
+    const afterFocusedRefresh = mergeWorkspaceAgents(
+      afterEvent,
+      [
+        {
+          terminalId: 't-focused',
+          title: 'Claude',
+          agent: 'claude',
+          state: 'done',
+          stateStartedAt: 1000,
+        },
+      ],
+      'ws-focused',
+      outcomes
+    );
+    expect(afterFocusedRefresh).toHaveLength(2);
+    expect(afterFocusedRefresh.some((a) => a.sessionId === 'sess-bot-1' && a.state === 'working')).toBe(
+      true
+    );
+    expect(deriveAgentBarSummary(afterFocusedRefresh)?.tone).toBe('working');
+
+    // Focusing a bot chat (focusedWorkspaceId === null) where agents.list() returns [] also preserves the worker
+    const afterBotChatRefresh = mergeWorkspaceAgents(afterFocusedRefresh, [], null, outcomes);
+    expect(afterBotChatRefresh).toHaveLength(2);
+    expect(deriveAgentBarSummary(afterBotChatRefresh)?.tone).toBe('working');
+  });
+
+  it('enriches cross-workspace bot worker via agents.list({ workspaceId }) without duplicating or dropping focused agents', () => {
+    const outcomes = new Map<string, OrcaAgentOutcome>();
+    const focusedEntry: OrcaAgentEntry = {
+      terminalId: 't-focused',
+      title: 'Claude',
+      agent: 'claude',
+      state: 'done',
+      stateStartedAt: 1000,
+      workspaceId: 'ws-focused',
+    };
+
+    const botPayload = {
+      workspaceId: 'ws-bot',
+      paneKey: 'pane-bot-2',
+      terminalId: 't-bot-2',
+      title: 'Worker',
+      state: 'working' as const,
+      receivedAt: 3000,
+      sessionId: 'sess-bot-2',
+    };
+    const afterEvent = applyAgentStatusChange([focusedEntry], botPayload);
+
+    // agents.list({ workspaceId: 'ws-bot' }) returns full metadata (agent kind + task title, no paneKey)
+    const afterEnrich = mergeWorkspaceAgents(
+      afterEvent,
+      [
+        {
+          terminalId: 't-bot-2',
+          title: 'Worker',
+          agent: 'antigravity',
+          state: 'working',
+          stateStartedAt: 3000,
+          sessionId: 'sess-bot-2',
+          task: { title: 'Investigate AgentStatusBar' },
+        },
+      ],
+      'ws-bot',
+      outcomes,
+      botPayload
+    );
+
+    expect(afterEnrich).toHaveLength(2);
+    const enrichedWorker = afterEnrich.find((a) => a.sessionId === 'sess-bot-2')!;
+    expect(enrichedWorker.agent).toBe('antigravity');
+    expect(enrichedWorker.task?.title).toBe('Investigate AgentStatusBar');
+    expect(enrichedWorker.workspaceId).toBe('ws-bot');
+    expect(enrichedWorker.paneKey).toBe('pane-bot-2');
+    expect(afterEnrich.some((a) => a.terminalId === 't-focused')).toBe(true);
+  });
+
+  it('preserves live worker entry if agents.list({ workspaceId }) temporarily omits it, and keeps unattached (workspaceId: null) workers', () => {
+    const outcomes = new Map<string, OrcaAgentOutcome>();
+    const livePayload = {
+      workspaceId: 'ws-bot',
+      paneKey: 'pane-bot-3',
+      state: 'working' as const,
+      receivedAt: 4000,
+      sessionId: 'sess-bot-3',
+    };
+    const afterLive = applyAgentStatusChange([], livePayload);
+
+    // Even if agents.list({ workspaceId: 'ws-bot' }) returns [] due to race or providerSessionOnly,
+    // the active worker from preservePayload stays visible
+    const afterEmptyList = mergeWorkspaceAgents(afterLive, [], 'ws-bot', outcomes, livePayload);
+    expect(afterEmptyList).toHaveLength(1);
+    expect(afterEmptyList[0].sessionId).toBe('sess-bot-3');
+    expect(afterEmptyList[0].state).toBe('working');
+
+    // Unattached pane (workspaceId: null) stays visible across focused-workspace refreshes
+    const withUnattached = applyAgentStatusChange(afterEmptyList, {
+      workspaceId: null,
+      paneKey: 'pane-unattached',
+      title: 'Background Agent',
+      state: 'working',
+      receivedAt: 5000,
+    });
+    const afterOtherWorkspaceRefresh = mergeWorkspaceAgents(
+      withUnattached,
+      [
+        {
+          terminalId: 't-other',
+          title: 'Codex',
+          agent: 'codex',
+          state: 'done',
+          stateStartedAt: 4500,
+        },
+      ],
+      'ws-other',
+      outcomes
+    );
+    expect(afterOtherWorkspaceRefresh.some((a) => a.paneKey === 'pane-unattached')).toBe(true);
+  });
+
+  it('prunes inactive other-workspace agents on workspace switch while keeping active workers, and removes agents on workspace.removed', () => {
+    const entries: OrcaAgentEntry[] = [
+      {
+        terminalId: 't-old-done',
+        title: 'Old Done',
+        agent: 'claude',
+        state: 'done',
+        stateStartedAt: 1000,
+        workspaceId: 'ws-old',
+      },
+      {
+        terminalId: 't-bot-working',
+        title: 'Bot Worker',
+        agent: 'codex',
+        state: 'working',
+        stateStartedAt: 2000,
+        workspaceId: 'ws-bot',
+      },
+      {
+        terminalId: 't-bot-approval',
+        title: 'Approval Worker',
+        agent: 'gemini',
+        state: 'waiting',
+        stateStartedAt: 2500,
+        workspaceId: 'ws-bot-2',
+      },
+      {
+        terminalId: 't-new-done',
+        title: 'New Focused Done',
+        agent: 'antigravity',
+        state: 'done',
+        stateStartedAt: 3000,
+        workspaceId: 'ws-new',
+      },
+    ];
+
+    const afterSwitch = pruneInactiveOtherWorkspaceAgents(entries, 'ws-new');
+    expect(afterSwitch.map((e) => e.terminalId)).toEqual([
+      't-bot-working',
+      't-bot-approval',
+      't-new-done',
+    ]);
+
+    const afterRemoval = removeWorkspaceAgents(afterSwitch, 'ws-bot');
+    expect(afterRemoval.map((e) => e.terminalId)).toEqual(['t-bot-approval', 't-new-done']);
   });
 });
 

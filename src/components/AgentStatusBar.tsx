@@ -23,6 +23,19 @@ export interface OrcaAgentEntry {
   sessionId?: string | null;
   task?: { title: string } | null;
   outcome?: OrcaAgentOutcome;
+  workspaceId?: string | null;
+  paneKey?: string | null;
+}
+
+export interface WorkspaceLifecyclePayload {
+  workspaceId?: string | null;
+  workspaceListId?: string;
+}
+
+export interface WorkspaceChangedPayload {
+  context?: {
+    workspaceId?: string | null;
+  } | null;
 }
 
 export interface AgentStatusChangedPayload {
@@ -155,6 +168,7 @@ function agentIdentity(entry: OrcaAgentEntry, fallbackIdx = 0): string {
   return (
     entry.terminalId ??
     entry.sessionId ??
+    entry.paneKey ??
     entry.title ??
     entry.agent ??
     `agent-${fallbackIdx}`
@@ -162,14 +176,28 @@ function agentIdentity(entry: OrcaAgentEntry, fallbackIdx = 0): string {
 }
 
 function getAgentTrackingKeys(
-  source: Pick<AgentStatusChangedPayload, 'terminalId' | 'sessionId' | 'paneKey'> |
-    Pick<OrcaAgentEntry, 'terminalId' | 'sessionId'>
+  source:
+    | Pick<AgentStatusChangedPayload, 'terminalId' | 'sessionId' | 'paneKey'>
+    | Pick<OrcaAgentEntry, 'terminalId' | 'sessionId' | 'paneKey'>
 ): string[] {
   const keys: string[] = [];
   if (source.terminalId) keys.push(`term:${source.terminalId}`);
   if (source.sessionId) keys.push(`sess:${source.sessionId}`);
-  if ('paneKey' in source && source.paneKey) keys.push(`pane:${source.paneKey}`);
+  if (source.paneKey) keys.push(`pane:${source.paneKey}`);
   return keys;
+}
+
+function entriesMatch(
+  a: Pick<OrcaAgentEntry, 'terminalId' | 'sessionId' | 'paneKey'>,
+  b: Pick<OrcaAgentEntry, 'terminalId' | 'sessionId' | 'paneKey'>
+): boolean {
+  return Boolean(
+    (a.terminalId && b.terminalId && a.terminalId === b.terminalId) ||
+      (a.sessionId && b.sessionId && a.sessionId === b.sessionId) ||
+      (a.paneKey && b.paneKey && a.paneKey === b.paneKey) ||
+      (a.paneKey && b.terminalId && a.paneKey === b.terminalId) ||
+      (a.terminalId && b.paneKey && a.terminalId === b.paneKey)
+  );
 }
 
 export function updateTrackedOutcomes(
@@ -341,11 +369,12 @@ export function applyAgentStatusChange(
   prev: readonly OrcaAgentEntry[],
   payload: AgentStatusChangedPayload
 ): OrcaAgentEntry[] {
-  const matchIdx = prev.findIndex(
-    (entry) =>
-      (payload.terminalId && entry.terminalId === payload.terminalId) ||
-      (payload.sessionId && entry.sessionId === payload.sessionId) ||
-      (payload.paneKey && entry.terminalId === payload.paneKey)
+  const matchIdx = prev.findIndex((entry) =>
+    entriesMatch(entry, {
+      terminalId: payload.terminalId ?? null,
+      sessionId: payload.sessionId ?? null,
+      paneKey: payload.paneKey ?? null,
+    })
   );
 
   const effectiveState = payload.mainAgent?.state ?? payload.state;
@@ -366,10 +395,14 @@ export function applyAgentStatusChange(
     const existing = next[matchIdx];
     next[matchIdx] = {
       ...existing,
+      terminalId: payload.terminalId ?? existing.terminalId,
       title: payload.title ?? existing.title,
       state: effectiveState,
       stateStartedAt: payload.mainAgent?.stateStartedAt || payload.receivedAt || Date.now(),
+      sessionId: payload.sessionId ?? existing.sessionId ?? null,
       outcome: resolveOutcome(existing.outcome),
+      workspaceId: payload.workspaceId ?? existing.workspaceId ?? null,
+      paneKey: payload.paneKey || existing.paneKey || null,
     };
     return next;
   }
@@ -377,15 +410,112 @@ export function applyAgentStatusChange(
   return [
     ...prev,
     {
-      terminalId: payload.terminalId ?? payload.paneKey ?? null,
+      terminalId: payload.terminalId ?? null,
       title: payload.title ?? null,
       agent: null,
       state: effectiveState,
       stateStartedAt: payload.mainAgent?.stateStartedAt || payload.receivedAt || Date.now(),
       sessionId: payload.sessionId ?? null,
       outcome: resolveOutcome(undefined),
+      workspaceId: payload.workspaceId ?? null,
+      paneKey: payload.paneKey ?? null,
     },
   ];
+}
+
+export function mergeWorkspaceAgents(
+  prev: readonly OrcaAgentEntry[],
+  incoming: readonly OrcaAgentEntry[],
+  workspaceId: string | null,
+  outcomes: Map<string, OrcaAgentOutcome>,
+  preservePayload?: AgentStatusChangedPayload
+): OrcaAgentEntry[] {
+  // When no workspace is focused (e.g. focused on a bot chat) and agents.list() returns empty,
+  // do not wipe cross-workspace or unattached agents.
+  if (workspaceId === null) {
+    if (incoming.length === 0) {
+      return [...prev];
+    }
+    const enriched = mergeAgentListWithOutcomes(
+      incoming.map((entry) => {
+        const prevMatch = prev.find((p) => entriesMatch(p, entry));
+        return {
+          ...entry,
+          workspaceId: entry.workspaceId ?? prevMatch?.workspaceId ?? null,
+          paneKey: entry.paneKey ?? prevMatch?.paneKey ?? null,
+        };
+      }),
+      outcomes
+    );
+    const otherWorkspaces = prev.filter(
+      (entry) => entry.workspaceId != null && !enriched.some((e) => entriesMatch(e, entry))
+    );
+    return [...otherWorkspaces, ...enriched];
+  }
+
+  const normalizedIncoming = incoming.map((entry) => {
+    const prevMatch = prev.find((p) => entriesMatch(p, entry));
+    return {
+      ...entry,
+      workspaceId: entry.workspaceId ?? workspaceId,
+      paneKey: entry.paneKey ?? prevMatch?.paneKey ?? null,
+    };
+  });
+
+  const mergedIncoming = mergeAgentListWithOutcomes(normalizedIncoming, outcomes);
+
+  // Keep agents from all other workspaces (including unattached workspaceId === null agents),
+  // deduplicating any entry that now appears in the refreshed workspace snapshot.
+  const retainedOthers = prev.filter((entry) => {
+    if (entry.workspaceId === workspaceId) return false;
+    return !mergedIncoming.some((inc) => entriesMatch(inc, entry));
+  });
+
+  // If this refresh was triggered by an active agent.status.changed event for this workspace
+  // and the host list omitted it (e.g. race or providerSessionOnly), preserve the live entry.
+  if (preservePayload && preservePayload.workspaceId === workspaceId) {
+    const payloadMatched = mergedIncoming.some((inc) =>
+      entriesMatch(inc, {
+        terminalId: preservePayload.terminalId ?? null,
+        sessionId: preservePayload.sessionId ?? null,
+        paneKey: preservePayload.paneKey ?? null,
+      })
+    );
+    const effectiveState = preservePayload.mainAgent?.state ?? preservePayload.state;
+    if (!payloadMatched && effectiveState !== 'done') {
+      const existingLive = prev.find((p) =>
+        entriesMatch(p, {
+          terminalId: preservePayload.terminalId ?? null,
+          sessionId: preservePayload.sessionId ?? null,
+          paneKey: preservePayload.paneKey ?? null,
+        })
+      );
+      if (existingLive) {
+        return [...retainedOthers, ...mergedIncoming, existingLive];
+      }
+    }
+  }
+
+  return [...retainedOthers, ...mergedIncoming];
+}
+
+export function pruneInactiveOtherWorkspaceAgents(
+  prev: readonly OrcaAgentEntry[],
+  focusedWorkspaceId: string | null
+): OrcaAgentEntry[] {
+  return prev.filter((entry) => {
+    if (focusedWorkspaceId !== null && entry.workspaceId === focusedWorkspaceId) {
+      return true;
+    }
+    return getAgentDisplayState(entry) !== 'done';
+  });
+}
+
+export function removeWorkspaceAgents(
+  prev: readonly OrcaAgentEntry[],
+  workspaceId: string
+): OrcaAgentEntry[] {
+  return prev.filter((entry) => entry.workspaceId !== workspaceId);
 }
 
 function getMiniDotClass(displayState: AgentDisplayState): string {
@@ -424,27 +554,61 @@ export function AgentStatusBar({
   const [tickNow, setTickNow] = useState<number>(() => nowMs ?? Date.now());
   const containerRef = useRef<HTMLDivElement | null>(null);
   const trackedOutcomesRef = useRef<Map<string, OrcaAgentOutcome>>(new Map());
+  const focusedWorkspaceIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!bridge?.host?.call) return;
 
     let cancelled = false;
 
-    const refreshAgents = async () => {
+    const refreshWorkspaceAgents = async (
+      targetWorkspaceId?: string | null,
+      preservePayload?: AgentStatusChangedPayload
+    ) => {
       try {
-        const res = (await bridge.host?.call('agents.list')) as
+        const hasTarget = typeof targetWorkspaceId === 'string' && targetWorkspaceId.length > 0;
+        const isDifferentFromFocused = hasTarget && targetWorkspaceId !== focusedWorkspaceIdRef.current;
+        const res = (await (isDifferentFromFocused
+          ? bridge.host?.call('agents.list', { workspaceId: targetWorkspaceId })
+          : bridge.host?.call('agents.list'))) as
           | { agents?: OrcaAgentEntry[] }
           | null
           | undefined;
         if (!cancelled && res && Array.isArray(res.agents)) {
-          setAgents(mergeAgentListWithOutcomes(res.agents, trackedOutcomesRef.current));
+          const scopeWorkspaceId = hasTarget ? targetWorkspaceId : focusedWorkspaceIdRef.current;
+          setAgents((prev) =>
+            mergeWorkspaceAgents(
+              prev,
+              res.agents!,
+              scopeWorkspaceId,
+              trackedOutcomesRef.current,
+              preservePayload
+            )
+          );
         }
       } catch {
-        // Gracefully ignore host call errors outside permitted contexts
+        // Gracefully ignore host call errors (e.g. older Orca without workspaceId param)
       }
     };
 
-    void refreshAgents();
+    const initFocusedWorkspace = async () => {
+      try {
+        const ctx = (await bridge.host?.call('workspace.readContext')) as
+          | { workspaceId?: string | null }
+          | null
+          | undefined;
+        if (!cancelled) {
+          focusedWorkspaceIdRef.current = ctx?.workspaceId ?? null;
+        }
+      } catch {
+        // workspace.readContext is optional; fall back to focused agents.list()
+      }
+      if (!cancelled) {
+        await refreshWorkspaceAgents(focusedWorkspaceIdRef.current);
+      }
+    };
+
+    void initFocusedWorkspace();
 
     const disposables: OrcaDisposable[] = [];
     if (typeof bridge.on === 'function') {
@@ -462,7 +626,9 @@ export function AgentStatusBar({
             ) {
               setAgents((prev) => applyAgentStatusChange(prev, payload));
             }
-            void refreshAgents();
+            if (typeof payload.workspaceId === 'string' && payload.workspaceId.length > 0) {
+              void refreshWorkspaceAgents(payload.workspaceId, payload);
+            }
           })
         );
       } catch {
@@ -471,9 +637,41 @@ export function AgentStatusBar({
 
       try {
         disposables.push(
-          bridge.on('workspace.changed', () => {
-            if (!cancelled) {
-              void refreshAgents();
+          bridge.on('workspace.changed', (raw) => {
+            if (cancelled) return;
+            const payload =
+              raw && typeof raw === 'object' ? (raw as WorkspaceChangedPayload) : null;
+            const nextFocusedId = payload?.context?.workspaceId ?? null;
+            focusedWorkspaceIdRef.current = nextFocusedId;
+            setAgents((prev) => pruneInactiveOtherWorkspaceAgents(prev, nextFocusedId));
+            void refreshWorkspaceAgents(nextFocusedId);
+          })
+        );
+      } catch {
+        // Ignore if event subscription is unavailable
+      }
+
+      try {
+        disposables.push(
+          bridge.on('workspace.created', (raw) => {
+            if (cancelled || !raw || typeof raw !== 'object') return;
+            const payload = raw as WorkspaceLifecyclePayload;
+            if (typeof payload.workspaceId === 'string' && payload.workspaceId.length > 0) {
+              void refreshWorkspaceAgents(payload.workspaceId);
+            }
+          })
+        );
+      } catch {
+        // Ignore if event subscription is unavailable
+      }
+
+      try {
+        disposables.push(
+          bridge.on('workspace.removed', (raw) => {
+            if (cancelled || !raw || typeof raw !== 'object') return;
+            const payload = raw as WorkspaceLifecyclePayload;
+            if (typeof payload.workspaceId === 'string' && payload.workspaceId.length > 0) {
+              setAgents((prev) => removeWorkspaceAgents(prev, payload.workspaceId!));
             }
           })
         );

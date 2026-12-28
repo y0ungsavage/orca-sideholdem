@@ -11,6 +11,7 @@ import {
 import { formatCompactChipAmount, translateHandName } from '../lib/handRankLabels';
 import {
   formatLedgerSummary,
+  sortLedgerDescending,
   useTableStore,
   type HandLogEntry,
   type LedgerEntry,
@@ -242,6 +243,7 @@ export function StatsRecordsSheet({
   }, [onClose]);
 
   const reversedLog = [...handLog].reverse();
+  const sortedLedger = sortLedgerDescending(ledger);
   const chartSeries = buildChartSeries(careerStats.history, chartFilter);
   const winRate = getWinRatePercent(careerStats);
   const bestHandLabel = careerStats.bestHandRank
@@ -520,7 +522,7 @@ export function StatsRecordsSheet({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5 font-mono tabular-nums">
-                    {ledger.map((row) => {
+                    {sortedLedger.map((row) => {
                       const netClass =
                         row.netPoints > 0
                           ? 'text-emerald-400'

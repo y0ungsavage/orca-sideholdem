@@ -7,7 +7,9 @@ import {
   TABLE_PRESETS,
   formatLedgerSummary,
   getEffectivePresetStacks,
+  sortLedgerDescending,
   useTableStore,
+  type LedgerEntry,
 } from '../useTableStore';
 
 describe('useTableStore (Solo Orca Edition)', () => {
@@ -145,6 +147,87 @@ describe('useTableStore (Solo Orca Edition)', () => {
     ]);
     expect(summary).toContain('Hero');
     expect(summary).toContain('+1200');
+  });
+
+  it('sorts ledger descending by netPoints, then currentStack, then original seat order without mutating input', () => {
+    const entries: LedgerEntry[] = [
+      {
+        playerId: 'hero',
+        name: 'Hero',
+        initialStack: 5000,
+        totalRebuys: 0,
+        currentStack: 5000,
+        netPoints: 0,
+      },
+      {
+        playerId: 'bot-busted',
+        name: 'BustedBot',
+        initialStack: 5000,
+        totalRebuys: 0,
+        currentStack: 0,
+        netPoints: -5000,
+      },
+      {
+        playerId: 'bot-rebuy-loser',
+        name: 'RebuyBot',
+        initialStack: 5000,
+        totalRebuys: 10000,
+        currentStack: 8000,
+        netPoints: -7000,
+      },
+      {
+        playerId: 'bot-leader',
+        name: 'LeaderBot',
+        initialStack: 5000,
+        totalRebuys: 0,
+        currentStack: 9500,
+        netPoints: 4500,
+      },
+      {
+        playerId: 'bot-tie-same-stack',
+        name: 'TieBotSame',
+        initialStack: 5000,
+        totalRebuys: 0,
+        currentStack: 5000,
+        netPoints: 0,
+      },
+      {
+        playerId: 'bot-tie-deeper-stack',
+        name: 'TieBotDeeper',
+        initialStack: 5000,
+        totalRebuys: 5000,
+        currentStack: 10000,
+        netPoints: 0,
+      },
+    ];
+
+    const originalOrder = entries.map((e) => e.playerId);
+    const sorted = sortLedgerDescending(entries);
+
+    // Non-mutating
+    expect(entries.map((e) => e.playerId)).toEqual(originalOrder);
+
+    // Primary: netPoints desc (+4500, 0, 0, 0, -5000, -7000)
+    // Tie-breaker 1: currentStack desc (TieBotDeeper 10000 > Hero 5000 == TieBotSame 5000)
+    // Tie-breaker 2: stable original order (Hero before TieBotSame)
+    // Busted / big-rebuy losers at bottom
+    expect(sorted.map((e) => e.playerId)).toEqual([
+      'bot-leader',
+      'bot-tie-deeper-stack',
+      'hero',
+      'bot-tie-same-stack',
+      'bot-busted',
+      'bot-rebuy-loser',
+    ]);
+
+    // formatLedgerSummary follows the same descending order
+    const summaryLines = formatLedgerSummary(entries).split('\n').slice(1);
+    expect(summaryLines[0]).toContain('LeaderBot');
+    expect(summaryLines[1]).toContain('TieBotDeeper');
+    expect(summaryLines[2]).toContain('Hero');
+    expect(summaryLines[3]).toContain('TieBotSame');
+    expect(summaryLines[4]).toContain('BustedBot');
+    expect(summaryLines[5]).toContain('RebuyBot');
   });
 
   it('persists settings and active solo table to window.orca.storage and resumes seamlessly', async () => {

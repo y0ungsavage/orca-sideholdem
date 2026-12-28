@@ -82,6 +82,22 @@ describe('Unified StatsRecordsSheet & De-cluttered Header/Lobby', () => {
             currentStack: 2450,
             netPoints: 450,
           },
+          {
+            playerId: 'busted',
+            name: 'BustedAI',
+            initialStack: 2000,
+            totalRebuys: 0,
+            currentStack: 0,
+            netPoints: -2000,
+          },
+          {
+            playerId: 'leader',
+            name: 'SharkAI',
+            initialStack: 2000,
+            totalRebuys: 0,
+            currentStack: 3550,
+            netPoints: 1550,
+          },
         ],
         inGame: true,
       })
@@ -89,6 +105,9 @@ describe('Unified StatsRecordsSheet & De-cluttered Header/Lobby', () => {
     expect(ledgerHtml).toContain('data-testid="stats-panel-ledger"');
     expect(ledgerHtml).toContain('Hero');
     expect(ledgerHtml).toContain('+450');
+    // Verify descending order in rendered DOM: SharkAI (+1550) -> Hero (+450) -> BustedAI (-2000)
+    expect(ledgerHtml.indexOf('SharkAI')).toBeLessThan(ledgerHtml.indexOf('Hero'));
+    expect(ledgerHtml.indexOf('Hero')).toBeLessThan(ledgerHtml.indexOf('BustedAI'));
 
     const logHtml = renderToStaticMarkup(
       React.createElement(StatsRecordsSheet, {
