@@ -2,15 +2,32 @@
   "manifestVersion": 2,
   "id": "sideholdem",
   "name": "SideHoldem",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "license": "MIT",
   "repository": "https://github.com/y0ungsavage/orca-sideholdem",
   "icon": "images/icon.png",
-  "description": "Zero-token solo Texas Hold'em in Orca's sidebar while waiting for AI agents — with a 4-color Dynamic Island agent status capsule, adaptive Shark AI, and offline auto-save.",
+  "description": "100% offline sandboxed Texas Hold'em in Orca's sidebar — zero tokens, zero external network. Features a Dynamic Island agent status pill, adaptive Shark AI, a local Monte Carlo Math Coach, and auto-save.",
   "cover": {
     "path": "images/cover.jpg",
     "alt": "SideHoldem: zero-token Texas Hold'em in Orca's sidebar with a floating Agent Ready Dynamic Island status bar, pocket Aces, and deep emerald felt."
   },
+  "screenshots": [
+    {
+      "path": "images/screenshot-table.png",
+      "alt": "Live SideHoldem poker table mid-hand with pocket cards, flop community cards, Shark AI opponents, and an amber Agent Working Dynamic Island pill.",
+      "caption": "Live sidebar table with Shark AI and amber Agent Working pill"
+    },
+    {
+      "path": "images/screenshot-coach.png",
+      "alt": "SideHoldem Poker Academy sandbox with the local Monte Carlo Math Coach open, displaying live equity percentage, pot odds reasoning, and recommended action.",
+      "caption": "On-demand local Monte Carlo Math Coach with equity and pot odds"
+    },
+    {
+      "path": "images/screenshot-stats.png",
+      "alt": "SideHoldem 3-tab Stats and Records sheet showing Net Profit, Hands Played while Agent working, Win Rate, and the emerald SVG bankroll profit curve.",
+      "caption": "Career SVG bankroll curve, Session Ledger, and Hand Log"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.246"
   },

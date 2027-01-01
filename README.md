@@ -1,8 +1,8 @@
 <h1 align="center">SideHoldem for Orca</h1>
 
 <p align="center">
-  <b>Zero-token solo Texas Hold'em in your Orca sidebar while AI agents work.</b><br />
-  Offline, zero network calls, adaptive Shark AI, and a live Dynamic Island agent status capsule.
+  <b>100% offline, zero-token solo Texas Hold'em in your Orca sidebar while AI agents work.</b><br />
+  Zero external network calls · Dynamic Island agent status pill · Adaptive Shark AI · Local Monte Carlo Math Coach.
 </p>
 
 <p align="center">
@@ -13,9 +13,33 @@
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./images/screenshot-table.png" alt="Live SideHoldem poker table mid-hand with pocket cards, flop community cards, Shark AI opponents, and an amber Agent Working Dynamic Island pill." />
+      <br />
+      <sub><b>Live Table &amp; Dynamic Island Pill</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./images/screenshot-coach.png" alt="SideHoldem Poker Academy sandbox with the local Monte Carlo Math Coach open, displaying live equity percentage, pot odds reasoning, and recommended action." />
+      <br />
+      <sub><b>Local Monte Carlo Math Coach</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./images/screenshot-stats.png" alt="SideHoldem 3-tab Stats and Records sheet showing Net Profit, Hands Played while Agent working, Win Rate, and the emerald SVG bankroll profit curve." />
+      <br />
+      <sub><b>Career Curve, Ledger &amp; Hand Log</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Install
 
-Install directly in Orca once published to the catalog (or from its Git repository):
+Install directly in Orca from the plugin catalog (or from its Git repository):
 
 ```bash
 orca plugin install sideholdem
@@ -33,34 +57,35 @@ Open the **SideHoldem** panel (stacked-cards icon) in Orca's right sidebar and d
 
 ## Highlights
 
-- **Zero-Token & Zero-Network** — Pure sandboxed UI panel (`sandboxed-ui`) with no backend, no Node worker, and no external network requests. Runs locally in milliseconds.
-- **Dynamic Island Agent Status Capsule** — A floating frosted-glass capsule above the felt tracks workspace agents in real time without crowding the table (priority: Red > Purple > Yellow > Green):
-  - 🟡 **Yellow** (breathing pulse dot + 2px shimmer bar + live `MM:SS` timer): agent is actively working.
+- **100% Offline, Zero-Token & Zero-Network** — Runs inside Orca's `sandboxed-ui` panel with no backend worker, no LLM API calls, and no external network requests. Deals and computes locally in milliseconds.
+- **Dynamic Island Agent Status Pill** — A floating frosted-glass capsule above the felt tracks workspace agents in real time without crowding the table (priority: Red > Purple > Amber > Green):
+  - 🟡 **Amber** (breathing pulse dot + 2px shimmer bar + live `MM:SS` timer): agent is actively working.
   - 🟣 **Purple**: agent is awaiting approval or user input (`waiting` / `blocked`).
   - 🔴 **Red**: error or interruption — needs human intervention (`failure` / `interruption` / `cancellation`).
   - 🟢 **Green**: agent completed (`done`).
-  - **Multi-Agent Dots & Popover**: compact colored dots show sibling agents at a glance; click the capsule to inspect every agent's task, status, and elapsed time.
-- **Adaptive Shark AI (Zero Cheating)** — Local TypeScript poker engine with strictly public information (bots never inspect hidden hole cards):
+  - **Multi-Agent Dots & Popover**: compact status dots show sibling agents at a glance; click the pill to inspect every agent's task, state, and elapsed time.
+- **Adaptive Shark AI (Zero Cheating)** — Pure TypeScript poker engine using strictly public information (bots never peek at hidden hole cards):
   - **6 Distinct Seat Personas**: TAG, LAG, Calling Station, Nit, Balanced, and Aggressive.
-  - **20-Hand Rolling Opponent Modeling**: tracks public VPIP, PFR, shoves, and overbets, automatically widening call-down and trap ranges against shove-spam while decaying back to baseline if you tighten up.
-  - **GTO MDF Floor & Line Reading**: defends blinds at sound frequencies and reads multi-street bet coherence on dry vs. wet boards.
-  - **Restrained AI Table Quips**: zero-token frosted micro-bubbles (max 1–2 per hand) triggered only on meaningful moments — anti-exploit shove catches, value traps, big pots, and forced folds (toggleable in Settings).
-- **Unified Career Stats, Bankroll Curve, Ledger & Hand Log** — One clean Apple-style sheet (accessible from both the Lobby and the de-cluttered in-game header) featuring 2×2 metric cards (Net P/L, Hands Played with *"while Agent working"* counter, Win Rate, Best Pot & Hand), a pure-SVG Apple-Stocks bankroll curve with `All Hands` / `While Agent Working` filter, live session Ledger, and Hand Action Log.
-- **Seamless Auto-Save (`storage:own`)** — Your table state, career stats (rolling 100-hand history), settings, and session ledger persist automatically via `window.orca.storage` (with `localStorage` fallback in browser preview), so switching back to review an agent's work never loses your hand. No turn timer will auto-fold you while you're away.
-- **Bilingual UI (English Default)** — Starts in English with an instant English / Chinese (`中文`) switcher in Settings, persisted across sessions.
-- **Full Solo Poker Formats** — Standard Hold'em (52 cards) and Short Deck 6+ (36 cards), Tournament (rising blinds) and Cash (rebuys), Squid Game side mode, Rabbit Hunt, showdown 5-card highlights, sound effects toggle, and a built-in Poker Academy tutorial.
+  - **20-Hand Rolling Opponent Modeling**: tracks public VPIP, PFR, shoves, and overbets, adapting call-down and trap ranges dynamically.
+  - **GTO MDF Floor & Line Reading**: defends blinds cleanly and evaluates multi-street bet coherence on dry vs. wet boards.
+  - **Restrained AI Table Quips**: zero-token frosted micro-bubbles on notable moments (toggleable in Settings).
+- **Toggleable Local Monte Carlo Math Coach** — Open Poker Academy's Practice Sandbox and tap **Ask Coach** on any turn for instant local Monte Carlo equity %, pot odds, drawing outs, and recommended lines — computed offline in pure TypeScript with zero tokens.
+- **3-Tab Stats & Records Sheet** — One sleek Apple-style drawer (available from both the Lobby and the in-game header) featuring 2×2 metric cards (Net P/L, Hands Played with *"while Agent working"* counter, Win Rate, Best Pot & Hand), a pure-SVG bankroll curve with `All Hands` / `While Agent Working` filter, descending Session Ledger, and Hand Action Log.
+- **Seamless Auto-Save (`storage:own`)** — Your active table, career stats (rolling 100-hand history), settings, and ledger persist automatically so jumping back to review an agent's work never loses your hand. No turn timer will ever auto-fold you.
+- **Bilingual UI & Full Poker Formats** — Starts in English with an instant English / Chinese (`中文`) switcher in Settings, Standard Hold'em (52 cards) and Short Deck 6+ (36 cards), Tournament and Cash modes, Squid Game side mode, Rabbit Hunt, showdown 5-card highlights, and a built-in Poker Academy.
 
-## Capabilities & Privacy
+## Privacy & Permissions
 
-SideHoldem requests only three minimal Orca capabilities:
+SideHoldem is designed to be **100% offline and privacy-first**:
 
-| Capability | Purpose |
-| --- | --- |
-| `storage:own` | Auto-save your solo table, settings, and language preference locally |
-| `workspace:read` | React to active workspace switches for the agent status capsule |
-| `agent:read` | Display live agent working / waiting / done states in the capsule |
+- **Execution profile: `sandboxed-ui`** — Runs strictly as a sandboxed UI panel with no Node worker, no filesystem access, no shell execution, no external network calls, no analytics, no telemetry, and **zero LLM tokens** ever used.
+- **Minimal, read-only permissions** — SideHoldem requests only three scoped Orca capabilities:
 
-No network access, no filesystem access, no shell execution, no analytics, and no telemetry.
+| Permission | Access | Plain-English Purpose |
+| --- | --- | --- |
+| `storage:own` | Plugin-private local storage | Auto-saves your active table, career stats, session ledger, settings, and language preference locally on your machine. |
+| `agent:read` | Read-only | Listens for agent status changes (`working`, `waiting`, `error`, `done`) solely to update the top Dynamic Island completion pill. Never reads prompts, transcripts, or code. |
+| `workspace:read` | Read-only | Reads which workspace is active solely so the top pill tracks agents in your current workspace. Never reads or modifies workspace files. |
 
 ## Development
 
